@@ -20,6 +20,8 @@ func TestNodeTypesAcceptLoadAliases(t *testing.T) {
 			"rest_seconds": 120.0, "notes": "",
 			"load_value_a": nil, "load_value_b": nil, "load_a": nil, "load_b": nil,
 			"target_load_a": nil, "target_load_b": nil,
+			"max_load_a": nil, "on_max_load_a": nil, "max_load_b": nil, "on_max_load_b": nil,
+			"max_load": nil, "on_max_load": nil,
 		},
 	}
 
@@ -34,13 +36,15 @@ func TestNodeTypesAcceptLoadAliases(t *testing.T) {
 		NodeTypeSlug: "superset",
 		Data: map[string]any{
 			"exercise_a_name": "Pull-Up",
-			"exercise_b_name": "Lunge",
+			"exercise_b_name": "Deadlift",
 			"sets":            3.0,
 			"reps_a":          "5-8",
-			"reps_b":          "5-8",
-			"start_load_b":    30.0,
-			"load_value_b":    30.0,
+			"reps_b":          "3-5",
+			"start_load_b":    72.0,
+			"load_value_b":    72.0,
 			"load_unit_b":     "kg",
+			"max_load_b":      72.0,
+			"on_max_load_b":   "expand_reps",
 		},
 	}
 	if err := svc.validateBlock(context.Background(), supersetBlock); err != nil {

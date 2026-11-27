@@ -4007,6 +4007,15 @@
 									<p class="text-xs font-bold text-primary truncate">A: {currentBlock.data?.exercise_a_name || 'Exercise A'}</p>
 									<span class="text-[10px] text-on-surface-variant font-semibold">Target: {targetRepsA}r @ {prescribedLoadA}</span>
 								</div>
+								{#if meta?.exercise_a?.capped === true}
+									<div class="flex items-center justify-between gap-2 rounded-lg bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 text-[10px] text-amber-400">
+										<span class="flex items-center gap-1 font-bold">
+											<span class="material-symbols-outlined text-xs">fitness_center</span>
+											<span>Equipment Cap ({meta.exercise_a.max_load ? `${meta.exercise_a.max_load} ${currentBlock.data?.load_unit_a || 'kg'}` : prescribedLoadA}): Rep Mode</span>
+										</span>
+										<span class="font-semibold">Target: {targetRepsA}r</span>
+									</div>
+								{/if}
 								<div class="grid grid-cols-2 gap-2">
 									<div>
 										<label for="superset-actual-reps-a" class="text-[9px] font-bold uppercase tracking-wider text-on-surface-variant block mb-1">Reps A</label>
@@ -4087,6 +4096,15 @@
 									<p class="text-xs font-bold text-secondary truncate">B: {currentBlock.data?.exercise_b_name || 'Exercise B'}</p>
 									<span class="text-[10px] text-on-surface-variant font-semibold">Target: {targetRepsB}r @ {prescribedLoadB}</span>
 								</div>
+								{#if meta?.exercise_b?.capped === true}
+									<div class="flex items-center justify-between gap-2 rounded-lg bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 text-[10px] text-amber-400">
+										<span class="flex items-center gap-1 font-bold">
+											<span class="material-symbols-outlined text-xs">fitness_center</span>
+											<span>Equipment Cap ({meta.exercise_b.max_load ? `${meta.exercise_b.max_load} ${currentBlock.data?.load_unit_b || 'kg'}` : prescribedLoadB}): Rep Mode</span>
+										</span>
+										<span class="font-semibold">Target: {targetRepsB}r</span>
+									</div>
+								{/if}
 								<div class="grid grid-cols-2 gap-2">
 									<div>
 										<label for="superset-actual-reps-b" class="text-[9px] font-bold uppercase tracking-wider text-on-surface-variant block mb-1">Reps B</label>

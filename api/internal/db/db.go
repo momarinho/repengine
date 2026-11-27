@@ -76,11 +76,13 @@ func Close() {
 
 // RunMigrations is now in migrations.go
 
-func SeedNodeTypes(ctx context.Context) error {
-	seedData := []struct {
-		slug, name, description, icon string
-		schema                        string
-	}{
+type nodeTypeSeed struct {
+	slug, name, description, icon string
+	schema                        string
+}
+
+func nodeTypeSeedData() []nodeTypeSeed {
+	return []nodeTypeSeed{
 		{"exercise", "Exercise", "A single exercise node", "dumbbell",
 			`{"exercise_name": "", "sets": 3, "reps": "", "rest_seconds": 90, "notes": "", "load_value": null, "load_unit": "kg", "progression": null, "load": null, "target_load": null, "max_load": null, "on_max_load": null}`},
 		{"exercise_timed", "Timed Exercise", "Exercise with duration", "timer",
@@ -178,7 +180,13 @@ func SeedNodeTypes(ctx context.Context) error {
 				"load_a": null,
 				"load_b": null,
 				"target_load_a": null,
-				"target_load_b": null
+				"target_load_b": null,
+				"max_load_a": null,
+				"on_max_load_a": null,
+				"max_load_b": null,
+				"on_max_load_b": null,
+				"max_load": null,
+				"on_max_load": null
 			}`,
 		},
 		{
@@ -220,8 +228,10 @@ func SeedNodeTypes(ctx context.Context) error {
 			}`,
 		},
 	}
+}
 
-	for _, n := range seedData {
+func SeedNodeTypes(ctx context.Context) error {
+	for _, n := range nodeTypeSeedData() {
 		_, err := Pool.Exec(ctx,
 			`INSERT INTO node_types (slug, name, description, icon, schema)
                VALUES ($1, $2, $3, $4, $5)
@@ -805,8 +815,134 @@ func recommendedRoutineDayBlocks(dayNum int) []templateBlockSeed {
 	}
 }
 
-func SeedTemplates(ctx context.Context) error {
-	seeds := []templateSeed{
+func doubleProgressionBlockWithCap(exercise, reps string, sets int, targetLoad, increment float64, restSeconds int, maxLoad float64, onMaxLoad, notes string) templateBlockSeed {
+	block := doubleProgressionBlock(exercise, reps, sets, targetLoad, increment, restSeconds, notes)
+	if maxLoad > 0 {
+		if onMaxLoad == "" {
+			onMaxLoad = "expand_reps"
+		}
+		block.Data["max_load"] = maxLoad
+		block.Data["on_max_load"] = onMaxLoad
+		if prog, ok := block.Data["progression"].(map[string]any); ok {
+			prog["max_load"] = maxLoad
+			prog["on_max_load"] = onMaxLoad
+		}
+	}
+	return block
+}
+
+func doubleSupersetBlockWithCap(
+	exA, exB, repsA, repsB string,
+	sets int,
+	startLoadA, startLoadB, incA, incB, maxLoadA, maxLoadB float64,
+	onMaxLoadA, onMaxLoadB string,
+	restSeconds int,
+	notes string,
+) templateBlockSeed {
+	minA, maxA := parseRepsMinMax(repsA)
+	minB, maxB := parseRepsMinMax(repsB)
+	data := map[string]any{
+		"exercise_a_name":    exA,
+		"exercise_b_name":    exB,
+		"sets":               sets,
+		"reps_a":             repsA,
+		"reps_b":             repsB,
+		"progression_type_a": "double",
+		"progression_type_b": "double",
+		"start_load_a":       startLoadA,
+		"start_load_b":       startLoadB,
+		"increment_a":        incA,
+		"increment_b":        incB,
+		"load_unit_a":        "kg",
+		"load_unit_b":        "kg",
+		"min_reps_a":         minA,
+		"max_reps_a":         maxA,
+		"min_reps_b":         minB,
+		"max_reps_b":         maxB,
+		"progression_rule_a": "add_each_session",
+		"progression_rule_b": "add_each_session",
+		"rest_seconds":       restSeconds,
+		"notes":              notes,
+	}
+	if maxLoadA > 0 {
+		if onMaxLoadA == "" {
+			onMaxLoadA = "expand_reps"
+		}
+		data["max_load_a"] = maxLoadA
+		data["on_max_load_a"] = onMaxLoadA
+	}
+	if maxLoadB > 0 {
+		if onMaxLoadB == "" {
+			onMaxLoadB = "expand_reps"
+		}
+		data["max_load_b"] = maxLoadB
+		data["on_max_load_b"] = onMaxLoadB
+	}
+	return templateBlockSeed{
+		NodeTypeSlug: "superset",
+		Data:         data,
+	}
+}
+
+func recommendedHomeGymCoreTriplet(extensionExercise, extensionNotes string) []templateBlockSeed {
+	return []templateBlockSeed{
+		doubleProgressionBlock("Ab Wheel Rollout / RKC Plank", "8-12", 3, 0.0, 0.0, 60, "Core 1: Anti-extension. Maintain posterior pelvic tilt and locked ribs. 60s rest."),
+		doubleProgressionBlock("Banded Pallof Press", "8-12", 3, 0.0, 0.0, 60, "Core 2: Anti-rotation. Resist trunk rotational force against band tension. 60s rest."),
+		doubleProgressionBlock(extensionExercise, "8-12", 3, 0.0, 0.0, 60, extensionNotes),
+	}
+}
+
+func recommendedHomeGymBlocks() []templateBlockSeed {
+	var blocks []templateBlockSeed
+
+	// Day 1 - Heavy Deadlift (fresh after weekend), Lunges, Floor Press & Ring Push-Up
+	blocks = append(blocks,
+		sectionBlock("Day 1 - Full Body (Heavy Deadlift, Lunges & Floor Press)", "Deadlift, Pull-Up & Lunges, Inverted Row & Floor Press, Ring Push-Up + Core", "day"),
+		timedExerciseBlock("Dynamic Warm-up, Joint Mobility & Light Ring Face Pulls", 300),
+		doubleProgressionBlockWithCap("Deadlift", "3-5", 3, 45.0, 5.0, 120, 72.0, "expand_reps", "Main hinge (fresh on Monday). Strict lumbar form, reset each rep. At 72kg cap, auto-expands reps; you can also switch to Paused or Deficit Deadlift."),
+		restBlock(90),
+		doubleSupersetBlockWithCap("Pull-Up (Pronated Grip)", "Lunges (Reverse / Split Squat)", "5-8", "5-8", 3, 0.0, 30.0, 2.5, 5.0, 0.0, 72.0, "", "expand_reps", 90, "Pair 1: Pronated pull-ups paired with reverse lunges or split squats (5-8 reps per leg). Unilateral leg work without extra lumbar compression after deadlifts. Rest 90s."),
+		restBlock(90),
+		doubleSupersetBlockWithCap("Inverted Row (Rings)", "Barbell Floor Press", "8-12", "5-8", 3, 0.0, 35.0, 2.5, 2.5, 0.0, 72.0, "", "expand_reps", 90, "Pair 2: Ring inverted rows (8-12 reps; progress by lowering rings/elevating feet if unweighted) paired with Barbell Floor Press (45 deg elbow tuck, 1-2s floor pause to protect pec insertion). Rest 90s."),
+		restBlock(90),
+		doubleProgressionBlock("Ring Push-Up (Controlled Depth)", "8-12", 3, 0.0, 2.5, 90, "Stop descent at chest level, squeeze rings gently at top. If training unweighted, progress via tempo or feet elevation."),
+		restBlock(90),
+	)
+	blocks = append(blocks, recommendedHomeGymCoreTriplet("Reverse Hyperextension / Arch Body Hold", "Core 3: Hip and lumbar extension. Controlled tempo, squeeze glutes at top. 60s rest.")...)
+
+	// Day 2 - Squat, OHP, Hip Thrust, Barbell Row & Ring Push-Up
+	blocks = append(blocks,
+		sectionBlock("Day 2 - Full Body (Squat, OHP & Hip Thrust)", "Chin-Up & Squat, OHP, Hip Thrust, Barbell Row & Ring Push-Up + Core", "day"),
+		timedExerciseBlock("Dynamic Warm-up, Joint Mobility & Light Ring Face Pulls", 300),
+		doubleSupersetBlockWithCap("Chin-Up (Supinated Grip)", "Squat", "5-8", "5-8", 3, 0.0, 30.0, 2.5, 5.0, 0.0, 72.0, "", "expand_reps", 90, "Pair 1: Supinated chin-ups paired with barbell squats. Double progression (3x5-8). Rest 90s."),
+		restBlock(90),
+		doubleProgressionBlockWithCap("Overhead Press (OHP)", "5-8", 3, 30.0, 2.5, 90, 72.0, "expand_reps", "Standing barbell OHP (run sequentially before Hip Thrust to avoid swapping plates on the single barbell)."),
+		doubleProgressionBlockWithCap("Barbell Hip Thrust / Glute Bridge", "8-12", 3, 40.0, 5.0, 90, 72.0, "expand_reps", "Spares lower back between Day 1 Deadlift and Day 3 RDL. At 72kg cap, auto-expands reps or switch to Single-Leg Hip Thrust."),
+		restBlock(90),
+		doubleSupersetBlockWithCap("Barbell Bent-Over Row", "Ring Push-Up (Controlled Depth)", "5-8", "8-12", 3, 30.0, 0.0, 2.5, 2.5, 72.0, 0.0, "expand_reps", "", 90, "Pair 2: Barbell rows (torso steady at ~45 deg) paired with ring push-ups (stop descent at chest level, adduct rings at top). Rest 90s."),
+		restBlock(90),
+	)
+	blocks = append(blocks, recommendedHomeGymCoreTriplet("Reverse Hyperextension / Arch Body Hold", "Core 3: Hip and lumbar extension. Squeeze glutes and lower back at peak contraction. 60s rest.")...)
+
+	// Day 3 - Squat, RDL, OHP & Floor Press
+	blocks = append(blocks,
+		sectionBlock("Day 3 - Full Body (Squat, RDL, OHP & Floor Press)", "Pull-Up & Squat, RDL, OHP, Inverted Row & Floor Press + Core", "day"),
+		timedExerciseBlock("Dynamic Warm-up, Joint Mobility & Light Ring Face Pulls", 300),
+		doubleSupersetBlockWithCap("Pull-Up (Pronated Grip)", "Squat", "5-8", "5-8", 3, 0.0, 30.0, 2.5, 5.0, 0.0, 72.0, "", "expand_reps", 90, "Pair 1: Pronated pull-ups paired with barbell squats. Keep 1-2 reps in reserve on squats to stay crisp for RDL. Rest 90s."),
+		restBlock(90),
+		doubleProgressionBlockWithCap("Romanian Deadlift (RDL)", "6-8", 3, 30.0, 2.5, 90, 72.0, "expand_reps", "Controlled eccentric, push hips back without rounding lower back. 2-day weekend recovery follows this session."),
+		doubleProgressionBlockWithCap("Overhead Press (OHP)", "5-8", 3, 30.0, 2.5, 90, 72.0, "expand_reps", "Second weekly OHP slot (balances horizontal vs vertical pushing and spares pec insertion)."),
+		restBlock(90),
+		doubleSupersetBlockWithCap("Inverted Row (Rings)", "Barbell Floor Press", "8-12", "5-8", 3, 0.0, 35.0, 2.5, 2.5, 0.0, 72.0, "", "expand_reps", 90, "Pair 2: Ring inverted rows paired with Barbell Floor Press (45 deg elbow tuck, 1-2s floor pause). Zero extra lumbar fatigue. Rest 90s."),
+		restBlock(90),
+	)
+	blocks = append(blocks, recommendedHomeGymCoreTriplet("Side Plank / Copenhagen Plank", "Core 3: Lateral core & hip stability (spares lower back after Squat + RDL). 60s rest.")...)
+
+	return blocks
+}
+
+func officialTemplateSeeds() []templateSeed {
+	return []templateSeed{
 		{
 			Name:        "Beginner 3-Day Physique & Functional Core Routine",
 			Description: "A beginner-friendly 3-day split engineered for balanced hypertrophy, progressive core development (top-down, bottom-up, and anti-extension), and waist control.",
@@ -1002,7 +1138,24 @@ func SeedTemplates(ctx context.Context) error {
 				exerciseBlockWithNotes("Seated Calf Raise", "20", 3, "Soleus isolation. 3 sets of 20 with full stretch."),
 			},
 		},
+		{
+			Name:        "The Recommended Routine (Home Gym Barbell + Rings)",
+			Description: "3-day full-body home-gym hybrid adaptation of r/bodyweightfitness (barbell up to 72kg + rings + dip belt). Heavy Deadlift on Day 1, Squat on Days 2 & 3, OHP 2x/week + Floor Press 2x/week + Ring Push-Ups 2x/week to protect the pec insertion, with automatic 72kg rep-expansion.",
+			Category:    "hybrid",
+			IsOfficial:  true,
+			Metadata: map[string]any{
+				"duration":  "12 weeks",
+				"frequency": "3 days/week",
+				"level":     "all_levels",
+				"equipment": "Barbell (up to 72kg), Gymnastic Rings, Dip Belt, Resistance Band",
+			},
+			Blocks: recommendedHomeGymBlocks(),
+		},
 	}
+}
+
+func SeedTemplates(ctx context.Context) error {
+	seeds := officialTemplateSeeds()
 
 	tx, err := Pool.Begin(ctx)
 	if err != nil {

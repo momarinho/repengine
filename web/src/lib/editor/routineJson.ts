@@ -128,6 +128,18 @@ export function exportWorkflowToCanonicalJson(
 				delete (blockJson as Record<string, any>).load_a;
 				delete (blockJson as Record<string, any>).load_b;
 				delete (blockJson as Record<string, any>).target_load;
+				if (typeof bData.max_load_a === 'number') {
+					(blockJson as Record<string, any>).max_load_a = bData.max_load_a;
+				}
+				if (typeof bData.on_max_load_a === 'string' && bData.on_max_load_a.trim()) {
+					(blockJson as Record<string, any>).on_max_load_a = bData.on_max_load_a.trim();
+				}
+				if (typeof bData.max_load_b === 'number') {
+					(blockJson as Record<string, any>).max_load_b = bData.max_load_b;
+				}
+				if (typeof bData.on_max_load_b === 'string' && bData.on_max_load_b.trim()) {
+					(blockJson as Record<string, any>).on_max_load_b = bData.on_max_load_b.trim();
+				}
 			}
 
 			if (typeof bData.max_load === 'number') {
@@ -409,6 +421,30 @@ export function parseAndValidateRoutineJson(jsonInput: string): ParseRoutineResu
 						(matchB || (minB !== maxB && minB > 0 && maxB > 0) ? 'double' : 'none')
 				);
 
+				const rawMaxLoadA = rawBlock.max_load_a ?? rawBlockData?.max_load_a ?? rawBlock.max_load ?? rawBlockData?.max_load;
+				const maxLoadA =
+					rawMaxLoadA !== undefined && rawMaxLoadA !== null && rawMaxLoadA !== '' ? Number(rawMaxLoadA) : null;
+				const rawOnMaxLoadA =
+					rawBlock.on_max_load_a ?? rawBlockData?.on_max_load_a ?? rawBlock.on_max_load ?? rawBlockData?.on_max_load;
+				const onMaxLoadA =
+					typeof rawOnMaxLoadA === 'string' && rawOnMaxLoadA.trim()
+						? rawOnMaxLoadA.trim()
+						: maxLoadA !== null && !isNaN(maxLoadA)
+							? 'expand_reps'
+							: undefined;
+
+				const rawMaxLoadB = rawBlock.max_load_b ?? rawBlockData?.max_load_b ?? rawBlock.max_load ?? rawBlockData?.max_load;
+				const maxLoadB =
+					rawMaxLoadB !== undefined && rawMaxLoadB !== null && rawMaxLoadB !== '' ? Number(rawMaxLoadB) : null;
+				const rawOnMaxLoadB =
+					rawBlock.on_max_load_b ?? rawBlockData?.on_max_load_b ?? rawBlock.on_max_load ?? rawBlockData?.on_max_load;
+				const onMaxLoadB =
+					typeof rawOnMaxLoadB === 'string' && rawOnMaxLoadB.trim()
+						? rawOnMaxLoadB.trim()
+						: maxLoadB !== null && !isNaN(maxLoadB)
+							? 'expand_reps'
+							: undefined;
+
 				cleanData = {
 					exercise_a_name: rawBlock.exercise_a_name ?? rawBlockData?.exercise_a_name ?? '',
 					exercise_b_name: rawBlock.exercise_b_name ?? rawBlockData?.exercise_b_name ?? '',
@@ -432,6 +468,14 @@ export function parseAndValidateRoutineJson(jsonInput: string): ParseRoutineResu
 					rest_seconds: Number(rawBlock.rest_seconds ?? rawBlockData?.rest_seconds ?? 120),
 					notes: String(rawBlock.notes ?? rawBlockData?.notes ?? '')
 				};
+				if (maxLoadA !== null && !isNaN(maxLoadA)) {
+					cleanData.max_load_a = maxLoadA;
+					cleanData.on_max_load_a = onMaxLoadA || 'expand_reps';
+				}
+				if (maxLoadB !== null && !isNaN(maxLoadB)) {
+					cleanData.max_load_b = maxLoadB;
+					cleanData.on_max_load_b = onMaxLoadB || 'expand_reps';
+				}
 			} else {
 				cleanData = { ...(rawBlockData || rawBlock) };
 				delete cleanData.type;

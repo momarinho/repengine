@@ -382,10 +382,58 @@ test('parseAndValidateRoutineJson and exportWorkflowToCanonicalJson preserve max
 	assert.equal(deadlift.data.on_max_load, 'expand_reps');
 
 	const canonical = exportWorkflowToCanonicalJson(
-		{ id: 1, name: 'Home Gym GZCLP', description: '', is_public: false, blocks: [] },
+		{ name: 'Home Gym GZCLP', description: '', is_public: false },
 		result.draftBlocks
 	);
 	const blockJson = canonical.sections[0].blocks[0];
 	assert.equal(blockJson.max_load, 72);
 	assert.equal(blockJson.on_max_load, 'expand_reps');
+});
+
+test('parseAndValidateRoutineJson and exportWorkflowToCanonicalJson preserve superset max_load_a and max_load_b', () => {
+	const userJson = JSON.stringify({
+		name: 'Home Gym Superset Cap',
+		sections: [
+			{
+				title: 'Day 1',
+				blocks: [
+					{
+						type: 'superset',
+						node_type_slug: 'superset',
+						exercise_a_name: 'Ring Push-Up',
+						exercise_b_name: 'Deadlift',
+						sets: 3,
+						reps_a: '5-8',
+						reps_b: '3-5',
+						start_load_a: 0,
+						start_load_b: 70,
+						increment_a: 2.5,
+						increment_b: 5,
+						max_load_b: 72,
+						on_max_load_b: 'expand_reps'
+					}
+				]
+			}
+		]
+	});
+
+	const result = parseAndValidateRoutineJson(userJson);
+	assert.ok(result.success);
+	assert.ok(result.draftBlocks);
+
+	const payload = toWorkflowPayload(result.draftBlocks);
+	const superset = payload[1];
+	assert.ok(superset?.data);
+	assert.equal(superset.node_type_slug, 'superset');
+	assert.equal(superset.data.max_load_b, 72);
+	assert.equal(superset.data.on_max_load_b, 'expand_reps');
+	assert.equal(superset.data.max_load_a, undefined);
+
+	const canonical = exportWorkflowToCanonicalJson(
+		{ name: 'Home Gym Superset Cap', description: '', is_public: false },
+		result.draftBlocks
+	);
+	const blockJson = canonical.sections[0].blocks[0] as Record<string, unknown>;
+	assert.equal(blockJson.max_load_b, 72);
+	assert.equal(blockJson.on_max_load_b, 'expand_reps');
 });

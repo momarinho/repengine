@@ -38,6 +38,8 @@
 	const unitB = $derived(typeof block.data.load_unit_b === 'string' ? block.data.load_unit_b : 'kg');
 	const progTypeA = $derived(typeof block.data.progression_type_a === 'string' ? block.data.progression_type_a : 'none');
 	const progTypeB = $derived(typeof block.data.progression_type_b === 'string' ? block.data.progression_type_b : 'none');
+	const maxLoadA = $derived(typeof block.data.max_load_a === 'number' && block.data.max_load_a > 0 ? block.data.max_load_a : null);
+	const maxLoadB = $derived(typeof block.data.max_load_b === 'number' && block.data.max_load_b > 0 ? block.data.max_load_b : null);
 	const notes = $derived(typeof block.data.notes === 'string' ? block.data.notes : '');
 </script>
 
@@ -62,6 +64,9 @@
 						{/if}
 					</div>
 					<div class="flex items-center gap-1.5 shrink-0">
+						{#if maxLoadA !== null}
+							<span class="rounded bg-amber-500/10 text-amber-400 border border-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold">Max: {maxLoadA} {unitA}</span>
+						{/if}
 						<span class="rounded bg-surface-container-high px-2 py-0.5 text-xs text-on-surface-variant font-medium">{repsA} reps</span>
 						{#if progTypeA === 'double'}
 							<span class="rounded bg-primary/15 text-primary px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider flex items-center gap-0.5">
@@ -86,6 +91,9 @@
 						{/if}
 					</div>
 					<div class="flex items-center gap-1.5 shrink-0">
+						{#if maxLoadB !== null}
+							<span class="rounded bg-amber-500/10 text-amber-400 border border-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold">Max: {maxLoadB} {unitB}</span>
+						{/if}
 						<span class="rounded bg-surface-container-high px-2 py-0.5 text-xs text-on-surface-variant font-medium">{repsB} reps</span>
 						{#if progTypeB === 'double'}
 							<span class="rounded bg-secondary/15 text-secondary px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider flex items-center gap-0.5">

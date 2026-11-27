@@ -1772,6 +1772,8 @@ func (s *Service) syncProgressionStateWithBlock(state *ProgressionState, block r
 	if state.NodeTypeSlug == "superset" {
 		sets := intOrDefault(block.Data["sets"], 3)
 		state.Metadata["sets_planned"] = sets
+		syncSupersetSideMaxLoad(state.Metadata, "exercise_a", "suggested_load_a", block.Data, "_a")
+		syncSupersetSideMaxLoad(state.Metadata, "exercise_b", "suggested_load_b", block.Data, "_b")
 		return
 	}
 
@@ -1946,6 +1948,43 @@ func (s *Service) syncProgressionStateWithBlock(state *ProgressionState, block r
 		}
 	}
 	state.Metadata["strict_total_reps"] = strictTotalReps
+}
+
+func syncSupersetSideMaxLoad(
+	metadata map[string]any,
+	sideKey string,
+	suggLoadKey string,
+	data map[string]any,
+	suffix string,
+) {
+	sideMeta, ok := metadata[sideKey].(map[string]any)
+	if !ok || sideMeta == nil {
+		return
+	}
+	maxLoad := parseNumberValue(data["max_load"+suffix])
+	if maxLoad <= 0 {
+		maxLoad = parseNumberValue(data["max_load"])
+	}
+	onMaxLoad := strings.ToLower(strings.TrimSpace(asString(data["on_max_load"+suffix])))
+	if onMaxLoad == "" {
+		onMaxLoad = strings.ToLower(strings.TrimSpace(asString(data["on_max_load"])))
+	}
+	if onMaxLoad == "" {
+		onMaxLoad = "expand_reps"
+	}
+	sideMeta["max_load"] = maxLoad
+	sideMeta["on_max_load"] = onMaxLoad
+
+	isCapped, _ := sideMeta["capped"].(bool)
+	suggLoadStr := asString(sideMeta["suggested_load"])
+	if suggLoadStr == "" {
+		suggLoadStr = asString(metadata[suggLoadKey])
+	}
+	suggLoadVal, _ := parseNumberString(suggLoadStr)
+	if isCapped && (maxLoad <= 0 || suggLoadVal < maxLoad) {
+		sideMeta["capped"] = false
+		delete(sideMeta, "capped_reps")
+	}
 }
 
 func enrichStateMetadata(

@@ -2399,3 +2399,153 @@ func TestListProgressionStates_SynchronizesWithMaxLoadPreservesCappedReps(t *tes
 		t.Errorf("expected capped to be true")
 	}
 }
+
+func TestApplySessionProgression_SupersetEquipmentMaxLoad_ExpandReps(t *testing.T) {
+	ctx := context.Background()
+	var savedState UpsertProgressionStateInput
+
+	repo := &fakeRepo{
+		userOwnsWorkflowFunc: func(ctx context.Context, userID, workflowID int) (bool, error) {
+			return true, nil
+		},
+		listWorkflowBlocksFunc: func(ctx context.Context, workflowID int) ([]workflowBlockConfig, error) {
+			return []workflowBlockConfig{
+				{
+					ID:           205,
+					NodeTypeSlug: "superset",
+					Position:     0,
+					Data: map[string]any{
+						"exercise_a_name":    "Ring Push-Up",
+						"exercise_b_name":    "Deadlift",
+						"sets":               3,
+						"reps_a":             "5-8",
+						"reps_b":             "3-5",
+						"progression_type_a": "double",
+						"progression_type_b": "double",
+						"min_reps_a":         5,
+						"max_reps_a":         8,
+						"min_reps_b":         3,
+						"max_reps_b":         5,
+						"start_load_a":       0.0,
+						"start_load_b":       72.0,
+						"increment_a":        2.5,
+						"increment_b":        5.0,
+						"load_unit_a":        "kg",
+						"load_unit_b":        "kg",
+						"max_load_b":         72.0,
+						"on_max_load_b":      "expand_reps",
+					},
+				},
+			}, nil
+		},
+		listProgressionStatesFunc: func(ctx context.Context, userID, workflowID int) ([]ProgressionState, error) {
+			return []ProgressionState{}, nil
+		},
+		upsertProgressionStateFunc: func(ctx context.Context, in UpsertProgressionStateInput) (ProgressionState, error) {
+			savedState = in
+			return ProgressionState{}, nil
+		},
+	}
+
+	service := NewService(repo)
+
+	err := service.ApplySessionProgression(ctx, ApplySessionProgressionInput{
+		UserID:     1,
+		WorkflowID: 1,
+		SessionID:  9,
+		Logs: []CompletedSetLog{
+			{WorkflowBlockID: intPtr(205), Completed: true, SetIndex: 1, ActualReps: "6/5", ActualLoad: "0/72 kg"},
+			{WorkflowBlockID: intPtr(205), Completed: true, SetIndex: 2, ActualReps: "6/5", ActualLoad: "0/72 kg"},
+			{WorkflowBlockID: intPtr(205), Completed: true, SetIndex: 3, ActualReps: "6/5", ActualLoad: "0/72 kg"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if savedState.Metadata["suggested_load_b"] != "72 kg" {
+		t.Fatalf("expected suggested_load_b '72 kg', got %v", savedState.Metadata["suggested_load_b"])
+	}
+	if savedState.Metadata["suggested_reps_b"] != "6" {
+		t.Fatalf("expected suggested_reps_b '6' after hitting 5 reps at max_load_b 72, got %v", savedState.Metadata["suggested_reps_b"])
+	}
+	exBMeta, ok := savedState.Metadata["exercise_b"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected exercise_b metadata map")
+	}
+	if exBMeta["capped"] != true {
+		t.Fatalf("expected exercise_b capped=true, got %v", exBMeta["capped"])
+	}
+	if exBMeta["max_load"] != 72.0 {
+		t.Fatalf("expected exercise_b max_load=72, got %v", exBMeta["max_load"])
+	}
+}
+
+func TestListProgressionStates_SupersetSyncsMaxLoad(t *testing.T) {
+	ctx := context.Background()
+
+	repo := &fakeRepo{
+		userOwnsWorkflowFunc: func(ctx context.Context, userID, workflowID int) (bool, error) {
+			return true, nil
+		},
+		listWorkflowBlocksFunc: func(ctx context.Context, workflowID int) ([]workflowBlockConfig, error) {
+			return []workflowBlockConfig{
+				{
+					ID:           206,
+					NodeTypeSlug: "superset",
+					Position:     0,
+					Data: map[string]any{
+						"exercise_a_name": "Pull-Up",
+						"exercise_b_name": "Deadlift",
+						"sets":            3,
+						"max_load_b":      80.0,
+						"on_max_load_b":   "expand_reps",
+					},
+				},
+			}, nil
+		},
+		listProgressionStatesFunc: func(ctx context.Context, userID, workflowID int) ([]ProgressionState, error) {
+			return []ProgressionState{
+				{
+					ID:              2,
+					UserID:          1,
+					WorkflowID:      1,
+					WorkflowBlockID: 206,
+					BlockKey:        "::superset::pull-up-+-deadlift::1",
+					NodeTypeSlug:    "superset",
+					StateType:       StateTypeSuperset,
+					SuggestedLoad:   "0 kg / 72 kg",
+					Metadata: map[string]any{
+						"suggested_load_a": "0 kg",
+						"suggested_load_b": "72 kg",
+						"exercise_a": map[string]any{
+							"suggested_load": "0 kg",
+						},
+						"exercise_b": map[string]any{
+							"suggested_load": "72 kg",
+							"capped":         true,
+							"capped_reps":    6,
+							"max_load":       72.0,
+						},
+					},
+				},
+			}, nil
+		},
+	}
+
+	service := NewService(repo)
+	states, err := service.ListProgressionStates(ctx, ListProgressionStatesInput{UserID: 1, WorkflowID: 1})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(states) != 1 {
+		t.Fatalf("expected 1 state, got %d", len(states))
+	}
+	exBMeta := states[0].Metadata["exercise_b"].(map[string]any)
+	if exBMeta["max_load"] != 80.0 {
+		t.Fatalf("expected synced exercise_b max_load=80, got %v", exBMeta["max_load"])
+	}
+	if exBMeta["capped"] != false {
+		t.Fatalf("expected exercise_b uncapped when max_load raised to 80, got %v", exBMeta["capped"])
+	}
+}

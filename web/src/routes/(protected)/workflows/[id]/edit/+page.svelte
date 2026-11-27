@@ -2370,6 +2370,54 @@
 									/>
 								</div>
 							{:else if selectedBlock.node_type_slug === 'superset'}
+								{#snippet supersetEquipmentCap(idPrefix: string, maxKey: string, onMaxKey: string, currentMax: unknown, currentOnMax: unknown)}
+									<div class="border-t border-outline-variant/10 pt-2">
+										<details class="group" open={typeof currentMax === 'number' && currentMax > 0}>
+											<summary class="flex items-center justify-between cursor-pointer list-none text-xs font-bold uppercase tracking-wider text-on-surface-variant transition-colors hover:text-on-surface">
+												<span class="flex items-center gap-1.5">
+													<span class="material-symbols-outlined text-base">fitness_center</span>
+													Equipment Limit (Home Gym)
+												</span>
+												<span class="material-symbols-outlined text-base transition-transform group-open:rotate-180">expand_more</span>
+											</summary>
+											<div class="mt-3 grid gap-3 md:grid-cols-2 pt-1">
+												<div class="space-y-1.5">
+													<label for={`${idPrefix}-max-load`} class="text-xs font-semibold uppercase tracking-[0.18em] text-on-surface-variant">Max Equipment Load</label>
+													<input
+														id={`${idPrefix}-max-load`}
+														type="number"
+														step="0.5"
+														min="0"
+														placeholder="e.g. 72"
+														class="w-full rounded-md border border-outline-variant/20 bg-surface-container-high px-3 py-2 text-sm text-on-surface outline-none"
+														value={typeof currentMax === 'number' ? currentMax : ''}
+														oninput={(event) => {
+															const val = (event.currentTarget as HTMLInputElement).value;
+															updateBlockField(selectedBlock.client_id, maxKey, val === '' ? null : Number(val));
+														}}
+													/>
+													<span class="text-[10px] text-on-surface-variant/70 block leading-tight">Total plate + barbell capacity available.</span>
+												</div>
+												<div class="space-y-1.5">
+													<label for={`${idPrefix}-on-max-load`} class="text-xs font-semibold uppercase tracking-[0.18em] text-on-surface-variant">When Max Reached</label>
+													<select
+														id={`${idPrefix}-on-max-load`}
+														class="w-full rounded-md border border-outline-variant/20 bg-surface-container-high px-3 py-2 text-sm text-on-surface outline-none"
+														value={typeof currentOnMax === 'string' && currentOnMax ? currentOnMax : 'expand_reps'}
+														onchange={(event) => {
+															const val = (event.currentTarget as HTMLSelectElement).value;
+															updateBlockField(selectedBlock.client_id, onMaxKey, val);
+														}}
+													>
+														<option value="expand_reps">Auto Rep Progression (Add reps at max load)</option>
+														<option value="maintain">Maintain Load &amp; Reps (Hold steady)</option>
+													</select>
+													<span class="text-[10px] text-on-surface-variant/70 block leading-tight">Caps weight and auto-progresses target reps.</span>
+												</div>
+											</div>
+										</details>
+									</div>
+								{/snippet}
 								<div class="space-y-6">
 									<div class="grid grid-cols-2 gap-3">
 										<div class="space-y-2">
@@ -2580,6 +2628,7 @@
 												</div>
 											</div>
 										{/if}
+										{@render supersetEquipmentCap('superset-a', 'max_load_a', 'on_max_load_a', selectedBlock.data.max_load_a, selectedBlock.data.on_max_load_a)}
 									</div>
 
 									<!-- Exercise B Section -->
@@ -2766,6 +2815,7 @@
 												</div>
 											</div>
 										{/if}
+										{@render supersetEquipmentCap('superset-b', 'max_load_b', 'on_max_load_b', selectedBlock.data.max_load_b, selectedBlock.data.on_max_load_b)}
 									</div>
 								</div>
 							{:else if selectedBlock.node_type_slug === 'deload'}
