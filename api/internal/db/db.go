@@ -815,22 +815,6 @@ func recommendedRoutineDayBlocks(dayNum int) []templateBlockSeed {
 	}
 }
 
-func doubleProgressionBlockWithCap(exercise, reps string, sets int, targetLoad, increment float64, restSeconds int, maxLoad float64, onMaxLoad, notes string) templateBlockSeed {
-	block := doubleProgressionBlock(exercise, reps, sets, targetLoad, increment, restSeconds, notes)
-	if maxLoad > 0 {
-		if onMaxLoad == "" {
-			onMaxLoad = "expand_reps"
-		}
-		block.Data["max_load"] = maxLoad
-		block.Data["on_max_load"] = onMaxLoad
-		if prog, ok := block.Data["progression"].(map[string]any); ok {
-			prog["max_load"] = maxLoad
-			prog["on_max_load"] = onMaxLoad
-		}
-	}
-	return block
-}
-
 func doubleSupersetBlockWithCap(
 	exA, exB, repsA, repsB string,
 	sets int,
@@ -884,59 +868,55 @@ func doubleSupersetBlockWithCap(
 	}
 }
 
-func recommendedHomeGymCoreTriplet(extensionExercise, extensionNotes string) []templateBlockSeed {
+func recommendedHomeGymCoreTriplet() []templateBlockSeed {
 	return []templateBlockSeed{
 		doubleProgressionBlock("Ab Wheel Rollout / RKC Plank", "8-12", 3, 0.0, 0.0, 60, "Core 1: Anti-extension. Maintain posterior pelvic tilt and locked ribs. 60s rest."),
 		doubleProgressionBlock("Banded Pallof Press", "8-12", 3, 0.0, 0.0, 60, "Core 2: Anti-rotation. Resist trunk rotational force against band tension. 60s rest."),
-		doubleProgressionBlock(extensionExercise, "8-12", 3, 0.0, 0.0, 60, extensionNotes),
+		doubleProgressionBlock("Reverse Hyperextension / Arch Body Hold", "8-12", 3, 0.0, 0.0, 60, "Core 3: Hip and lumbar extension. Squeeze glutes and lower back at peak contraction. 60s rest."),
 	}
 }
 
 func recommendedHomeGymBlocks() []templateBlockSeed {
 	var blocks []templateBlockSeed
 
-	// Day 1 - Heavy Deadlift (fresh after weekend), Lunges, Floor Press & Ring Push-Up
+	// Day 1 - Full Body (Floor Press & RDL)
 	blocks = append(blocks,
-		sectionBlock("Day 1 - Full Body (Heavy Deadlift, Lunges & Floor Press)", "Deadlift, Pull-Up & Lunges, Inverted Row & Floor Press, Ring Push-Up + Core", "day"),
-		timedExerciseBlock("Dynamic Warm-up, Joint Mobility & Light Ring Face Pulls", 300),
-		doubleProgressionBlockWithCap("Deadlift", "3-5", 3, 45.0, 5.0, 120, 72.0, "expand_reps", "Main hinge (fresh on Monday). Strict lumbar form, reset each rep. At 72kg cap, auto-expands reps; you can also switch to Paused or Deficit Deadlift."),
+		sectionBlock("Day 1 - Full Body (Floor Press & RDL)", "Pull-Up & Squat, Ring Push-Up & RDL, Inverted Row & Floor Press + Core Triplet", "day"),
+		timedExerciseBlock("Dynamic Warm-up & Joint Mobility", 300),
+		doubleSupersetBlockWithCap("Pull-Up (Pronated Grip)", "Squat", "5-8", "5-8", 3, 0.0, 30.0, 2.5, 5.0, 0.0, 72.0, "", "expand_reps", 90, "Pair 1: Pull-ups paired with barbell squats. Double progression (3x5-8). Rest 90s between alternating sets."),
 		restBlock(90),
-		doubleSupersetBlockWithCap("Pull-Up (Pronated Grip)", "Lunges (Reverse / Split Squat)", "5-8", "5-8", 3, 0.0, 30.0, 2.5, 5.0, 0.0, 72.0, "", "expand_reps", 90, "Pair 1: Pronated pull-ups paired with reverse lunges or split squats (5-8 reps per leg). Unilateral leg work without extra lumbar compression after deadlifts. Rest 90s."),
+		doubleSupersetBlockWithCap("Ring Push-Up (Controlled Depth)", "Romanian Deadlift (RDL)", "5-8", "6-8", 3, 0.0, 30.0, 2.5, 2.5, 0.0, 72.0, "", "expand_reps", 90, "Pair 2: Ring push-ups (stop descent at chest level, squeeze rings together at top) paired with moderate RDL. No plate swapping between exercises. Rest 90s."),
 		restBlock(90),
-		doubleSupersetBlockWithCap("Inverted Row (Rings)", "Barbell Floor Press", "8-12", "5-8", 3, 0.0, 35.0, 2.5, 2.5, 0.0, 72.0, "", "expand_reps", 90, "Pair 2: Ring inverted rows (8-12 reps; progress by lowering rings/elevating feet if unweighted) paired with Barbell Floor Press (45 deg elbow tuck, 1-2s floor pause to protect pec insertion). Rest 90s."),
-		restBlock(90),
-		doubleProgressionBlock("Ring Push-Up (Controlled Depth)", "8-12", 3, 0.0, 2.5, 90, "Stop descent at chest level, squeeze rings gently at top. If training unweighted, progress via tempo or feet elevation."),
+		doubleSupersetBlockWithCap("Inverted Row (Rings)", "Barbell Floor Press", "5-8", "5-8", 3, 0.0, 35.0, 2.5, 2.5, 0.0, 72.0, "", "expand_reps", 90, "Pair 3: Ring inverted rows paired with Barbell Floor Press. Keep elbows at ~45 deg with a 1-2s controlled pause on the floor to protect the pec insertion. Rest 90s."),
 		restBlock(90),
 	)
-	blocks = append(blocks, recommendedHomeGymCoreTriplet("Reverse Hyperextension / Arch Body Hold", "Core 3: Hip and lumbar extension. Controlled tempo, squeeze glutes at top. 60s rest.")...)
+	blocks = append(blocks, recommendedHomeGymCoreTriplet()...)
 
-	// Day 2 - Squat, OHP, Hip Thrust, Barbell Row & Ring Push-Up
+	// Day 2 - Full Body (OHP, Lunges & Hip Thrust)
 	blocks = append(blocks,
-		sectionBlock("Day 2 - Full Body (Squat, OHP & Hip Thrust)", "Chin-Up & Squat, OHP, Hip Thrust, Barbell Row & Ring Push-Up + Core", "day"),
-		timedExerciseBlock("Dynamic Warm-up, Joint Mobility & Light Ring Face Pulls", 300),
-		doubleSupersetBlockWithCap("Chin-Up (Supinated Grip)", "Squat", "5-8", "5-8", 3, 0.0, 30.0, 2.5, 5.0, 0.0, 72.0, "", "expand_reps", 90, "Pair 1: Supinated chin-ups paired with barbell squats. Double progression (3x5-8). Rest 90s."),
+		sectionBlock("Day 2 - Full Body (OHP, Lunges & Hip Thrust)", "Chin-Up & Lunges, OHP & Hip Thrust, Barbell Row & Ring Push-Up + Core Triplet", "day"),
+		timedExerciseBlock("Dynamic Warm-up & Joint Mobility", 300),
+		doubleSupersetBlockWithCap("Chin-Up (Supinated Grip)", "Lunges", "5-8", "5-8", 3, 0.0, 30.0, 2.5, 5.0, 0.0, 72.0, "", "expand_reps", 90, "Pair 1: Chin-ups paired with lunges (5-8 reps per leg) for unilateral leg work and lumbar relief. Double progression (3x5-8). Rest 90s between alternating sets."),
 		restBlock(90),
-		doubleProgressionBlockWithCap("Overhead Press (OHP)", "5-8", 3, 30.0, 2.5, 90, 72.0, "expand_reps", "Standing barbell OHP (run sequentially before Hip Thrust to avoid swapping plates on the single barbell)."),
-		doubleProgressionBlockWithCap("Barbell Hip Thrust / Glute Bridge", "8-12", 3, 40.0, 5.0, 90, 72.0, "expand_reps", "Spares lower back between Day 1 Deadlift and Day 3 RDL. At 72kg cap, auto-expands reps or switch to Single-Leg Hip Thrust."),
+		doubleSupersetBlockWithCap("Overhead Press (OHP)", "Barbell Hip Thrust / Glute Bridge", "5-8", "8-12", 3, 30.0, 40.0, 2.5, 5.0, 72.0, 72.0, "expand_reps", "expand_reps", 90, "Pair 2: Standing barbell OHP paired with Hip Thrust/Glute Bridge (spares the lower back before Day 3 Deadlift). Can run sequentially if using a single barbell with different loads. Rest 90s."),
 		restBlock(90),
-		doubleSupersetBlockWithCap("Barbell Bent-Over Row", "Ring Push-Up (Controlled Depth)", "5-8", "8-12", 3, 30.0, 0.0, 2.5, 2.5, 72.0, 0.0, "expand_reps", "", 90, "Pair 2: Barbell rows (torso steady at ~45 deg) paired with ring push-ups (stop descent at chest level, adduct rings at top). Rest 90s."),
+		doubleSupersetBlockWithCap("Barbell Bent-Over Row", "Ring Push-Up (Controlled Depth)", "5-8", "5-8", 3, 30.0, 0.0, 2.5, 2.5, 72.0, 0.0, "expand_reps", "", 90, "Pair 3: Barbell rows paired with ring push-ups (stop descent at chest level, adduct rings at top). Torso steady at ~45 deg on rows. Rest 90s."),
 		restBlock(90),
 	)
-	blocks = append(blocks, recommendedHomeGymCoreTriplet("Reverse Hyperextension / Arch Body Hold", "Core 3: Hip and lumbar extension. Squeeze glutes and lower back at peak contraction. 60s rest.")...)
+	blocks = append(blocks, recommendedHomeGymCoreTriplet()...)
 
-	// Day 3 - Squat, RDL, OHP & Floor Press
+	// Day 3 - Full Body (Squat, Heavy Deadlift & Floor Press)
 	blocks = append(blocks,
-		sectionBlock("Day 3 - Full Body (Squat, RDL, OHP & Floor Press)", "Pull-Up & Squat, RDL, OHP, Inverted Row & Floor Press + Core", "day"),
-		timedExerciseBlock("Dynamic Warm-up, Joint Mobility & Light Ring Face Pulls", 300),
-		doubleSupersetBlockWithCap("Pull-Up (Pronated Grip)", "Squat", "5-8", "5-8", 3, 0.0, 30.0, 2.5, 5.0, 0.0, 72.0, "", "expand_reps", 90, "Pair 1: Pronated pull-ups paired with barbell squats. Keep 1-2 reps in reserve on squats to stay crisp for RDL. Rest 90s."),
+		sectionBlock("Day 3 - Full Body (Squat, Heavy Deadlift & Floor Press)", "Pull-Up & Squat, Ring Push-Up & Heavy Deadlift, Inverted Row & Floor Press + Core Triplet", "day"),
+		timedExerciseBlock("Dynamic Warm-up & Joint Mobility", 300),
+		doubleSupersetBlockWithCap("Pull-Up (Pronated Grip)", "Squat", "5-8", "5-8", 3, 0.0, 30.0, 2.5, 5.0, 0.0, 72.0, "", "expand_reps", 90, "Pair 1: Weighted pull-ups paired with barbell squats. Keep 1-2 reps in reserve on squats to stay crisp for Deadlifts. Rest 90s."),
 		restBlock(90),
-		doubleProgressionBlockWithCap("Romanian Deadlift (RDL)", "6-8", 3, 30.0, 2.5, 90, 72.0, "expand_reps", "Controlled eccentric, push hips back without rounding lower back. 2-day weekend recovery follows this session."),
-		doubleProgressionBlockWithCap("Overhead Press (OHP)", "5-8", 3, 30.0, 2.5, 90, 72.0, "expand_reps", "Second weekly OHP slot (balances horizontal vs vertical pushing and spares pec insertion)."),
+		doubleSupersetBlockWithCap("Ring Push-Up (Controlled Depth)", "Deadlift", "5-8", "3-5", 3, 0.0, 45.0, 2.5, 5.0, 0.0, 72.0, "", "expand_reps", 90, "Pair 2: Ring push-ups paired with heavier Deadlift (3x3-5). Lower rep cap keeps lumbar form strict after squats; at the 72kg plate limit, auto-expands reps or switch to Paused/Deficit Deadlift. Rest 90-120s."),
 		restBlock(90),
-		doubleSupersetBlockWithCap("Inverted Row (Rings)", "Barbell Floor Press", "8-12", "5-8", 3, 0.0, 35.0, 2.5, 2.5, 0.0, 72.0, "", "expand_reps", 90, "Pair 2: Ring inverted rows paired with Barbell Floor Press (45 deg elbow tuck, 1-2s floor pause). Zero extra lumbar fatigue. Rest 90s."),
+		doubleSupersetBlockWithCap("Inverted Row (Rings)", "Barbell Floor Press", "5-8", "5-8", 3, 0.0, 35.0, 2.5, 2.5, 0.0, 72.0, "", "expand_reps", 90, "Pair 3: Ring inverted rows paired with Barbell Floor Press (45 deg elbow tuck, 1-2s floor pause). Zero extra lumbar fatigue. Rest 90s."),
 		restBlock(90),
 	)
-	blocks = append(blocks, recommendedHomeGymCoreTriplet("Side Plank / Copenhagen Plank", "Core 3: Lateral core & hip stability (spares lower back after Squat + RDL). 60s rest.")...)
+	blocks = append(blocks, recommendedHomeGymCoreTriplet()...)
 
 	return blocks
 }
@@ -1140,7 +1120,7 @@ func officialTemplateSeeds() []templateSeed {
 		},
 		{
 			Name:        "The Recommended Routine (Home Gym Barbell + Rings)",
-			Description: "3-day full-body home-gym hybrid adaptation of r/bodyweightfitness (barbell up to 72kg + rings + dip belt). Heavy Deadlift on Day 1, Squat on Days 2 & 3, OHP 2x/week + Floor Press 2x/week + Ring Push-Ups 2x/week to protect the pec insertion, with automatic 72kg rep-expansion.",
+			Description: "3-day full-body home-gym routine (barbell up to 72kg + rings + dip belt). Replaces Dips with Barbell Floor Press and Ring Push-Ups to protect the pec insertion, keeps Squat on Days 1 & 3 with Lunges on Day 2, and pairs moderate RDL (Day 1), Barbell Hip Thrust (Day 2), and heavy 3x3-5 Deadlift (Day 3) with automatic 72kg rep-expansion.",
 			Category:    "hybrid",
 			IsOfficial:  true,
 			Metadata: map[string]any{
