@@ -2918,8 +2918,8 @@
 							{/if}
 						</div>
 
-						<div class="mt-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-							<div class="min-w-0 flex-1">
+						<div class="mt-3.5 space-y-4">
+							<div class="min-w-0">
 								<h2 class="font-headline text-xl sm:text-2xl font-bold text-on-surface break-words">{next.title}</h2>
 								<p class="mt-0.5 text-xs text-on-surface-variant break-words">
 									{next.subtitle || `${next.blockCount} exercises & blocks`} · Starts at #{next.startBlockIndex + 1}
@@ -2953,15 +2953,15 @@
 								{/if}
 							</div>
 
-							<div class="shrink-0 w-full sm:w-auto">
+							<div class="pt-3 border-t border-white/5">
 								<button
 									type="button"
-									class="btn-primary-gradient w-full sm:w-auto text-on-primary-fixed font-headline font-bold text-sm sm:text-base py-3 px-6 rounded-xl shadow-lg shadow-primary/20 flex items-center justify-center gap-2 hover:brightness-110 active:scale-[0.98] transition-all cursor-pointer"
+									class="btn-primary-gradient w-full text-on-primary-fixed font-headline font-bold text-sm sm:text-base py-3 px-5 rounded-xl shadow-lg shadow-primary/20 flex items-center justify-center gap-2 text-center hover:brightness-110 active:scale-[0.98] transition-all cursor-pointer"
 									onclick={() => openLoadPreview(next)}
 									disabled={isSyncingSession}
 								>
-									<span class="material-symbols-outlined text-xl">play_arrow</span>
-									Continue: {next.title}
+									<span class="material-symbols-outlined text-xl shrink-0">play_arrow</span>
+									<span class="min-w-0 break-words">Continue: {next.title}</span>
 								</button>
 							</div>
 						</div>
@@ -2993,7 +2993,7 @@
 								disabled={isSyncingSession}
 							>
 								<div class="mb-4 flex items-start justify-between gap-4">
-									<div>
+									<div class="min-w-0 flex-1">
 										<div class="flex items-center gap-2 mb-1">
 											<span class="text-[10px] font-bold uppercase tracking-[0.2em] text-tertiary">{section.kind || 'Day'}</span>
 											{#if isNext}
@@ -3010,10 +3010,10 @@
 												</span>
 											{/if}
 										</div>
-										<h4 class="text-xl font-bold text-on-surface group-hover:text-primary transition-colors">{section.title}</h4>
-										<p class="mt-1 text-sm text-on-surface-variant">{section.subtitle || `${section.blockCount} blocks`}</p>
+										<h4 class="text-xl font-bold text-on-surface group-hover:text-primary transition-colors break-words">{section.title}</h4>
+										<p class="mt-1 text-sm text-on-surface-variant break-words">{section.subtitle || `${section.blockCount} blocks`}</p>
 									</div>
-									<span class="material-symbols-outlined text-primary group-hover:scale-110 transition-transform">play_circle</span>
+									<span class="material-symbols-outlined text-primary shrink-0 group-hover:scale-110 transition-transform">play_circle</span>
 								</div>
 
 								{#if progressions.length > 0}
