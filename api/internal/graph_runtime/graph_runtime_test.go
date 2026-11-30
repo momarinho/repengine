@@ -1,0 +1,640 @@
+package graph_runtime
+
+import (
+	"testing"
+)
+
+// TestResolveDay_BasicAndSuperset tests linearized workout resolution including supersets and equipment limits.
+func TestResolveDay_BasicAndSuperset(t *testing.T) {
+	graph := &WorkflowGraph{
+		Version: "2.0",
+		Name:    "Full Body with Superset",
+		Nodes: []Node{
+			{
+				ID:   "start",
+				Type: NodeStart,
+				Data: map[string]any{
+					"equipment_caps": map[string]any{
+						"barbell": 72.0,
+					},
+				},
+			},
+			{
+				ID:   "day_1",
+				Type: NodeDayBlock,
+				Data: map[string]any{
+					"day_id":            "day_1",
+					"name":              "Day 1 - Push & Pull",
+					"subtitle":          "Rings & Barbell",
+					"estimated_minutes": 60,
+				},
+			},
+			{
+				ID:   "warmup_squat",
+				Type: NodeWarmupSets,
+				Data: map[string]any{
+					"sets_distribution": []any{
+						map[string]any{"pct": 50.0, "reps": 5},
+						map[string]any{"pct": 70.0, "reps": 3},
+					},
+				},
+			},
+			{
+				ID:   "ex_squat",
+				Type: NodeExerciseBlock,
+				Data: map[string]any{
+					"exercise_name": "Squat",
+					"target_load":   60.0,
+					"sets":          3,
+					"reps":          "5",
+					"min_reps":      5,
+					"max_reps":      8,
+					"max_load":      72.0,
+				},
+			},
+			{
+				ID:   "super_rings",
+				Type: NodeSuperset,
+				Data: map[string]any{
+					"exercise_a_name": "Ring Push-Up",
+					"exercise_b_name": "Inverted Row",
+					"sets":            3,
+					"reps_a":          "8",
+					"reps_b":          "8",
+					"start_load_a":    0.0,
+					"start_load_b":    0.0,
+					"rest_seconds":    90,
+				},
+			},
+			{
+				ID:   "day_1_end",
+				Type: NodeDayEnd,
+				Data: map[string]any{
+					"advance_day": true,
+					"next_day_id": "day_2",
+				},
+			},
+		},
+		Edges: []Edge{
+			{ID: "e1", Source: "start", Target: "day_1"},
+			{ID: "e2", Source: "day_1", Target: "warmup_squat"},
+			{ID: "e3", Source: "warmup_squat", Target: "ex_squat"},
+			{ID: "e4", Source: "ex_squat", Target: "super_rings"},
+			{ID: "e5", Source: "super_rings", Target: "day_1_end"},
+		},
+	}
+
+	state := &GraphState{
+		CurrentDayID: "day_1",
+		ExerciseStates: map[string]ExerciseState{
+			"Squat": {Load: 75.0}, // User progressed to 75kg, but equipment cap is 72kg!
+		},
+	}
+
+	resolved, err := ResolveDay(graph, state, "day_1")
+	if err != nil {
+		t.Fatalf("ResolveDay failed: %v", err)
+	}
+
+	if resolved.DayID != "day_1" {
+		t.Errorf("expected day_id day_1, got %s", resolved.DayID)
+	}
+	if len(resolved.Items) != 2 {
+		t.Fatalf("expected 2 items (1 exercise + 1 superset), got %d", len(resolved.Items))
+	}
+
+	// 1. Squat should be capped at 72kg
+	squatItem := resolved.Items[0]
+	if squatItem.ExerciseName != "Squat" {
+		t.Errorf("expected first item Squat, got %s", squatItem.ExerciseName)
+	}
+	if squatItem.TargetLoad != 72.0 {
+		t.Errorf("expected Squat load capped at 72.0 kg, got %.1f", squatItem.TargetLoad)
+	}
+	if !squatItem.AtEquipmentCap {
+		t.Errorf("expected AtEquipmentCap to be true for Squat")
+	}
+	if len(squatItem.WarmupSets) != 2 {
+		t.Fatalf("expected 2 warmup sets, got %d", len(squatItem.WarmupSets))
+	}
+	// 50% of 72 = 36 -> rounded to 2.5 is 35 or 37.5
+	if squatItem.WarmupSets[0].Percentage != 50.0 {
+		t.Errorf("expected 50%% warmup, got %.1f", squatItem.WarmupSets[0].Percentage)
+	}
+
+	// 2. Superset
+	superItem := resolved.Items[1]
+	if superItem.Type != "superset" {
+		t.Errorf("expected item type superset, got %s", superItem.Type)
+	}
+	if superItem.ExerciseAName != "Ring Push-Up" || superItem.ExerciseBName != "Inverted Row" {
+		t.Errorf("unexpected superset exercises: %s + %s", superItem.ExerciseAName, superItem.ExerciseBName)
+	}
+}
+
+// TestGZCLP_Complete3TierFailureProgression tests full GZCLP:
+// Stage 1 (5x3+) -> fail -> Stage 2 (6x2+) -> fail -> Stage 3 (10x1+) -> fail -> test 5RM & reset 85% to Stage 1.
+func TestGZCLP_Complete3TierFailureProgression(t *testing.T) {
+	graph := &WorkflowGraph{
+		Version: "2.0",
+		Name:    "GZCLP Tier 1 Squat Progression",
+		Nodes: []Node{
+			{ID: "start", Type: NodeStart, Data: map[string]any{}},
+			{ID: "day_1", Type: NodeDayBlock, Data: map[string]any{"day_id": "day_1", "name": "Day 1"}},
+			{
+				ID:   "ex_squat",
+				Type: NodeExerciseBlock,
+				Data: map[string]any{
+					"exercise_name": "Squat",
+					"sets":          5,
+					"reps":          "3",
+					"min_reps":      3,
+				},
+			},
+			{ID: "check_failed", Type: NodeIfFailed, Data: map[string]any{}},
+			// Success branch: add 2.5 kg
+			{
+				ID:   "add_weight",
+				Type: NodeAdjustWeight,
+				Data: map[string]any{
+					"exercise_name": "Squat",
+					"delta":         2.5,
+				},
+			},
+			// Failure branch: switch based on current stage
+			{
+				ID:   "switch_stage",
+				Type: NodeSwitchCase,
+				Data: map[string]any{
+					"variable_key": "squat_stage",
+				},
+			},
+			// Stage 1 -> Stage 2 (6x2+)
+			{
+				ID:   "to_stage_2",
+				Type: NodeChangeStage,
+				Data: map[string]any{
+					"exercise_name": "Squat",
+					"new_stage":     "stage_2",
+					"sets":          6,
+					"reps":          "2",
+				},
+			},
+			{
+				ID:   "set_stage_2_var",
+				Type: NodeAdjustState,
+				Data: map[string]any{
+					"variable_name": "squat_stage",
+					"operation":     "set",
+					"value":         "stage_2",
+				},
+			},
+			// Stage 2 -> Stage 3 (10x1+)
+			{
+				ID:   "to_stage_3",
+				Type: NodeChangeStage,
+				Data: map[string]any{
+					"exercise_name": "Squat",
+					"new_stage":     "stage_3",
+					"sets":          10,
+					"reps":          "1",
+				},
+			},
+			{
+				ID:   "set_stage_3_var",
+				Type: NodeAdjustState,
+				Data: map[string]any{
+					"variable_name": "squat_stage",
+					"operation":     "set",
+					"value":         "stage_3",
+				},
+			},
+			// Stage 3 -> Test 5RM & Reset 85% back to Stage 1
+			{
+				ID:   "test_5rm",
+				Type: NodeTestMax,
+				Data: map[string]any{
+					"exercise_name": "Squat",
+					"formula":       "epley",
+				},
+			},
+			{
+				ID:   "deload_85pct",
+				Type: NodeDeload,
+				Data: map[string]any{
+					"exercise_name":        "Squat",
+					"reduction_percentage": 15.0, // 85% reset
+				},
+			},
+			{
+				ID:   "reset_to_stage_1",
+				Type: NodeChangeStage,
+				Data: map[string]any{
+					"exercise_name": "Squat",
+					"new_stage":     "stage_1",
+					"sets":          5,
+					"reps":          "3",
+				},
+			},
+			{
+				ID:   "set_stage_1_var",
+				Type: NodeAdjustState,
+				Data: map[string]any{
+					"variable_name": "squat_stage",
+					"operation":     "set",
+					"value":         "stage_1",
+				},
+			},
+			{ID: "day_end", Type: NodeDayEnd, Data: map[string]any{}},
+		},
+		Edges: []Edge{
+			{ID: "e1", Source: "start", Target: "day_1"},
+			{ID: "e2", Source: "day_1", Target: "ex_squat"},
+			{ID: "e3", Source: "ex_squat", Target: "check_failed"},
+			// Success: add weight and end
+			{ID: "e4", Source: "check_failed", Target: "add_weight", SourceHandle: "success"},
+			{ID: "e5", Source: "add_weight", Target: "day_end"},
+			// Failure: switch stage
+			{ID: "e6", Source: "check_failed", Target: "switch_stage", SourceHandle: "failed"},
+			// If in stage_1 -> to_stage_2
+			{ID: "e7", Source: "switch_stage", Target: "to_stage_2", SourceHandle: "stage_1"},
+			{ID: "e8", Source: "to_stage_2", Target: "set_stage_2_var"},
+			{ID: "e9", Source: "set_stage_2_var", Target: "day_end"},
+			// If in stage_2 -> to_stage_3
+			{ID: "e10", Source: "switch_stage", Target: "to_stage_3", SourceHandle: "stage_2"},
+			{ID: "e11", Source: "to_stage_3", Target: "set_stage_3_var"},
+			{ID: "e12", Source: "set_stage_3_var", Target: "day_end"},
+			// If in stage_3 -> test_5rm -> deload -> reset to stage_1
+			{ID: "e13", Source: "switch_stage", Target: "test_5rm", SourceHandle: "stage_3"},
+			{ID: "e14", Source: "test_5rm", Target: "deload_85pct"},
+			{ID: "e15", Source: "deload_85pct", Target: "reset_to_stage_1"},
+			{ID: "e16", Source: "reset_to_stage_1", Target: "set_stage_1_var"},
+			{ID: "e17", Source: "set_stage_1_var", Target: "day_end"},
+		},
+	}
+
+	initialState := &GraphState{
+		CurrentDayID: "day_1",
+		Variables: map[string]any{
+			"squat_stage": "stage_1",
+		},
+		ExerciseStates: map[string]ExerciseState{
+			"Squat": {
+				Stage: "stage_1",
+				Load:  60.0,
+				Sets:  5,
+				Reps:  "3",
+			},
+		},
+		TrainingMaxes: make(map[string]float64),
+	}
+
+	// Step 1: User succeeds at 60kg in Stage 1 -> Load increases to 62.5kg
+	successLog := []WorkoutSessionLog{
+		{
+			ExerciseName:  "Squat",
+			ActualLoad:    60.0,
+			SetsCompleted: 5,
+			Failed:        false,
+		},
+	}
+	res1, err := EvaluateSession(graph, initialState, successLog)
+	if err != nil {
+		t.Fatalf("Session 1 evaluation failed: %v", err)
+	}
+	if res1.NextState.ExerciseStates["Squat"].Load != 62.5 {
+		t.Fatalf("expected Squat load 62.5 kg, got %.1f", res1.NextState.ExerciseStates["Squat"].Load)
+	}
+	if res1.NextState.ExerciseStates["Squat"].Stage != "stage_1" {
+		t.Fatalf("expected stage_1, got %s", res1.NextState.ExerciseStates["Squat"].Stage)
+	}
+
+	// Step 2: User fails at 62.5kg in Stage 1 -> Transitions to Stage 2 (6x2+)
+	failLog1 := []WorkoutSessionLog{
+		{
+			ExerciseName:  "Squat",
+			ActualLoad:    62.5,
+			SetsCompleted: 4, // failed to complete 5 sets
+			Failed:        true,
+		},
+	}
+	res2, err := EvaluateSession(graph, res1.NextState, failLog1)
+	if err != nil {
+		t.Fatalf("Session 2 evaluation failed: %v", err)
+	}
+	st2 := res2.NextState.ExerciseStates["Squat"]
+	if st2.Stage != "stage_2" {
+		t.Fatalf("expected Squat stage_2 after fail in stage_1, got %s", st2.Stage)
+	}
+	if st2.Sets != 6 || st2.Reps != "2" {
+		t.Fatalf("expected Squat 6x2 in stage_2, got %dx%s", st2.Sets, st2.Reps)
+	}
+	if res2.NextState.Variables["squat_stage"] != "stage_2" {
+		t.Fatalf("expected squat_stage variable stage_2, got %v", res2.NextState.Variables["squat_stage"])
+	}
+
+	// Step 3: User fails in Stage 2 -> Transitions to Stage 3 (10x1+)
+	failLog2 := []WorkoutSessionLog{
+		{
+			ExerciseName:  "Squat",
+			ActualLoad:    62.5,
+			SetsCompleted: 5,
+			Failed:        true,
+		},
+	}
+	res3, err := EvaluateSession(graph, res2.NextState, failLog2)
+	if err != nil {
+		t.Fatalf("Session 3 evaluation failed: %v", err)
+	}
+	st3 := res3.NextState.ExerciseStates["Squat"]
+	if st3.Stage != "stage_3" {
+		t.Fatalf("expected Squat stage_3 after fail in stage_2, got %s", st3.Stage)
+	}
+	if st3.Sets != 10 || st3.Reps != "1" {
+		t.Fatalf("expected Squat 10x1 in stage_3, got %dx%s", st3.Sets, st3.Reps)
+	}
+
+	// Step 4: User fails in Stage 3 -> AMRAP test max & 85% reset back to Stage 1!
+	failLog3 := []WorkoutSessionLog{
+		{
+			ExerciseName:  "Squat",
+			ActualLoad:    62.5,
+			AMRAPReps:     5, // AMRAP 5 reps at 62.5kg
+			SetsCompleted: 8,
+			Failed:        true,
+		},
+	}
+	res4, err := EvaluateSession(graph, res3.NextState, failLog3)
+	if err != nil {
+		t.Fatalf("Session 4 evaluation failed: %v", err)
+	}
+	stReset := res4.NextState.ExerciseStates["Squat"]
+	if stReset.Stage != "stage_1" {
+		t.Fatalf("expected Squat to reset to stage_1, got %s", stReset.Stage)
+	}
+	if stReset.Sets != 5 || stReset.Reps != "3" {
+		t.Fatalf("expected Squat 5x3 after reset, got %dx%s", stReset.Sets, stReset.Reps)
+	}
+	// 62.5 * (1 + 5/30) = 72.91 -> rounded 72.5 kg estimated 1RM
+	// 62.5 * 0.85 = 53.125 -> rounded to 2.5kg is 52.5 kg
+	if stReset.Load != 52.5 {
+		t.Fatalf("expected 85%% deloaded load 52.5 kg, got %.1f kg", stReset.Load)
+	}
+}
+
+// TestAutoregulation_RPEFloatPrecision verifies that float RPE comparisons (e.g. 8.5)
+// are accurately evaluated without integer truncation bugs.
+func TestAutoregulation_RPEFloatPrecision(t *testing.T) {
+	graph := &WorkflowGraph{
+		Version: "2.0",
+		Name:    "RPE Autoregulation",
+		Nodes: []Node{
+			{ID: "start", Type: NodeStart, Data: map[string]any{}},
+			{ID: "day_1", Type: NodeDayBlock, Data: map[string]any{"day_id": "day_1"}},
+			{ID: "ex_bench", Type: NodeExerciseBlock, Data: map[string]any{"exercise_name": "Bench Press"}},
+			// Condition: if RPE >= 8.5
+			{
+				ID:   "check_rpe_heavy",
+				Type: NodeIfCondition,
+				Data: map[string]any{
+					"left_operand":  "signal.rpe",
+					"operator":      ">=",
+					"right_operand": 8.5,
+				},
+			},
+			// High exertion (RPE >= 8.5): hold weight (delta 0)
+			{
+				ID:   "hold_weight",
+				Type: NodeAdjustWeight,
+				Data: map[string]any{"exercise_name": "Bench Press", "delta": 0.0},
+			},
+			// Moderate/low exertion (RPE < 8.5): increase by 2.5 kg
+			{
+				ID:   "add_weight",
+				Type: NodeAdjustWeight,
+				Data: map[string]any{"exercise_name": "Bench Press", "delta": 2.5},
+			},
+			{ID: "day_end", Type: NodeDayEnd, Data: map[string]any{}},
+		},
+		Edges: []Edge{
+			{ID: "e1", Source: "start", Target: "day_1"},
+			{ID: "e2", Source: "day_1", Target: "ex_bench"},
+			{ID: "e3", Source: "ex_bench", Target: "check_rpe_heavy"},
+			{ID: "e4", Source: "check_rpe_heavy", Target: "hold_weight", SourceHandle: "true"},
+			{ID: "e5", Source: "check_rpe_heavy", Target: "add_weight", SourceHandle: "false"},
+			{ID: "e6", Source: "hold_weight", Target: "day_end"},
+			{ID: "e7", Source: "add_weight", Target: "day_end"},
+		},
+	}
+
+	state := &GraphState{
+		CurrentDayID: "day_1",
+		ExerciseStates: map[string]ExerciseState{
+			"Bench Press": {Load: 80.0},
+		},
+	}
+
+	// Case A: RPE = 8.5 -> Exactly hits >= 8.5 condition! Should hold at 80.0kg
+	logA := []WorkoutSessionLog{
+		{
+			ExerciseName: "Bench Press",
+			ActualLoad:   80.0,
+			RPE:          8.5,
+		},
+	}
+	resA, err := EvaluateSession(graph, state, logA)
+	if err != nil {
+		t.Fatalf("EvaluateSession A failed: %v", err)
+	}
+	if resA.NextState.ExerciseStates["Bench Press"].Load != 80.0 {
+		t.Fatalf("expected load to hold at 80.0kg for RPE 8.5, got %.1f", resA.NextState.ExerciseStates["Bench Press"].Load)
+	}
+
+	// Case B: RPE = 8.0 -> Below 8.5 (even though both have int part 8). Should add 2.5kg!
+	logB := []WorkoutSessionLog{
+		{
+			ExerciseName: "Bench Press",
+			ActualLoad:   80.0,
+			RPE:          8.0,
+		},
+	}
+	resB, err := EvaluateSession(graph, state, logB)
+	if err != nil {
+		t.Fatalf("EvaluateSession B failed: %v", err)
+	}
+	if resB.NextState.ExerciseStates["Bench Press"].Load != 82.5 {
+		t.Fatalf("expected load to increase to 82.5kg for RPE 8.0, got %.1f", resB.NextState.ExerciseStates["Bench Press"].Load)
+	}
+}
+
+// TestEquipmentCap_PlateLimit72kg verifies plate caps are respected during progression.
+func TestEquipmentCap_PlateLimit72kg(t *testing.T) {
+	graph := &WorkflowGraph{
+		Version: "2.0",
+		Name:    "Home Gym 72kg Cap",
+		Nodes: []Node{
+			{ID: "start", Type: NodeStart, Data: map[string]any{}},
+			{ID: "day_1", Type: NodeDayBlock, Data: map[string]any{"day_id": "day_1"}},
+			{ID: "ex_deadlift", Type: NodeExerciseBlock, Data: map[string]any{"exercise_name": "Deadlift"}},
+			{
+				ID:   "add_deadlift_weight",
+				Type: NodeAdjustWeight,
+				Data: map[string]any{
+					"exercise_name": "Deadlift",
+					"delta":         5.0,
+					"equipment_cap": 72.0, // Cap at 72 kg
+				},
+			},
+			{ID: "day_end", Type: NodeDayEnd, Data: map[string]any{}},
+		},
+		Edges: []Edge{
+			{ID: "e1", Source: "start", Target: "day_1"},
+			{ID: "e2", Source: "day_1", Target: "ex_deadlift"},
+			{ID: "e3", Source: "ex_deadlift", Target: "add_deadlift_weight"},
+			{ID: "e4", Source: "add_deadlift_weight", Target: "day_end"},
+		},
+	}
+
+	// Deadlift is at 70kg; +5kg would be 75kg, but must clamp at 72kg
+	state := &GraphState{
+		CurrentDayID: "day_1",
+		ExerciseStates: map[string]ExerciseState{
+			"Deadlift": {Load: 70.0},
+		},
+	}
+
+	logs := []WorkoutSessionLog{
+		{
+			ExerciseName:  "Deadlift",
+			ActualLoad:    70.0,
+			SetsCompleted: 3,
+			Failed:        false,
+		},
+	}
+
+	res, err := EvaluateSession(graph, state, logs)
+	if err != nil {
+		t.Fatalf("EvaluateSession failed: %v", err)
+	}
+
+	dlState := res.NextState.ExerciseStates["Deadlift"]
+	if dlState.Load != 72.0 {
+		t.Fatalf("expected Deadlift capped at 72.0 kg, got %.1f", dlState.Load)
+	}
+	if !dlState.AtEquipmentCap {
+		t.Fatalf("expected AtEquipmentCap to be true")
+	}
+}
+
+// TestInfiniteLoopDetection tests that uncontrolled graph cycles are rejected.
+func TestInfiniteLoopDetection(t *testing.T) {
+	// Circular graph without loop bounds: A -> B -> A
+	badGraph := &WorkflowGraph{
+		Version: "2.0",
+		Name:    "Uncontrolled Loop",
+		Nodes: []Node{
+			{ID: "start", Type: NodeStart, Data: map[string]any{}},
+			{ID: "day_1", Type: NodeDayBlock, Data: map[string]any{"day_id": "day_1"}},
+			{ID: "node_a", Type: NodeAdjustState, Data: map[string]any{"variable_name": "counter", "operation": "increment", "value": 1}},
+			{ID: "node_b", Type: NodeAdjustState, Data: map[string]any{"variable_name": "counter", "operation": "increment", "value": 1}},
+		},
+		Edges: []Edge{
+			{ID: "e1", Source: "start", Target: "day_1"},
+			{ID: "e2", Source: "day_1", Target: "node_a"},
+			{ID: "e3", Source: "node_a", Target: "node_b"},
+			{ID: "e4", Source: "node_b", Target: "node_a"}, // Illegal cycle!
+		},
+	}
+
+	err := ValidateGraph(badGraph)
+	if err == nil {
+		t.Fatalf("expected ValidateGraph to reject uncontrolled circular graph, but got nil")
+	}
+}
+
+// Test531_WaveLoadProgressionAndDeload tests percentage-based wave loads, TM adjustments, and deloading.
+func Test531_WaveLoadProgressionAndDeload(t *testing.T) {
+	graph := &WorkflowGraph{
+		Version: "2.0",
+		Name:    "5/3/1 Squat Cycle",
+		Nodes: []Node{
+			{ID: "start", Type: NodeStart, Data: map[string]any{}},
+			{ID: "day_1", Type: NodeDayBlock, Data: map[string]any{"day_id": "day_1", "name": "Week 3 1+ Day"}},
+			{
+				ID:   "wave_squat",
+				Type: NodeWaveLoad,
+				Data: map[string]any{
+					"base_variable": "Squat_TM",
+					"percentage":    95.0, // Week 3 1+ top set: 95% of TM
+					"round_to":      2.5,
+				},
+			},
+			{
+				ID:   "ex_squat",
+				Type: NodeExerciseBlock,
+				Data: map[string]any{
+					"exercise_name": "Squat",
+					"sets":          3,
+					"reps":          "1+",
+				},
+			},
+			{
+				ID:   "adjust_tm_squat",
+				Type: NodeAdjustTM,
+				Data: map[string]any{
+					"lift_name": "Squat_TM",
+					"delta":     5.0, // +5kg for lower body lifts
+				},
+			},
+			{ID: "day_end", Type: NodeDayEnd, Data: map[string]any{}},
+		},
+		Edges: []Edge{
+			{ID: "e1", Source: "start", Target: "day_1"},
+			{ID: "e2", Source: "day_1", Target: "wave_squat"},
+			{ID: "e3", Source: "wave_squat", Target: "ex_squat"},
+			{ID: "e4", Source: "ex_squat", Target: "adjust_tm_squat"},
+			{ID: "e5", Source: "adjust_tm_squat", Target: "day_end"},
+		},
+	}
+
+	state := &GraphState{
+		CurrentDayID: "day_1",
+		TrainingMaxes: map[string]float64{
+			"Squat_TM": 100.0,
+		},
+		Variables: make(map[string]any),
+	}
+
+	// 1. Resolve Day: 95% of 100kg = 95.0 kg
+	resolved, err := ResolveDay(graph, state, "day_1")
+	if err != nil {
+		t.Fatalf("ResolveDay failed: %v", err)
+	}
+	if len(resolved.Items) != 1 {
+		t.Fatalf("expected 1 item, got %d", len(resolved.Items))
+	}
+	if resolved.Items[0].TargetLoad != 95.0 {
+		t.Fatalf("expected wave load 95.0 kg, got %.1f", resolved.Items[0].TargetLoad)
+	}
+
+	// 2. Evaluate Session: user completes 1+ set with 5 reps.
+	// TM should advance from 100.0 to 105.0 kg.
+	logs := []WorkoutSessionLog{
+		{
+			ExerciseName:  "Squat",
+			ActualLoad:    95.0,
+			AMRAPReps:     5,
+			SetsCompleted: 3,
+			Failed:        false,
+		},
+	}
+	evalRes, err := EvaluateSession(graph, state, logs)
+	if err != nil {
+		t.Fatalf("EvaluateSession failed: %v", err)
+	}
+	newTM := evalRes.NextState.TrainingMaxes["Squat_TM"]
+	if newTM != 105.0 {
+		t.Fatalf("expected Squat_TM to increase to 105.0 kg, got %.1f", newTM)
+	}
+}
+
