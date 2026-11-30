@@ -8,7 +8,7 @@
 		type EvaluationResult,
 		NODE_CATALOG
 	} from './types';
-	import { autoLayoutGraph } from './autoLayout';
+	import { autoLayoutGraph, topologicalSort } from './autoLayout';
 
 	interface Props {
 		workflowId: number;
@@ -286,7 +286,68 @@
 	}
 
 	function handleAutoLayout() {
-		graph = autoLayoutGraph(graph);
+		if (selectedNodeIds.size > 1) {
+			layoutSelectedNodes();
+		} else {
+			layoutFullGraph();
+		}
+	}
+
+	function layoutSelectedNodes() {
+		const selectedNodes = graph.nodes.filter(
+			(n) => selectedNodeIds.has(n.id) && n.type !== 'dayBlock' && n.type !== 'start'
+		);
+		if (selectedNodes.length <= 1) return;
+
+		const selIds = new Set(selectedNodes.map((n) => n.id));
+		const internalEdges = graph.edges.filter(
+			(e) => selIds.has(e.source) && selIds.has(e.target)
+		);
+
+		let sortedIds = topologicalSort(
+			selectedNodes.map((n) => n.id),
+			internalEdges
+		);
+
+		const targetX = Math.min(...selectedNodes.map((n) => n.position.x));
+		let currentY = Math.min(...selectedNodes.map((n) => n.position.y));
+
+		for (const id of sortedIds) {
+			const node = graph.nodes.find((n) => n.id === id);
+			if (node) {
+				node.position.x = targetX;
+				node.position.y = currentY;
+				currentY += getNodeHeight(node) + 36;
+			}
+		}
+
+		graph.nodes = [...graph.nodes];
+		graph = { ...graph };
+		saveMessage = `${selectedNodes.length} nós organizados!`;
+		setTimeout(() => (saveMessage = null), 3000);
+	}
+
+	function layoutFullGraph() {
+		const newGraph = autoLayoutGraph(graph);
+
+		// Mutate positions in-place on existing nodes
+		for (const newNode of newGraph.nodes) {
+			const existing = graph.nodes.find((n) => n.id === newNode.id);
+			if (existing) {
+				existing.position.x = newNode.position.x;
+				existing.position.y = newNode.position.y;
+				existing.parentId = newNode.parentId;
+				if (newNode.data) {
+					existing.data = { ...existing.data, ...newNode.data };
+				}
+			}
+		}
+
+		// Reassign to guarantee deep Svelte 5 reactivity
+		graph.nodes = [...newGraph.nodes];
+		graph.edges = [...newGraph.edges];
+		graph = { ...graph };
+
 		saveMessage = 'Layout organizado com sucesso!';
 		setTimeout(() => (saveMessage = null), 3000);
 		requestAnimationFrame(() => {
@@ -1013,6 +1074,15 @@
 						</button>
 
 						<button
+							class="px-2.5 py-1 rounded-lg bg-tertiary/20 hover:bg-tertiary/30 text-tertiary font-semibold flex items-center gap-1 transition-colors"
+							onclick={handleAutoLayout}
+							title="Organizar selecionados (Shift+L)"
+						>
+							<span class="material-symbols-outlined text-sm">auto_fix_high</span>
+							<span>Organizar</span>
+						</button>
+
+						<button
 							class="px-2.5 py-1 rounded-lg bg-error/15 hover:bg-error/25 text-error font-semibold flex items-center gap-1 transition-colors"
 							onclick={deleteSelectedNodes}
 							title="Excluir selecionados (Del)"
@@ -1570,7 +1640,7 @@
 												{/if}
 											</div>
 											<div class="text-[11px] text-on-surface-variant font-mono">
-												{item.sets} sets × {item.reps || item.reps_a} reps
+												{item.sets} sets × {(item as any).reps || item.target_reps || item.reps_a || '5'} reps
 											</div>
 										</div>
 									</div>

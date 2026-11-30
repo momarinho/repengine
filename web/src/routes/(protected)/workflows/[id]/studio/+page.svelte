@@ -1,12 +1,11 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { page } from '$app/stores';
 	import { onMount } from 'svelte';
-	import type { PageData } from './$types';
-
-	let { data }: { data: PageData } = $props();
 
 	onMount(() => {
-		goto(`/workflows/${data.workflowId}/edit`, { replaceState: true });
+		const id = $page.params.id;
+		goto(`/workflows/${id}/edit`, { replaceState: true });
 	});
 </script>
 

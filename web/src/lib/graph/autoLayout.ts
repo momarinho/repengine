@@ -126,6 +126,22 @@ export function autoLayoutGraph(graph: WorkflowGraph, options: LayoutOptions = {
 		return naturalCompare(labelA, labelB);
 	});
 
+	// If any node references a parentId whose dayBlock was removed, recover that container
+	for (const node of clonedGraph.nodes) {
+		if (node.type === 'dayBlock' || node.type === 'start') continue;
+		if (node.parentId && !dayBlocks.some((d) => d.id === node.parentId)) {
+			const dName = node.parentId.includes('1') ? 'Day 1' : node.parentId.includes('2') ? 'Day 2' : 'Day 3';
+			const recoveredDay: GraphNode = {
+				id: node.parentId,
+				type: 'dayBlock',
+				position: { x: opts.startX, y: opts.startY },
+				data: { day_id: node.parentId, name: dName, width: opts.columnWidth, height: 480 }
+			};
+			dayBlocks.push(recoveredDay);
+			clonedGraph.nodes.push(recoveredDay);
+		}
+	}
+
 	// If no dayBlocks exist, create a default one wrapping all exercise nodes
 	if (dayBlocks.length === 0) {
 		const defaultDay: GraphNode = {
@@ -234,34 +250,40 @@ export function autoLayoutGraph(graph: WorkflowGraph, options: LayoutOptions = {
 			tracks.set(cid, 0);
 		}
 
-		// Look for branching edges where sourceHandle is 'failed', 'false', or secondary
-		for (const edge of childEdges) {
-			const handle = (edge.sourceHandle || '').toLowerCase();
-			if (handle === 'failed' || handle === 'false' || handle === 'right') {
-				tracks.set(edge.target, 1);
+		// Identify branches from nodes with multiple outgoing edges
+		for (const cid of childIds) {
+			const outgoing = childEdges.filter((e) => e.source === cid);
+			const currentTrack = tracks.get(cid) || 0;
+
+			if (outgoing.length >= 2) {
+				// The primary edge keeps current track (e.g. success, output, false, or first non-failed)
+				const primary = outgoing.find((e) => {
+					const h = (e.sourceHandle || '').toLowerCase();
+					return h === 'success' || h === 'false' || h === 'output' || h === 'default' || h === '';
+				}) || outgoing[0];
+
+				const secondaries = outgoing.filter((e) => e !== primary);
+				tracks.set(primary.target, currentTrack);
+
+				secondaries.forEach((e, idx) => {
+					tracks.set(e.target, currentTrack + idx + 1);
+				});
+			} else if (outgoing.length === 1) {
+				const tgt = outgoing[0].target;
+				const tgtNode = clonedGraph.nodes.find((n) => n.id === tgt);
+				if (tgtNode && (tgtNode.type === 'merge' || tgtNode.type === 'dayEnd')) {
+					tracks.set(tgt, 0);
+				} else if (!tracks.has(tgt) || tracks.get(tgt) === 0) {
+					tracks.set(tgt, currentTrack);
+				}
 			}
 		}
 
-		// Propagate tracks downstream along single-path edges until a merge or dayEnd
-		let changed = true;
-		while (changed) {
-			changed = false;
-			for (const edge of childEdges) {
-				const srcTrack = tracks.get(edge.source) || 0;
-				const tgtNode = clonedGraph.nodes.find((n) => n.id === edge.target);
-				if (tgtNode && (tgtNode.type === 'merge' || tgtNode.type === 'dayEnd')) {
-					// Merge and DayEnd always converge to main track (0)
-					if (tracks.get(edge.target) !== 0) {
-						tracks.set(edge.target, 0);
-						changed = true;
-					}
-					continue;
-				}
-
-				if (srcTrack > 0 && (tracks.get(edge.target) || 0) < srcTrack) {
-					tracks.set(edge.target, srcTrack);
-					changed = true;
-				}
+		// Merge and dayEnd nodes always converge back to track 0
+		for (const cid of childIds) {
+			const node = clonedGraph.nodes.find((n) => n.id === cid);
+			if (node && (node.type === 'merge' || node.type === 'dayEnd')) {
+				tracks.set(cid, 0);
 			}
 		}
 
