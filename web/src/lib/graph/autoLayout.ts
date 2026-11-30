@@ -223,10 +223,47 @@ export function autoLayoutGraph(graph: WorkflowGraph, options: LayoutOptions = {
 		const db = dayBlocks[dayIndex];
 		const childIds = dayChildrenMap.get(db.id) || [];
 
-		// Filter edges between these children for topological sorting
+		// Filter edges between these children for topological sorting and DAG traversal
 		const childEdges = clonedGraph.edges.filter(
 			(e) => childIds.includes(e.source) && childIds.includes(e.target)
 		);
+
+		// Determine tracks (horizontal columns: track 0 = main, track 1 = side branch, etc.)
+		const tracks = new Map<string, number>();
+		for (const cid of childIds) {
+			tracks.set(cid, 0);
+		}
+
+		// Look for branching edges where sourceHandle is 'failed', 'false', or secondary
+		for (const edge of childEdges) {
+			const handle = (edge.sourceHandle || '').toLowerCase();
+			if (handle === 'failed' || handle === 'false' || handle === 'right') {
+				tracks.set(edge.target, 1);
+			}
+		}
+
+		// Propagate tracks downstream along single-path edges until a merge or dayEnd
+		let changed = true;
+		while (changed) {
+			changed = false;
+			for (const edge of childEdges) {
+				const srcTrack = tracks.get(edge.source) || 0;
+				const tgtNode = clonedGraph.nodes.find((n) => n.id === edge.target);
+				if (tgtNode && (tgtNode.type === 'merge' || tgtNode.type === 'dayEnd')) {
+					// Merge and DayEnd always converge to main track (0)
+					if (tracks.get(edge.target) !== 0) {
+						tracks.set(edge.target, 0);
+						changed = true;
+					}
+					continue;
+				}
+
+				if (srcTrack > 0 && (tracks.get(edge.target) || 0) < srcTrack) {
+					tracks.set(edge.target, srcTrack);
+					changed = true;
+				}
+			}
+		}
 
 		let sortedIds = topologicalSort(childIds, childEdges);
 
@@ -243,32 +280,110 @@ export function autoLayoutGraph(graph: WorkflowGraph, options: LayoutOptions = {
 		});
 
 		const dayY = opts.startY;
-		const childX = currentDayX + (opts.columnWidth - opts.nodeWidth) / 2;
-		let currentChildY = dayY + 85;
+		const mainTrackX = currentDayX + (opts.columnWidth - opts.nodeWidth) / 2;
+		const trackSpacing = opts.nodeWidth + 40;
+
+		// Track last occupied bottom Y per track
+		const lastYByTrack = new Map<number, number>();
+		const nodePositionMap = new Map<string, { x: number; y: number }>();
 
 		for (const cid of sortedIds) {
 			const childNode = clonedGraph.nodes.find((n) => n.id === cid);
-			if (childNode) {
-				childNode.position = {
-					x: childX,
-					y: currentChildY
-				};
-				childNode.parentId = db.id;
-				const cardH = getEstimatedNodeHeight(childNode);
-				currentChildY += cardH + opts.nodeSpacingY;
+			if (!childNode) continue;
+			if (childNode.type === 'dayEnd') continue; // placed at the end
+
+			const track = tracks.get(cid) || 0;
+			const cardH = getEstimatedNodeHeight(childNode);
+
+			// Calculate minimum Y based on incoming predecessors in this day
+			let minY = dayY + 85;
+			const incoming = childEdges.filter((e) => e.target === cid);
+			for (const edge of incoming) {
+				const predPos = nodePositionMap.get(edge.source);
+				const predNode = clonedGraph.nodes.find((n) => n.id === edge.source);
+				if (predPos && predNode) {
+					const predH = getEstimatedNodeHeight(predNode);
+					minY = Math.max(minY, predPos.y + predH + opts.nodeSpacingY);
+				}
+			}
+
+			// Ensure we don't overlap with previous cards on the same track
+			const prevTrackBottom = lastYByTrack.get(track) || 0;
+			if (prevTrackBottom > 0) {
+				minY = Math.max(minY, prevTrackBottom + opts.nodeSpacingY);
+			}
+
+			const posX = mainTrackX + track * trackSpacing;
+			childNode.position = { x: posX, y: minY };
+			childNode.parentId = db.id;
+
+			nodePositionMap.set(cid, { x: posX, y: minY });
+			lastYByTrack.set(track, minY + cardH);
+		}
+
+		// Align side-branch siblings (e.g. success on track 0 and failed on track 1 from same branching node)
+		for (const cid of sortedIds) {
+			const childNode = clonedGraph.nodes.find((n) => n.id === cid);
+			if (!childNode || childNode.type === 'dayEnd') continue;
+
+			// If this node branches to multiple children
+			const outgoing = childEdges.filter((e) => e.source === cid);
+			if (outgoing.length >= 2) {
+				const targets = outgoing
+					.map((e) => clonedGraph.nodes.find((n) => n.id === e.target))
+					.filter((n): n is GraphNode => Boolean(n && n.type !== 'dayEnd' && n.type !== 'merge'));
+
+				if (targets.length >= 2) {
+					const maxY = Math.max(...targets.map((t) => t.position.y));
+					for (const t of targets) {
+						t.position.y = maxY;
+						const track = tracks.get(t.id) || 0;
+						const cardH = getEstimatedNodeHeight(t);
+						lastYByTrack.set(track, maxY + cardH);
+						nodePositionMap.set(t.id, { x: t.position.x, y: maxY });
+					}
+				}
 			}
 		}
 
-		const totalHeight = Math.max(480, currentChildY - dayY + 25);
+		// Place dayEnd at the bottom of the main track
+		const dayEndNode = clonedGraph.nodes.find((n) => childIds.includes(n.id) && n.type === 'dayEnd');
+		if (dayEndNode) {
+			const otherChildNodes = clonedGraph.nodes.filter(
+				(n) => childIds.includes(n.id) && n.id !== dayEndNode.id
+			);
+			const maxBottomY = otherChildNodes.length > 0
+				? Math.max(...otherChildNodes.map((c) => c.position.y + getEstimatedNodeHeight(c)))
+				: dayY + 85;
+
+			dayEndNode.position = {
+				x: mainTrackX,
+				y: maxBottomY + opts.nodeSpacingY
+			};
+			dayEndNode.parentId = db.id;
+			nodePositionMap.set(dayEndNode.id, dayEndNode.position);
+		}
+
+		// Calculate total dayBlock bounding box
+		const allChildNodes = clonedGraph.nodes.filter((n) => childIds.includes(n.id));
+		const maxChildRight = allChildNodes.length > 0
+			? Math.max(...allChildNodes.map((c) => c.position.x + opts.nodeWidth))
+			: currentDayX + opts.columnWidth;
+		const maxChildBottom = allChildNodes.length > 0
+			? Math.max(...allChildNodes.map((c) => c.position.y + getEstimatedNodeHeight(c)))
+			: dayY + 480;
+
+		const dayWidth = Math.max(opts.columnWidth, maxChildRight - currentDayX + 30);
+		const totalHeight = Math.max(480, maxChildBottom - dayY + 30);
 
 		db.position = { x: currentDayX, y: dayY };
 		db.data = {
 			...db.data,
-			width: opts.columnWidth,
+			width: dayWidth,
 			height: totalHeight
 		};
 
-		currentDayX += opts.columnWidth + opts.columnGap;
+		currentDayX += dayWidth + opts.columnGap;
 	}
 
 	// Layout Start node above Day 1

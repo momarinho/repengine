@@ -68,3 +68,64 @@ test('autoLayoutGraph cleanly handles unassigned/disjoint nodes without leaving 
 	assert.equal(start.position.y, 35);
 	assert.ok(start.position.y < d1.position.y);
 });
+
+test('autoLayoutGraph positions side branches horizontally and aligns sibling branches', () => {
+	const graph: WorkflowGraph = {
+		version: '2.0',
+		name: 'Branching Workout',
+		nodes: [
+			{ id: 'start', type: 'start', position: { x: 0, y: 0 }, data: {} },
+			{ id: 'day_1', type: 'dayBlock', position: { x: 0, y: 0 }, data: { name: 'Day 1' } },
+			{ id: 'ex_deadlift', type: 'exerciseBlock', position: { x: 0, y: 0 }, data: { exercise_name: 'Deadlift' } },
+			{ id: 'check_failed', type: 'ifFailed', position: { x: 0, y: 0 }, data: {} },
+			{ id: 'adj_success', type: 'adjustWeight', position: { x: 0, y: 0 }, data: { delta: 5 } },
+			{ id: 'adj_failed', type: 'adjustWeight', position: { x: 0, y: 0 }, data: { delta: 0 } },
+			{ id: 'merge_dl', type: 'merge', position: { x: 0, y: 0 }, data: {} },
+			{ id: 'day_end_1', type: 'dayEnd', position: { x: 0, y: 0 }, data: { label: 'Day 1 Complete' } },
+			{ id: 'day_2', type: 'dayBlock', position: { x: 0, y: 0 }, data: { name: 'Day 2' } },
+			{ id: 'ex_squat', type: 'exerciseBlock', position: { x: 0, y: 0 }, data: { exercise_name: 'Squat' } }
+		],
+		edges: [
+			{ id: 'e1', source: 'day_1', target: 'ex_deadlift' },
+			{ id: 'e2', source: 'ex_deadlift', target: 'check_failed' },
+			{ id: 'e3', source: 'check_failed', target: 'adj_success', sourceHandle: 'success' },
+			{ id: 'e4', source: 'check_failed', target: 'adj_failed', sourceHandle: 'failed' },
+			{ id: 'e5', source: 'adj_success', target: 'merge_dl' },
+			{ id: 'e6', source: 'adj_failed', target: 'merge_dl' },
+			{ id: 'e7', source: 'merge_dl', target: 'day_end_1' },
+			{ id: 'e8', source: 'day_end_1', target: 'day_2' },
+			{ id: 'e9', source: 'day_2', target: 'ex_squat' }
+		]
+	};
+
+	const layouted = autoLayoutGraph(graph);
+
+	const d1 = layouted.nodes.find((n) => n.id === 'day_1')!;
+	const d2 = layouted.nodes.find((n) => n.id === 'day_2')!;
+	const checkFailed = layouted.nodes.find((n) => n.id === 'check_failed')!;
+	const adjSuccess = layouted.nodes.find((n) => n.id === 'adj_success')!;
+	const adjFailed = layouted.nodes.find((n) => n.id === 'adj_failed')!;
+	const mergeDl = layouted.nodes.find((n) => n.id === 'merge_dl')!;
+	const end1 = layouted.nodes.find((n) => n.id === 'day_end_1')!;
+
+	// adjSuccess should be on Track 0 (aligned with check_failed and merge_dl)
+	assert.equal(adjSuccess.position.x, checkFailed.position.x);
+	assert.equal(mergeDl.position.x, checkFailed.position.x);
+	assert.equal(end1.position.x, checkFailed.position.x);
+
+	// adjFailed should be offset to the right on Track 1 (greater X than adjSuccess)
+	assert.ok(adjFailed.position.x >= adjSuccess.position.x + 320);
+
+	// Both sibling branches should start at the same vertical level
+	assert.equal(adjSuccess.position.y, adjFailed.position.y);
+
+	// merge_dl should be placed below both branch cards
+	assert.ok(mergeDl.position.y > adjSuccess.position.y);
+
+	// Day 1 container should expand in width to enclose the branch
+	assert.ok(Number(d1.data.width) >= 700);
+
+	// Day 2 must start to the right of Day 1's expanded container
+	assert.ok(d2.position.x >= d1.position.x + Number(d1.data.width));
+});
+

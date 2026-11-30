@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
+	"github.com/momarinho/rep_engine/internal/graph_runtime"
 )
 
 var Pool *pgxpool.Pool
@@ -256,6 +257,7 @@ type templateSeed struct {
 	IsOfficial  bool
 	Metadata    map[string]any
 	Blocks      []templateBlockSeed
+	GraphData   any
 }
 
 type templateBlockSeed struct {
@@ -1147,7 +1149,8 @@ func officialTemplateSeeds() []templateSeed {
 				"level":     "all_levels",
 				"equipment": "Barbell (up to 72kg), Gymnastic Rings, Dip Belt, Resistance Band",
 			},
-			Blocks: recommendedHomeGymBlocks(),
+			Blocks:    recommendedHomeGymBlocks(),
+			GraphData: graph_runtime.RecommendedHomeGymGraph(),
 		},
 	}
 }
@@ -1204,6 +1207,14 @@ func upsertTemplateSeed(ctx context.Context, tx pgx.Tx, seed templateSeed) (int,
 		return 0, fmt.Errorf("marshal template metadata: %w", err)
 	}
 
+	var graphJSON []byte
+	if seed.GraphData != nil {
+		graphJSON, err = json.Marshal(seed.GraphData)
+		if err != nil {
+			return 0, fmt.Errorf("marshal template graph data: %w", err)
+		}
+	}
+
 	var templateID int
 	err = tx.QueryRow(ctx, `
  		SELECT id
@@ -1220,11 +1231,11 @@ func upsertTemplateSeed(ctx context.Context, tx pgx.Tx, seed templateSeed) (int,
 		}
 
 		err = tx.QueryRow(ctx, `
- 			INSERT INTO templates (name, description, category, is_official, metadata)
- 			VALUES ($1, $2, $3, $4, $5)
+ 			INSERT INTO templates (name, description, category, is_official, metadata, graph_data)
+ 			VALUES ($1, $2, $3, $4, $5, $6)
  			RETURNING id
  		`, seed.Name, seed.Description, seed.Category, seed.IsOfficial,
-			metadataJSON).Scan(&templateID)
+			metadataJSON, graphJSON).Scan(&templateID)
 		if err != nil {
 			return 0, fmt.Errorf("insert template seed %q: %w", seed.Name, err)
 		}
@@ -1237,9 +1248,10 @@ func upsertTemplateSeed(ctx context.Context, tx pgx.Tx, seed templateSeed) (int,
  		SET
  			description = $1,
  			is_official = $2,
- 			metadata = $3
- 		WHERE id = $4
- 	`, seed.Description, seed.IsOfficial, metadataJSON, templateID); err != nil {
+ 			metadata = $3,
+ 			graph_data = $4
+ 		WHERE id = $5
+ 	`, seed.Description, seed.IsOfficial, metadataJSON, graphJSON, templateID); err != nil {
 		return 0, fmt.Errorf("update template seed %q: %w", seed.Name, err)
 	}
 

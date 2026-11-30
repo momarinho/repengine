@@ -165,11 +165,12 @@
 
 		if (isSideBranch) {
 			const x1 = srcNode.position.x + srcW;
-			const y1 = srcNode.position.y + srcH / 2;
-			const x2 = tgtNode.position.x;
-			const y2 = tgtNode.position.y + tgtH / 2;
-			const dx = Math.max(40, Math.abs(x2 - x1) / 2);
-			return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+			const y1 = srcNode.position.y + 40;
+			const x2 = tgtNode.position.x + tgtW / 2;
+			const y2 = tgtNode.position.y;
+			const dx = Math.max(30, Math.abs(x2 - x1) / 3);
+			const dy = Math.max(30, Math.abs(y2 - y1) / 2);
+			return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2} ${y2 - dy}, ${x2} ${y2}`;
 		}
 
 		// 1. Edge originating from dayBlock container header to its first child

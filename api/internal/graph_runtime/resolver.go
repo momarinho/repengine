@@ -260,6 +260,15 @@ func ResolveDay(graph *WorkflowGraph, state *GraphState, dayID string) (*Resolve
 				}
 			}
 
+		case NodeIfFailed:
+			// Pre-workout: follow the success / default / output branch to prescribe workout items
+			for _, edge := range outgoingEdges[currentID] {
+				h := strings.ToLower(edge.SourceHandle)
+				if h == "success" || h == "output" || h == "" || h == "default" {
+					queue = append(queue, edge.Target)
+				}
+			}
+
 		case NodeDayEnd:
 			// End of day path reached
 			continue

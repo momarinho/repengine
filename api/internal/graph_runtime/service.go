@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -52,6 +53,15 @@ func (s *Service) GetWorkflowGraph(ctx context.Context, userID, workflowID int) 
 		if err := json.Unmarshal(rawGraph, &graph); err == nil && len(graph.Nodes) > 0 {
 			return &graph, nil
 		}
+	}
+
+	// If no graph_data, check if this is the official Recommended Home Gym routine
+	if strings.Contains(name, "Home Gym Barbell + Rings") {
+		graph := RecommendedHomeGymGraph()
+		if rawJSON, err := json.Marshal(graph); err == nil {
+			_, _ = s.pool.Exec(ctx, `UPDATE workflows SET graph_data = $1 WHERE id = $2`, rawJSON, workflowID)
+		}
+		return graph, nil
 	}
 
 	// If no graph_data, load legacy blocks and convert transparently

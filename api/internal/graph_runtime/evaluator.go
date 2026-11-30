@@ -176,23 +176,82 @@ func EvaluateSession(graph *WorkflowGraph, state *GraphState, logs []WorkoutSess
 			}
 
 		case NodeSuperset:
-			// Follow edges
+			exAName := ToString(node.Data["exercise_a_name"])
+			exBName := ToString(node.Data["exercise_b_name"])
+
+			var logA, logB *WorkoutSessionLog
+			if l, ok := logsByName[strings.ToLower(strings.TrimSpace(exAName))]; ok {
+				logA = l
+			}
+			if l, ok := logsByName[strings.ToLower(strings.TrimSpace(exBName))]; ok {
+				logB = l
+			}
+
+			if logA != nil {
+				stA := nextState.ExerciseStates[exAName]
+				if logA.ActualLoad > 0 {
+					stA.Load = logA.ActualLoad
+				}
+				if logA.Failed {
+					stA.ConsecutiveFailures++
+					stA.ConsecutiveSuccesses = 0
+				} else {
+					stA.ConsecutiveSuccesses++
+					stA.ConsecutiveFailures = 0
+				}
+				nextState.ExerciseStates[exAName] = stA
+			}
+
+			if logB != nil {
+				stB := nextState.ExerciseStates[exBName]
+				if logB.ActualLoad > 0 {
+					stB.Load = logB.ActualLoad
+				}
+				if logB.Failed {
+					stB.ConsecutiveFailures++
+					stB.ConsecutiveSuccesses = 0
+				} else {
+					stB.ConsecutiveSuccesses++
+					stB.ConsecutiveFailures = 0
+				}
+				nextState.ExerciseStates[exBName] = stB
+			}
+
+			activeLog := logB
+			activeName := exBName
+			if activeLog == nil {
+				activeLog = logA
+				activeName = exAName
+			}
+
+			newCtx := EvalContext{
+				ActiveSignal: activeLog,
+				ExerciseName: activeName,
+			}
+
 			for _, edge := range outgoingEdges[currentID] {
 				queue = append(queue, struct {
 					NodeID string
 					Ctx    EvalContext
-				}{NodeID: edge.Target, Ctx: ctx})
+				}{NodeID: edge.Target, Ctx: newCtx})
 			}
 
 		case NodeIfFailed:
 			isFailed := false
-			if ctx.ActiveSignal != nil && ctx.ActiveSignal.Failed {
+			targetEx := ToString(node.Data["exercise_name"])
+			if targetEx != "" {
+				if l, ok := logsByName[strings.ToLower(strings.TrimSpace(targetEx))]; ok {
+					isFailed = l.Failed
+				} else if ctx.ActiveSignal != nil && ctx.ActiveSignal.Failed {
+					isFailed = true
+				}
+			} else if ctx.ActiveSignal != nil && ctx.ActiveSignal.Failed {
 				isFailed = true
 			}
 			for _, edge := range outgoingEdges[currentID] {
 				handle := strings.ToLower(edge.SourceHandle)
 				if (isFailed && (handle == "failed" || handle == "true")) ||
-					(!isFailed && (handle == "success" || handle == "false" || handle == "")) {
+					(!isFailed && (handle == "success" || handle == "false" || handle == "" || handle == "output")) {
 					queue = append(queue, struct {
 						NodeID string
 						Ctx    EvalContext
@@ -541,6 +600,17 @@ func resolveOperand(key string, state *GraphState, signal *WorkoutSessionLog) an
 	if strings.HasPrefix(clean, "vars.") {
 		prop := strings.TrimPrefix(clean, "vars.")
 		return state.Variables[prop]
+	}
+	if strings.Contains(clean, ".load") {
+		ex := strings.TrimSuffix(clean, ".load")
+		if es, exists := state.ExerciseStates[ex]; exists && es.Load > 0 {
+			return es.Load
+		}
+		for k, es := range state.ExerciseStates {
+			if strings.EqualFold(k, ex) && es.Load > 0 {
+				return es.Load
+			}
+		}
 	}
 	if v, exists := state.Variables[clean]; exists {
 		return v

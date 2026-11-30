@@ -750,5 +750,64 @@ func TestConvertBlocksToGraph_MultiDayColumns(t *testing.T) {
 	}
 }
 
+func TestRecommendedHomeGymGraph_ValidationAndBranching(t *testing.T) {
+	graph := RecommendedHomeGymGraph()
+
+	// 1. Validation
+	if err := ValidateGraph(graph); err != nil {
+		t.Fatalf("RecommendedHomeGymGraph validation failed: %v", err)
+	}
+
+	// 2. Day 1 Resolution
+	day1, err := ResolveDay(graph, nil, "day_1")
+	if err != nil {
+		t.Fatalf("ResolveDay day_1 failed: %v", err)
+	}
+	if len(day1.Items) == 0 {
+		t.Fatal("expected resolved items for Day 1")
+	}
+
+	// 3. Evaluation on hit reps (progression: +5kg on Deadlift)
+	state := &GraphState{
+		CurrentDayID: "day_1",
+		ExerciseStates: map[string]ExerciseState{
+			"Deadlift": {Load: 45.0},
+		},
+	}
+	evalRes, err := EvaluateSession(graph, state, []WorkoutSessionLog{
+		{
+			ExerciseName:   "Deadlift",
+			ActualLoad:     45.0,
+			SetsCompleted:  3,
+			SetsPrescribed: 3,
+			Failed:         false,
+		},
+	})
+	if err != nil {
+		t.Fatalf("EvaluateSession failed: %v", err)
+	}
+	if evalRes.NextState.ExerciseStates["Deadlift"].Load != 50.0 {
+		t.Errorf("expected Deadlift load 50.0, got %f", evalRes.NextState.ExerciseStates["Deadlift"].Load)
+	}
+
+	// 4. Evaluation on failed reps (repeat load)
+	failRes, err := EvaluateSession(graph, state, []WorkoutSessionLog{
+		{
+			ExerciseName:   "Deadlift",
+			ActualLoad:     45.0,
+			SetsCompleted:  2,
+			SetsPrescribed: 3,
+			Failed:         true,
+		},
+	})
+	if err != nil {
+		t.Fatalf("EvaluateSession on failure failed: %v", err)
+	}
+	if failRes.NextState.ExerciseStates["Deadlift"].Load != 45.0 {
+		t.Errorf("expected Deadlift load to repeat at 45.0, got %f", failRes.NextState.ExerciseStates["Deadlift"].Load)
+	}
+}
+
+
 
 
