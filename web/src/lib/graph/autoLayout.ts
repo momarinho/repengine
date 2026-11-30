@@ -12,11 +12,37 @@ export interface LayoutOptions {
 const DEFAULT_OPTIONS: Required<LayoutOptions> = {
 	columnWidth: 380,
 	columnGap: 80,
-	nodeWidth: 300,
-	nodeSpacingY: 130,
+	nodeWidth: 320,
+	nodeSpacingY: 36,
 	startX: 80,
 	startY: 100
 };
+
+export function getEstimatedNodeHeight(node: GraphNode): number {
+	switch (node.type) {
+		case 'dayBlock':
+			return Number(node.data?.height) || 500;
+		case 'start':
+			return 52;
+		case 'dayEnd':
+			return 56;
+		case 'rest':
+			return 52;
+		case 'superset':
+			return 130;
+		case 'exerciseBlock':
+		case 'exercise':
+			return 125;
+		case 'exercise_timed':
+			return 105;
+		case 'ifFailed':
+			return 80;
+		case 'ifCondition':
+			return 85;
+		default:
+			return 90;
+	}
+}
 
 function naturalCompare(a: string, b: string): number {
 	return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
@@ -205,11 +231,12 @@ export function autoLayoutGraph(graph: WorkflowGraph, options: LayoutOptions = {
 					y: currentChildY
 				};
 				childNode.parentId = db.id;
-				currentChildY += opts.nodeSpacingY;
+				const cardH = getEstimatedNodeHeight(childNode);
+				currentChildY += cardH + opts.nodeSpacingY;
 			}
 		}
 
-		const totalHeight = Math.max(480, currentChildY - dayY + 25);
+		const totalHeight = Math.max(480, currentChildY - dayY + 15);
 
 		db.position = { x: currentDayX, y: dayY };
 		db.data = {
@@ -239,7 +266,7 @@ export function autoLayoutGraph(graph: WorkflowGraph, options: LayoutOptions = {
 		const orphanX = currentDayX;
 		for (const onode of unassigned) {
 			onode.position = { x: orphanX, y: orphanY };
-			orphanY += opts.nodeSpacingY;
+			orphanY += getEstimatedNodeHeight(onode) + opts.nodeSpacingY;
 		}
 	}
 

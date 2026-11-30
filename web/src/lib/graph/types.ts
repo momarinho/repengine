@@ -164,7 +164,7 @@ export const NODE_CATALOG: NodeMeta[] = [
 		description: 'A discrete workout session container',
 		category: 'structural',
 		icon: 'calendar',
-		defaultData: { day_id: 'day_1', name: 'Day 1 - Push & Pull', subtitle: '', estimated_minutes: 60 }
+		defaultData: { day_id: 'day_1', name: 'Dia 1', subtitle: '', estimated_minutes: 60 }
 	},
 	{
 		type: 'exerciseBlock',
@@ -173,15 +173,15 @@ export const NODE_CATALOG: NodeMeta[] = [
 		category: 'structural',
 		icon: 'dumbbell',
 		defaultData: {
-			exercise_name: 'Barbell Squat',
+			exercise_name: '',
 			sets: 3,
-			reps: '5',
-			min_reps: 5,
-			max_reps: 8,
-			target_load: 60,
+			reps: '8-12',
+			min_reps: 8,
+			max_reps: 12,
+			target_load: 0,
 			load_unit: 'kg',
 			rest_seconds: 90,
-			max_load: 72,
+			max_load: 0,
 			increment: 2.5
 		}
 	},
@@ -192,13 +192,15 @@ export const NODE_CATALOG: NodeMeta[] = [
 		category: 'structural',
 		icon: 'link',
 		defaultData: {
-			exercise_a_name: 'Ring Push-Up',
-			exercise_b_name: 'Inverted Row',
+			exercise_a_name: '',
+			exercise_b_name: '',
 			sets: 3,
-			reps_a: '8',
-			reps_b: '8',
+			reps_a: '8-12',
+			reps_b: '8-12',
 			start_load_a: 0,
 			start_load_b: 0,
+			load_unit_a: 'kg',
+			load_unit_b: 'kg',
 			increment_a: 2.5,
 			increment_b: 2.5,
 			max_load_a: 0,

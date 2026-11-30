@@ -28,8 +28,8 @@ func ConvertBlocksToGraph(workflowName, description string, blocks []LegacyBlock
 	startY := 100.0
 	columnWidth := 380.0
 	columnGap := 80.0
-	nodeWidth := 300.0
-	nodeSpacingY := 130.0
+	nodeWidth := 320.0
+	nodeSpacingY := 36.0
 
 	startNode := Node{
 		ID:   "node_start",
@@ -49,7 +49,7 @@ func ConvertBlocksToGraph(workflowName, description string, blocks []LegacyBlock
 	currentDayIndex := 0
 	var currentDayNodeID string
 	var lastNodeID string = "node_start"
-	var currentChildIndex int
+	var currentChildY float64 = startY + 85.0
 	var currentDayNodeIdx int = -1
 
 	// Helper to add edge
@@ -72,7 +72,8 @@ func ConvertBlocksToGraph(workflowName, description string, blocks []LegacyBlock
 		endID := fmt.Sprintf("node_day_end_%d", currentDayIndex)
 		dayX := startX + float64(currentDayIndex-1)*(columnWidth+columnGap)
 		childX := dayX + (columnWidth-nodeWidth)/2.0
-		childY := startY + 85.0 + float64(currentChildIndex)*nodeSpacingY
+		childY := currentChildY
+		currentChildY += 56.0 + nodeSpacingY
 
 		endNode := Node{
 			ID:       endID,
@@ -90,7 +91,7 @@ func ConvertBlocksToGraph(workflowName, description string, blocks []LegacyBlock
 		}
 		lastNodeID = endID
 
-		totalHeight := childY - startY + 50.0
+		totalHeight := currentChildY - startY + 15.0
 		if totalHeight < 480.0 {
 			totalHeight = 480.0
 		}
@@ -106,7 +107,7 @@ func ConvertBlocksToGraph(workflowName, description string, blocks []LegacyBlock
 		currentDayIndex++
 		dayID := fmt.Sprintf("day_%d", currentDayIndex)
 		nodeID := fmt.Sprintf("node_day_%d", currentDayIndex)
-		currentChildIndex = 0
+		currentChildY = startY + 85.0
 
 		dayX := startX + float64(currentDayIndex-1)*(columnWidth+columnGap)
 		dayY := startY
@@ -157,8 +158,8 @@ func ConvertBlocksToGraph(workflowName, description string, blocks []LegacyBlock
 			}
 			dayX := startX + float64(currentDayIndex-1)*(columnWidth+columnGap)
 			childX := dayX + (columnWidth-nodeWidth)/2.0
-			childY := startY + 85.0 + float64(currentChildIndex)*nodeSpacingY
-			currentChildIndex++
+			childY := currentChildY
+			currentChildY += 125.0 + nodeSpacingY
 
 			nodeID := fmt.Sprintf("node_ex_%d", i+1)
 			exName := ToString(b.Data["exercise_name"])
@@ -224,8 +225,8 @@ func ConvertBlocksToGraph(workflowName, description string, blocks []LegacyBlock
 			}
 			dayX := startX + float64(currentDayIndex-1)*(columnWidth+columnGap)
 			childX := dayX + (columnWidth-nodeWidth)/2.0
-			childY := startY + 85.0 + float64(currentChildIndex)*nodeSpacingY
-			currentChildIndex++
+			childY := currentChildY
+			currentChildY += 130.0 + nodeSpacingY
 
 			nodeID := fmt.Sprintf("node_super_%d", i+1)
 			superNode := Node{
@@ -245,8 +246,8 @@ func ConvertBlocksToGraph(workflowName, description string, blocks []LegacyBlock
 			}
 			dayX := startX + float64(currentDayIndex-1)*(columnWidth+columnGap)
 			childX := dayX + (columnWidth-nodeWidth)/2.0
-			childY := startY + 85.0 + float64(currentChildIndex)*nodeSpacingY
-			currentChildIndex++
+			childY := currentChildY
+			currentChildY += 105.0 + nodeSpacingY
 
 			nodeID := fmt.Sprintf("node_timed_%d", i+1)
 			timedNode := Node{
@@ -266,8 +267,8 @@ func ConvertBlocksToGraph(workflowName, description string, blocks []LegacyBlock
 			}
 			dayX := startX + float64(currentDayIndex-1)*(columnWidth+columnGap)
 			childX := dayX + (columnWidth-nodeWidth)/2.0
-			childY := startY + 85.0 + float64(currentChildIndex)*nodeSpacingY
-			currentChildIndex++
+			childY := currentChildY
+			currentChildY += 52.0 + nodeSpacingY
 
 			nodeID := fmt.Sprintf("node_rest_%d", i+1)
 			restNode := Node{

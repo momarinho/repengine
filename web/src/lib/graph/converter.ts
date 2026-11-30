@@ -18,8 +18,8 @@ export function convertBlocksToGraph(
 	const startY = 100;
 	const columnWidth = 380;
 	const columnGap = 80;
-	const nodeWidth = 300;
-	const nodeSpacingY = 130;
+	const nodeWidth = 320;
+	const nodeSpacingY = 36;
 
 	let startNode: GraphNode = {
 		id: 'node_start',
@@ -32,7 +32,7 @@ export function convertBlocksToGraph(
 	let currentDayIndex = 0;
 	let currentDayNodeId = '';
 	let lastNodeId = 'node_start';
-	let currentChildIndex = 0;
+	let currentChildY = startY + 85;
 	let currentDayNodeIdx = -1;
 	let edgeCounter = 1;
 
@@ -52,7 +52,8 @@ export function convertBlocksToGraph(
 		const endId = `node_day_end_${currentDayIndex}`;
 		const dayX = startX + (currentDayIndex - 1) * (columnWidth + columnGap);
 		const childX = dayX + (columnWidth - nodeWidth) / 2;
-		const childY = startY + 85 + currentChildIndex * nodeSpacingY;
+		const childY = currentChildY;
+		currentChildY += 56 + nodeSpacingY;
 
 		const dayEndNode: GraphNode = {
 			id: endId,
@@ -71,7 +72,7 @@ export function convertBlocksToGraph(
 		}
 		lastNodeId = endId;
 
-		const totalHeight = Math.max(480, childY - startY + 50);
+		const totalHeight = Math.max(480, currentChildY - startY + 15);
 		if (currentDayNodeIdx >= 0 && currentDayNodeIdx < graph.nodes.length) {
 			graph.nodes[currentDayNodeIdx].data.width = columnWidth;
 			graph.nodes[currentDayNodeIdx].data.height = totalHeight;
@@ -84,7 +85,7 @@ export function convertBlocksToGraph(
 		currentDayIndex++;
 		const dayId = `day_${currentDayIndex}`;
 		const nodeId = `node_day_${currentDayIndex}`;
-		currentChildIndex = 0;
+		currentChildY = startY + 85;
 
 		const dayX = startX + (currentDayIndex - 1) * (columnWidth + columnGap);
 		const dayY = startY;
@@ -129,8 +130,8 @@ export function convertBlocksToGraph(
 				if (!currentDayNodeId) ensureDayBlock('Day 1');
 				const dayX = startX + (currentDayIndex - 1) * (columnWidth + columnGap);
 				const childX = dayX + (columnWidth - nodeWidth) / 2;
-				const childY = startY + 85 + currentChildIndex * nodeSpacingY;
-				currentChildIndex++;
+				const childY = currentChildY;
+				currentChildY += 125 + nodeSpacingY;
 
 				const nodeId = `node_ex_${i + 1}`;
 				const exNode: GraphNode = {
@@ -162,8 +163,8 @@ export function convertBlocksToGraph(
 				if (!currentDayNodeId) ensureDayBlock('Day 1');
 				const dayX = startX + (currentDayIndex - 1) * (columnWidth + columnGap);
 				const childX = dayX + (columnWidth - nodeWidth) / 2;
-				const childY = startY + 85 + currentChildIndex * nodeSpacingY;
-				currentChildIndex++;
+				const childY = currentChildY;
+				currentChildY += 130 + nodeSpacingY;
 
 				const nodeId = `node_super_${i + 1}`;
 				const superNode: GraphNode = {
@@ -182,8 +183,8 @@ export function convertBlocksToGraph(
 				if (!currentDayNodeId) ensureDayBlock('Day 1');
 				const dayX = startX + (currentDayIndex - 1) * (columnWidth + columnGap);
 				const childX = dayX + (columnWidth - nodeWidth) / 2;
-				const childY = startY + 85 + currentChildIndex * nodeSpacingY;
-				currentChildIndex++;
+				const childY = currentChildY;
+				currentChildY += 105 + nodeSpacingY;
 
 				const nodeId = `node_timed_${i + 1}`;
 				const timedNode: GraphNode = {
@@ -202,8 +203,8 @@ export function convertBlocksToGraph(
 				if (!currentDayNodeId) ensureDayBlock('Day 1');
 				const dayX = startX + (currentDayIndex - 1) * (columnWidth + columnGap);
 				const childX = dayX + (columnWidth - nodeWidth) / 2;
-				const childY = startY + 85 + currentChildIndex * nodeSpacingY;
-				currentChildIndex++;
+				const childY = currentChildY;
+				currentChildY += 52 + nodeSpacingY;
 
 				const nodeId = `node_rest_${i + 1}`;
 				const restNode: GraphNode = {

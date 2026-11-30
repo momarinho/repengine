@@ -83,12 +83,8 @@
 				return Number(node.data?.width) || 380;
 			case 'start':
 				return 200;
-			case 'dayEnd':
-				return 240;
-			case 'rest':
-				return 200;
 			default:
-				return 300;
+				return 320;
 		}
 	}
 
@@ -99,13 +95,22 @@
 			case 'start':
 				return 52;
 			case 'dayEnd':
-				return 54;
+				return 56;
 			case 'rest':
-				return 48;
+				return 52;
 			case 'superset':
-				return 100;
-			default:
+				return 130;
+			case 'exerciseBlock':
+			case 'exercise':
+				return 125;
+			case 'exercise_timed':
+				return 105;
+			case 'ifFailed':
+				return 80;
+			case 'ifCondition':
 				return 85;
+			default:
+				return 90;
 		}
 	}
 
@@ -167,24 +172,58 @@
 			return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
 		}
 
-		// Vertical flow: target is below source
-		if (tgtNode.position.y >= srcNode.position.y + srcH * 0.7) {
+		// 1. Edge originating from dayBlock container header to its first child
+		if (srcNode.type === 'dayBlock') {
 			const x1 = srcNode.position.x + srcW / 2;
-			const y1 = srcNode.type === 'dayBlock' ? srcNode.position.y + 65 : srcNode.position.y + srcH;
+			const y1 = srcNode.position.y + 65; // bottom of day header banner
 			const x2 = tgtNode.position.x + tgtW / 2;
 			const y2 = tgtNode.position.y;
-			const dy = Math.max(25, Math.abs(y2 - y1) / 2);
-			const dx = Math.abs(x2 - x1) < 5 ? 0 : (x2 - x1) / 3;
-			return `M ${x1} ${y1} C ${x1 + dx} ${y1 + dy}, ${x2 - dx} ${y2 - dy}, ${x2} ${y2}`;
-		} else {
-			// Lateral or upward flow (across columns or looping)
-			const x1 = srcNode.position.x + srcW;
-			const y1 = srcNode.position.y + srcH / 2;
-			const x2 = tgtNode.position.x;
-			const y2 = tgtNode.position.y + tgtH / 2;
-			const dx = Math.max(50, Math.abs(x2 - x1) / 2);
-			return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+			if (Math.abs(x1 - x2) < 8) {
+				return `M ${x1} ${y1} L ${x2} ${y2}`;
+			}
+			const dy = Math.max(20, Math.abs(y2 - y1) / 2);
+			return `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}`;
 		}
+
+		// 2. Edge targeting dayBlock (e.g. from start or previous dayEnd)
+		if (tgtNode.type === 'dayBlock') {
+			const x1 = srcNode.position.x + srcW / 2;
+			const y1 = srcNode.position.y + srcH;
+			const x2 = tgtNode.position.x + tgtW / 2;
+			const y2 = tgtNode.position.y; // top of day header
+			const dy = Math.max(30, Math.abs(y2 - y1) / 2);
+			const dx = Math.abs(x2 - x1) / 2;
+			return `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}`;
+		}
+
+		// 3. Vertical flow within the same column: Target is below source and aligned
+		const isSameColumn = Math.abs((srcNode.position.x + srcW / 2) - (tgtNode.position.x + tgtW / 2)) < 15;
+		if (isSameColumn && tgtNode.position.y > srcNode.position.y) {
+			const x1 = srcNode.position.x + srcW / 2;
+			const y1 = srcNode.position.y + srcH;
+			const x2 = tgtNode.position.x + tgtW / 2;
+			const y2 = tgtNode.position.y;
+			// Crisp straight vertical line between stacked cards
+			return `M ${x1} ${y1} L ${x2} ${y2}`;
+		}
+
+		// 4. Downstream flow across columns (e.g. from start node to day 1, or between offset nodes)
+		if (tgtNode.position.y >= srcNode.position.y + srcH) {
+			const x1 = srcNode.position.x + srcW / 2;
+			const y1 = srcNode.position.y + srcH;
+			const x2 = tgtNode.position.x + tgtW / 2;
+			const y2 = tgtNode.position.y;
+			const dy = Math.max(30, Math.abs(y2 - y1) / 2);
+			return `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}`;
+		}
+
+		// 5. Cross-column upward flow (e.g. Day 1 dayEnd at bottom connecting across to Day 2 at top)
+		const x1 = srcNode.position.x + srcW;
+		const y1 = srcNode.position.y + srcH / 2;
+		const x2 = tgtNode.position.x;
+		const y2 = tgtNode.position.y + (tgtNode.type === 'dayBlock' ? 35 : tgtH / 2);
+		const dx = Math.max(50, Math.abs(x2 - x1) / 2);
+		return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
 	}
 
 	function fitView(padding = 60) {
@@ -247,6 +286,8 @@
 
 	function handleAutoLayout() {
 		graph = autoLayoutGraph(graph);
+		saveMessage = 'Layout organizado com sucesso!';
+		setTimeout(() => (saveMessage = null), 3000);
 		requestAnimationFrame(() => {
 			fitView();
 		});
@@ -613,6 +654,16 @@
 
 	function addNodeFromPalette(meta: (typeof NODE_CATALOG)[0]) {
 		const newId = `node_${meta.type}_${Date.now()}`;
+		const data = structuredClone(meta.defaultData);
+
+		if (meta.type === 'dayBlock') {
+			const dayCount = graph.nodes.filter((n) => n.type === 'dayBlock').length;
+			data.day_id = `day_${dayCount + 1}`;
+			data.name = `Dia ${dayCount + 1}`;
+			data.width = 380;
+			data.height = 480;
+		}
+
 		const newNode: GraphNode = {
 			id: newId,
 			type: meta.type,
@@ -620,12 +671,8 @@
 				x: Math.round((-panX + 320) / zoom / 20) * 20,
 				y: Math.round((-panY + 200) / zoom / 20) * 20
 			},
-			data: structuredClone(meta.defaultData)
+			data
 		};
-		if (meta.type === 'dayBlock') {
-			newNode.data.width = 380;
-			newNode.data.height = 480;
-		}
 		graph.nodes.push(newNode);
 		selectedNodeIds = new Set([newId]);
 	}
@@ -638,8 +685,8 @@
 		const lastChild = children[children.length - 1];
 
 		const newId = `node_ex_${Date.now()}`;
-		const childX = day.position.x + 40;
-		const childY = lastChild ? lastChild.position.y + 130 : day.position.y + 90;
+		const childX = day.position.x + 30;
+		const childY = lastChild ? lastChild.position.y + getNodeHeight(lastChild) + 36 : day.position.y + 85;
 
 		const newExercise: GraphNode = {
 			id: newId,
@@ -647,10 +694,10 @@
 			parentId: dayId,
 			position: { x: childX, y: childY },
 			data: {
-				exercise_name: 'New Exercise',
+				exercise_name: '',
 				sets: 3,
-				reps: '5',
-				target_load: 50,
+				reps: '8-12',
+				target_load: 0,
 				load_unit: 'kg',
 				rest_seconds: 90
 			}
@@ -676,7 +723,7 @@
 			});
 		}
 
-		day.data.height = Math.max(Number(day.data.height) || 480, childY - day.position.y + 110);
+		day.data.height = Math.max(Number(day.data.height) || 480, childY - day.position.y + 125 + 30);
 		selectedNodeIds = new Set([newId]);
 	}
 
@@ -1213,8 +1260,8 @@
 								</div>
 
 								<!-- Title / Name -->
-								<div class="font-headline font-bold text-sm text-on-surface leading-snug break-words">
-									{node.data.name || node.data.exercise_name || node.data.label || node.data.title || node.data.variable_key || node.type}
+								<div class="font-headline font-bold text-sm leading-snug break-words {node.data.name || node.data.exercise_name || node.data.label || node.data.title || node.data.variable_key ? 'text-on-surface' : 'text-on-surface-variant/60 italic'}">
+									{node.data.name || node.data.exercise_name || node.data.label || node.data.title || node.data.variable_key || 'Nome do Exercício'}
 								</div>
 
 								<!-- Pills for Exercise & Superset -->
@@ -1224,7 +1271,7 @@
 											{node.data.sets || 3} sets
 										</span>
 										<span class="rounded bg-surface-container-high px-2 py-0.5 font-semibold text-on-surface text-[11px]">
-											{node.data.reps || 5} reps
+											{node.data.reps || '8-12'} reps
 										</span>
 										{#if node.data.target_load !== undefined}
 											<span class="rounded bg-primary/10 text-primary border border-primary/20 px-2 py-0.5 font-bold text-[11px]">
@@ -1244,8 +1291,12 @@
 									</div>
 								{:else if node.type === 'superset'}
 									<div class="space-y-0.5 text-xs pt-0.5">
-										<div class="text-[11px] text-on-surface font-medium truncate">A: {node.data.exercise_a_name || 'Ex A'} ({node.data.reps_a || '5'} reps)</div>
-										<div class="text-[11px] text-on-surface font-medium truncate">B: {node.data.exercise_b_name || 'Ex B'} ({node.data.reps_b || '5'} reps)</div>
+										<div class="text-[11px] font-medium truncate {node.data.exercise_a_name ? 'text-on-surface' : 'text-on-surface-variant/60 italic'}">
+											A: {node.data.exercise_a_name || 'Exercício A'} ({node.data.reps_a || '8-12'} reps)
+										</div>
+										<div class="text-[11px] font-medium truncate {node.data.exercise_b_name ? 'text-on-surface' : 'text-on-surface-variant/60 italic'}">
+											B: {node.data.exercise_b_name || 'Exercício B'} ({node.data.reps_b || '8-12'} reps)
+										</div>
 									</div>
 								{:else if node.type === 'start'}
 									<div class="text-[11px] text-on-surface-variant">
