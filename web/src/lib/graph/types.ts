@@ -256,7 +256,7 @@ export const NODE_CATALOG: NodeMeta[] = [
 		description: 'Records an achievement or phase boundary',
 		category: 'flow',
 		icon: 'award',
-		defaultData: { title: 'Finished Cycle 1', description: 'Progressed into next phase' }
+		defaultData: { title: '', description: '' }
 	},
 
 	// Progression & Autoregulation

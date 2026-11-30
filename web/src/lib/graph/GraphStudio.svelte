@@ -8,7 +8,7 @@
 		type EvaluationResult,
 		NODE_CATALOG
 	} from './types';
-	import { autoLayoutGraph, topologicalSort } from './autoLayout';
+	import { autoLayoutGraph } from './autoLayout';
 
 	interface Props {
 		workflowId: number;
@@ -286,68 +286,20 @@
 	}
 
 	function handleAutoLayout() {
-		if (selectedNodeIds.size > 1) {
-			layoutSelectedNodes();
-		} else {
-			layoutFullGraph();
-		}
-	}
-
-	function layoutSelectedNodes() {
-		const selectedNodes = graph.nodes.filter(
-			(n) => selectedNodeIds.has(n.id) && n.type !== 'dayBlock' && n.type !== 'start'
-		);
-		if (selectedNodes.length <= 1) return;
-
-		const selIds = new Set(selectedNodes.map((n) => n.id));
-		const internalEdges = graph.edges.filter(
-			(e) => selIds.has(e.source) && selIds.has(e.target)
-		);
-
-		let sortedIds = topologicalSort(
-			selectedNodes.map((n) => n.id),
-			internalEdges
-		);
-
-		const targetX = Math.min(...selectedNodes.map((n) => n.position.x));
-		let currentY = Math.min(...selectedNodes.map((n) => n.position.y));
-
-		for (const id of sortedIds) {
-			const node = graph.nodes.find((n) => n.id === id);
-			if (node) {
-				node.position.x = targetX;
-				node.position.y = currentY;
-				currentY += getNodeHeight(node) + 36;
-			}
-		}
-
-		graph.nodes = [...graph.nodes];
-		graph = { ...graph };
-		saveMessage = `${selectedNodes.length} nós organizados!`;
-		setTimeout(() => (saveMessage = null), 3000);
+		layoutFullGraph();
 	}
 
 	function layoutFullGraph() {
 		const newGraph = autoLayoutGraph(graph);
 
-		// Mutate positions in-place on existing nodes
-		for (const newNode of newGraph.nodes) {
-			const existing = graph.nodes.find((n) => n.id === newNode.id);
-			if (existing) {
-				existing.position.x = newNode.position.x;
-				existing.position.y = newNode.position.y;
-				existing.parentId = newNode.parentId;
-				if (newNode.data) {
-					existing.data = { ...existing.data, ...newNode.data };
-				}
-			}
-		}
+		// Deep clone each node and edge to trigger fresh Svelte 5 reactivity
+		graph = {
+			...graph,
+			nodes: newGraph.nodes.map((n) => structuredClone(n)),
+			edges: newGraph.edges.map((e) => structuredClone(e))
+		};
 
-		// Reassign to guarantee deep Svelte 5 reactivity
-		graph.nodes = [...newGraph.nodes];
-		graph.edges = [...newGraph.edges];
-		graph = { ...graph };
-
+		selectedNodeIds = new Set();
 		saveMessage = 'Layout organizado com sucesso!';
 		setTimeout(() => (saveMessage = null), 3000);
 		requestAnimationFrame(() => {

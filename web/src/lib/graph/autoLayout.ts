@@ -368,6 +368,33 @@ export function autoLayoutGraph(graph: WorkflowGraph, options: LayoutOptions = {
 			}
 		}
 
+		// Ensure all downstream nodes (such as merge points) are pushed below their predecessors after sibling alignment
+		let hasShift = true;
+		let shiftPasses = 0;
+		while (hasShift && shiftPasses < 10) {
+			hasShift = false;
+			shiftPasses++;
+			for (const cid of sortedIds) {
+				const childNode = clonedGraph.nodes.find((n) => n.id === cid);
+				if (!childNode || childNode.type === 'dayEnd') continue;
+
+				const incoming = childEdges.filter((e) => e.target === cid);
+				let requiredY = childNode.position.y;
+				for (const edge of incoming) {
+					const predNode = clonedGraph.nodes.find((n) => n.id === edge.source);
+					if (predNode) {
+						const predH = getEstimatedNodeHeight(predNode);
+						requiredY = Math.max(requiredY, predNode.position.y + predH + opts.nodeSpacingY);
+					}
+				}
+				if (requiredY > childNode.position.y) {
+					childNode.position.y = requiredY;
+					nodePositionMap.set(cid, childNode.position);
+					hasShift = true;
+				}
+			}
+		}
+
 		// Place dayEnd at the bottom of the main track
 		const dayEndNode = clonedGraph.nodes.find((n) => childIds.includes(n.id) && n.type === 'dayEnd');
 		if (dayEndNode) {

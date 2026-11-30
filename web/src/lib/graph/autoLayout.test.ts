@@ -129,3 +129,51 @@ test('autoLayoutGraph positions side branches horizontally and aligns sibling br
 	assert.ok(d2.position.x >= d1.position.x + Number(d1.data.width));
 });
 
+test('autoLayoutGraph restores collapsed multi-day graph into distinct day columns with 0 orphans', () => {
+	const graph: WorkflowGraph = {
+		version: '2.0',
+		name: 'Multi-Day Routine',
+		nodes: [
+			{ id: 'start', type: 'start', position: { x: 0, y: 0 }, data: {} },
+			{ id: 'node_day_1', type: 'dayBlock', position: { x: 80, y: 140 }, data: { day_id: 'day_1', name: 'Day 1' } },
+			{ id: 'node_d1_ex', type: 'exerciseBlock', parentId: 'node_day_1', position: { x: 80, y: 50 }, data: { exercise_name: 'Deadlift' } },
+			{ id: 'node_d1_end', type: 'dayEnd', parentId: 'node_day_1', position: { x: 80, y: 150 }, data: { label: 'Day 1 Complete' } },
+			{ id: 'node_day_2', type: 'dayBlock', position: { x: 900, y: 140 }, data: { day_id: 'day_2', name: 'Day 2' } },
+			{ id: 'node_d2_ex', type: 'exerciseBlock', parentId: 'node_day_2', position: { x: 80, y: 250 }, data: { exercise_name: 'Squat' } },
+			{ id: 'node_d2_end', type: 'dayEnd', parentId: 'node_day_2', position: { x: 80, y: 350 }, data: { label: 'Day 2 Complete' } },
+			{ id: 'node_day_3', type: 'dayBlock', position: { x: 1720, y: 140 }, data: { day_id: 'day_3', name: 'Day 3' } },
+			{ id: 'node_d3_ex', type: 'exerciseBlock', parentId: 'node_day_3', position: { x: 80, y: 450 }, data: { exercise_name: 'Bench Press' } },
+			{ id: 'node_d3_end', type: 'dayEnd', parentId: 'node_day_3', position: { x: 80, y: 550 }, data: { label: 'Day 3 Complete' } }
+		],
+		edges: [
+			{ id: 'e1', source: 'node_day_1', target: 'node_d1_ex' },
+			{ id: 'e2', source: 'node_d1_ex', target: 'node_d1_end' },
+			{ id: 'e3', source: 'node_d1_end', target: 'node_day_2' },
+			{ id: 'e4', source: 'node_day_2', target: 'node_d2_ex' },
+			{ id: 'e5', source: 'node_d2_ex', target: 'node_d2_end' },
+			{ id: 'e6', source: 'node_d2_end', target: 'node_day_3' },
+			{ id: 'e7', source: 'node_day_3', target: 'node_d3_ex' },
+			{ id: 'e8', source: 'node_d3_ex', target: 'node_d3_end' }
+		]
+	};
+
+	const layouted = autoLayoutGraph(graph);
+
+	const d1 = layouted.nodes.find((n) => n.id === 'node_day_1')!;
+	const d2 = layouted.nodes.find((n) => n.id === 'node_day_2')!;
+	const d3 = layouted.nodes.find((n) => n.id === 'node_day_3')!;
+
+	const d1Ex = layouted.nodes.find((n) => n.id === 'node_d1_ex')!;
+	const d2Ex = layouted.nodes.find((n) => n.id === 'node_d2_ex')!;
+	const d3Ex = layouted.nodes.find((n) => n.id === 'node_d3_ex')!;
+
+	// Each exercise must be inside its respective day column
+	assert.ok(d1Ex.position.x >= d1.position.x && d1Ex.position.x < d2.position.x);
+	assert.ok(d2Ex.position.x >= d2.position.x && d2Ex.position.x < d3.position.x);
+	assert.ok(d3Ex.position.x >= d3.position.x);
+
+	// Days must be spaced side by side horizontally
+	assert.ok(d2.position.x > d1.position.x);
+	assert.ok(d3.position.x > d2.position.x);
+});
+
