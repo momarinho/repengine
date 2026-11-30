@@ -805,6 +805,14 @@
 
 				<div class="flex flex-wrap items-center gap-2 sm:gap-3">
 					<a
+						href={`/workflows/${workflow!.id}/studio`}
+						class="inline-flex h-10 sm:h-11 items-center gap-1.5 rounded-xl border border-indigo-500/30 bg-indigo-950/40 px-3 sm:px-3.5 text-xs sm:text-sm font-semibold text-indigo-300 transition-colors hover:bg-indigo-900/50 hover:text-indigo-200 shadow-sm"
+						title="Open Visual Node Graph Studio"
+					>
+						<span class="material-symbols-outlined text-base">hub</span>
+						<span class="hidden sm:inline">Graph Studio</span>
+					</a>
+					<a
 						href={`/workflows/${workflow!.id}/play`}
 						class="btn-primary-gradient inline-flex h-10 sm:h-11 items-center gap-1.5 sm:gap-2 rounded-xl px-3.5 sm:px-4 text-xs sm:text-sm font-bold text-on-primary-fixed shadow-md hover:brightness-110 active:scale-95 transition-all"
 					>
