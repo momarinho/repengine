@@ -14,10 +14,17 @@ export function convertBlocksToGraph(
 		variables: {}
 	};
 
+	const startX = 80;
+	const startY = 100;
+	const columnWidth = 380;
+	const columnGap = 80;
+	const nodeWidth = 300;
+	const nodeSpacingY = 130;
+
 	let startNode: GraphNode = {
 		id: 'node_start',
 		type: 'start',
-		position: { x: 80, y: 100 },
+		position: { x: startX + (columnWidth - 200) / 2, y: 30 },
 		data: { equipment_caps: { barbell: 72 } }
 	};
 	graph.nodes.push(startNode);
@@ -25,10 +32,8 @@ export function convertBlocksToGraph(
 	let currentDayIndex = 0;
 	let currentDayNodeId = '';
 	let lastNodeId = 'node_start';
-	let posX = 80;
-	let posY = 100;
-	const spacingX = 240;
-	const spacingY = 140;
+	let currentChildIndex = 0;
+	let currentDayNodeIdx = -1;
 	let edgeCounter = 1;
 
 	function addEdge(source: string, target: string, sourceHandle?: string, targetHandle?: string) {
@@ -41,25 +46,65 @@ export function convertBlocksToGraph(
 		});
 	}
 
+	function closeCurrentDay() {
+		if (!currentDayNodeId) return;
+
+		const endId = `node_day_end_${currentDayIndex}`;
+		const dayX = startX + (currentDayIndex - 1) * (columnWidth + columnGap);
+		const childX = dayX + (columnWidth - nodeWidth) / 2;
+		const childY = startY + 85 + currentChildIndex * nodeSpacingY;
+
+		const dayEndNode: GraphNode = {
+			id: endId,
+			type: 'dayEnd',
+			parentId: currentDayNodeId,
+			position: { x: childX, y: childY },
+			data: {
+				label: `Day ${currentDayIndex} Complete`,
+				advance_day: true
+			}
+		};
+		graph.nodes.push(dayEndNode);
+
+		if (lastNodeId && lastNodeId !== endId) {
+			addEdge(lastNodeId, endId);
+		}
+		lastNodeId = endId;
+
+		const totalHeight = Math.max(480, childY - startY + 50);
+		if (currentDayNodeIdx >= 0 && currentDayNodeIdx < graph.nodes.length) {
+			graph.nodes[currentDayNodeIdx].data.width = columnWidth;
+			graph.nodes[currentDayNodeIdx].data.height = totalHeight;
+		}
+	}
+
 	function ensureDayBlock(title?: string, subtitle?: string): string {
+		closeCurrentDay();
+
 		currentDayIndex++;
 		const dayId = `day_${currentDayIndex}`;
 		const nodeId = `node_day_${currentDayIndex}`;
-		posX += spacingX;
-		posY = 100 + (currentDayIndex - 1) * spacingY * 3;
+		currentChildIndex = 0;
+
+		const dayX = startX + (currentDayIndex - 1) * (columnWidth + columnGap);
+		const dayY = startY;
 
 		const dayNode: GraphNode = {
 			id: nodeId,
 			type: 'dayBlock',
-			position: { x: posX, y: posY },
+			position: { x: dayX, y: dayY },
 			data: {
 				day_id: dayId,
 				name: title || `Day ${currentDayIndex}`,
 				subtitle: subtitle || '',
+				width: columnWidth,
+				height: 480,
 				estimated_minutes: 60
 			}
 		};
+		currentDayNodeIdx = graph.nodes.length;
 		graph.nodes.push(dayNode);
+
 		if (lastNodeId) {
 			addEdge(lastNodeId, nodeId);
 		}
@@ -82,12 +127,17 @@ export function convertBlocksToGraph(
 			}
 			case 'exercise': {
 				if (!currentDayNodeId) ensureDayBlock('Day 1');
-				posX += spacingX;
+				const dayX = startX + (currentDayIndex - 1) * (columnWidth + columnGap);
+				const childX = dayX + (columnWidth - nodeWidth) / 2;
+				const childY = startY + 85 + currentChildIndex * nodeSpacingY;
+				currentChildIndex++;
+
 				const nodeId = `node_ex_${i + 1}`;
 				const exNode: GraphNode = {
 					id: nodeId,
 					type: 'exerciseBlock',
-					position: { x: posX, y: posY },
+					parentId: currentDayNodeId,
+					position: { x: childX, y: childY },
 					data: {
 						exercise_name: b.data?.exercise_name || '',
 						sets: Number(b.data?.sets) || 3,
@@ -110,12 +160,17 @@ export function convertBlocksToGraph(
 			}
 			case 'superset': {
 				if (!currentDayNodeId) ensureDayBlock('Day 1');
-				posX += spacingX;
+				const dayX = startX + (currentDayIndex - 1) * (columnWidth + columnGap);
+				const childX = dayX + (columnWidth - nodeWidth) / 2;
+				const childY = startY + 85 + currentChildIndex * nodeSpacingY;
+				currentChildIndex++;
+
 				const nodeId = `node_super_${i + 1}`;
 				const superNode: GraphNode = {
 					id: nodeId,
 					type: 'superset',
-					position: { x: posX, y: posY },
+					parentId: currentDayNodeId,
+					position: { x: childX, y: childY },
 					data: { ...b.data }
 				};
 				graph.nodes.push(superNode);
@@ -125,12 +180,17 @@ export function convertBlocksToGraph(
 			}
 			case 'exercise_timed': {
 				if (!currentDayNodeId) ensureDayBlock('Day 1');
-				posX += spacingX;
+				const dayX = startX + (currentDayIndex - 1) * (columnWidth + columnGap);
+				const childX = dayX + (columnWidth - nodeWidth) / 2;
+				const childY = startY + 85 + currentChildIndex * nodeSpacingY;
+				currentChildIndex++;
+
 				const nodeId = `node_timed_${i + 1}`;
 				const timedNode: GraphNode = {
 					id: nodeId,
 					type: 'exercise_timed',
-					position: { x: posX, y: posY },
+					parentId: currentDayNodeId,
+					position: { x: childX, y: childY },
 					data: { ...b.data }
 				};
 				graph.nodes.push(timedNode);
@@ -140,12 +200,17 @@ export function convertBlocksToGraph(
 			}
 			case 'rest': {
 				if (!currentDayNodeId) ensureDayBlock('Day 1');
-				posX += spacingX;
+				const dayX = startX + (currentDayIndex - 1) * (columnWidth + columnGap);
+				const childX = dayX + (columnWidth - nodeWidth) / 2;
+				const childY = startY + 85 + currentChildIndex * nodeSpacingY;
+				currentChildIndex++;
+
 				const nodeId = `node_rest_${i + 1}`;
 				const restNode: GraphNode = {
 					id: nodeId,
 					type: 'rest',
-					position: { x: posX, y: posY },
+					parentId: currentDayNodeId,
+					position: { x: childX, y: childY },
 					data: { ...b.data }
 				};
 				graph.nodes.push(restNode);
@@ -156,17 +221,7 @@ export function convertBlocksToGraph(
 		}
 	}
 
-	if (currentDayNodeId) {
-		posX += spacingX;
-		const dayEndNode: GraphNode = {
-			id: `node_day_end_${currentDayIndex}`,
-			type: 'dayEnd',
-			position: { x: posX, y: posY },
-			data: { advance_day: true }
-		};
-		graph.nodes.push(dayEndNode);
-		addEdge(lastNodeId, dayEndNode.id);
-	}
+	closeCurrentDay();
 
 	return graph;
 }

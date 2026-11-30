@@ -61,6 +61,28 @@ test('convertBlocksToGraph converts sections, supersets, and exercise blocks pro
 	assert.equal(graph.edges[0].target, 'node_day_1');
 });
 
+test('convertBlocksToGraph organizes multiple days into distinct vertical columns with containers', () => {
+	const blocks = [
+		{ id: 1, node_type_slug: 'section', data: { title: 'Day 1 - Push', kind: 'day' } },
+		{ id: 2, node_type_slug: 'exercise', data: { exercise_name: 'Bench Press', sets: 3, reps: '5' } },
+		{ id: 3, node_type_slug: 'section', data: { title: 'Day 2 - Pull', kind: 'day' } },
+		{ id: 4, node_type_slug: 'exercise', data: { exercise_name: 'Deadlift', sets: 3, reps: '5' } }
+	];
+
+	const graph = convertBlocksToGraph('2-Day Routine', '', blocks);
+	const day1 = graph.nodes.find((n) => n.id === 'node_day_1')!;
+	const day2 = graph.nodes.find((n) => n.id === 'node_day_2')!;
+	const ex1 = graph.nodes.find((n) => n.id === 'node_ex_2')!;
+	const ex2 = graph.nodes.find((n) => n.id === 'node_ex_4')!;
+
+	assert.ok(day1, 'day 1 should exist');
+	assert.ok(day2, 'day 2 should exist');
+	assert.ok(day2.position.x > day1.position.x, 'day 2 should be in a separate column to the right');
+	assert.equal(ex1.parentId, day1.id, 'ex1 should belong to day 1');
+	assert.equal(ex2.parentId, day2.id, 'ex2 should belong to day 2');
+	assert.ok(ex1.position.y > day1.position.y, 'ex1 should be stacked below day 1 header');
+});
+
 test('convertGraphToBlocks converts graph back to legacy blocks for bidirectional sync', () => {
 	const initialBlocks = [
 		{

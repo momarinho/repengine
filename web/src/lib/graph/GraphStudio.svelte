@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import {
 		type WorkflowGraph,
 		type GraphNode,
@@ -7,6 +8,7 @@
 		type EvaluationResult,
 		NODE_CATALOG
 	} from './types';
+	import { autoLayoutGraph } from './autoLayout';
 
 	interface Props {
 		workflowId: number;
@@ -18,25 +20,47 @@
 
 	// Reactive graph state
 	let graph = $state<WorkflowGraph>(structuredClone(initialGraph));
-	let selectedNodeId = $state<string | null>(null);
+	let selectedNodeIds = $state<Set<string>>(new Set());
+	const selectedNodeId = $derived(selectedNodeIds.size === 1 ? Array.from(selectedNodeIds)[0] : null);
+	const selectedNode = $derived(selectedNodeId ? graph.nodes.find((n) => n.id === selectedNodeId) || null : null);
+
 	let activeTab = $state<'studio' | 'simulator'>('studio');
 	let isSaving = $state(false);
 	let saveMessage = $state<string | null>(null);
 
 	// Canvas Pan & Zoom
-	let panX = $state(40);
-	let panY = $state(40);
-	let zoom = $state(1);
+	let panX = $state(60);
+	let panY = $state(60);
+	let zoom = $state(0.9);
 	let isPanning = $state(false);
 	let startPanMouseX = 0;
 	let startPanMouseY = 0;
 
-	// Dragging nodes
+	// Canvas DOM Element
+	let canvasElement = $state<HTMLElement | null>(null);
+
+	// Marquee / Box Selection
+	let isBoxSelecting = $state(false);
+	let boxStartGraphX = $state(0);
+	let boxStartGraphY = $state(0);
+	let boxCurrentGraphX = $state(0);
+	let boxCurrentGraphY = $state(0);
+	let boxSelectionInitialSet = new Set<string>();
+
+	// Keyboard hand tool state (Spacebar pan)
+	let isSpacePressed = $state(false);
+
+	// Clipboard for Copy / Paste / Duplicate
+	let clipboardNodes = $state<GraphNode[]>([]);
+
+	// Shortcuts Modal state
+	let showShortcutsModal = $state(false);
+
+	// Dragging nodes (supports moving multiple selected nodes or parent dayBlock with children)
 	let draggingNodeId = $state<string | null>(null);
 	let dragStartMouseX = 0;
 	let dragStartMouseY = 0;
-	let dragNodeStartX = 0;
-	let dragNodeStartY = 0;
+	let dragStartNodePositions = new Map<string, { x: number; y: number }>();
 
 	// Edge connection in progress
 	let connectingSourceNodeId = $state<string | null>(null);
@@ -53,7 +77,37 @@
 	let simAMRAP = $state(5);
 	let simEvalResult = $state<EvaluationResult | null>(null);
 
-	const selectedNode = $derived(graph.nodes.find((n) => n.id === selectedNodeId) || null);
+	function getNodeWidth(node: GraphNode): number {
+		switch (node.type) {
+			case 'dayBlock':
+				return Number(node.data?.width) || 380;
+			case 'start':
+				return 200;
+			case 'dayEnd':
+				return 240;
+			case 'rest':
+				return 200;
+			default:
+				return 300;
+		}
+	}
+
+	function getNodeHeight(node: GraphNode): number {
+		switch (node.type) {
+			case 'dayBlock':
+				return Number(node.data?.height) || 500;
+			case 'start':
+				return 52;
+			case 'dayEnd':
+				return 54;
+			case 'rest':
+				return 48;
+			case 'superset':
+				return 100;
+			default:
+				return 85;
+		}
+	}
 
 	function getNodeVisual(type: string): {
 		stripe: string;
@@ -63,7 +117,7 @@
 	} {
 		switch (type) {
 			case 'start':
-				return { stripe: 'bg-primary', icon: 'play_arrow', badgeBg: 'bg-primary/10', badgeText: 'text-primary' };
+				return { stripe: 'bg-primary', icon: 'play_arrow', badgeBg: 'bg-primary/15', badgeText: 'text-primary' };
 			case 'dayBlock':
 				return { stripe: 'bg-secondary', icon: 'calendar_today', badgeBg: 'bg-secondary/15', badgeText: 'text-secondary' };
 			case 'exerciseBlock':
@@ -72,7 +126,7 @@
 			case 'superset':
 				return { stripe: 'bg-primary-container', icon: 'sync_alt', badgeBg: 'bg-primary-container/20', badgeText: 'text-primary' };
 			case 'dayEnd':
-				return { stripe: 'bg-outline', icon: 'flag', badgeBg: 'bg-surface-container-highest', badgeText: 'text-on-surface-variant' };
+				return { stripe: 'bg-emerald-400', icon: 'flag', badgeBg: 'bg-emerald-500/15', badgeText: 'text-emerald-300' };
 			case 'ifCondition':
 			case 'switchCase':
 				return { stripe: 'bg-amber-400', icon: 'call_split', badgeBg: 'bg-amber-500/15', badgeText: 'text-amber-300' };
@@ -96,33 +150,382 @@
 		}
 	}
 
+	function computeEdgePath(srcNode: GraphNode, tgtNode: GraphNode, edge: GraphEdge): string {
+		const srcW = getNodeWidth(srcNode);
+		const srcH = getNodeHeight(srcNode);
+		const tgtW = getNodeWidth(tgtNode);
+		const tgtH = getNodeHeight(tgtNode);
+
+		const isSideBranch = edge.sourceHandle === 'failed' || edge.sourceHandle === 'false' || edge.sourceHandle === 'right';
+
+		if (isSideBranch) {
+			const x1 = srcNode.position.x + srcW;
+			const y1 = srcNode.position.y + srcH / 2;
+			const x2 = tgtNode.position.x;
+			const y2 = tgtNode.position.y + tgtH / 2;
+			const dx = Math.max(40, Math.abs(x2 - x1) / 2);
+			return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+		}
+
+		// Vertical flow: target is below source
+		if (tgtNode.position.y >= srcNode.position.y + srcH * 0.7) {
+			const x1 = srcNode.position.x + srcW / 2;
+			const y1 = srcNode.type === 'dayBlock' ? srcNode.position.y + 65 : srcNode.position.y + srcH;
+			const x2 = tgtNode.position.x + tgtW / 2;
+			const y2 = tgtNode.position.y;
+			const dy = Math.max(25, Math.abs(y2 - y1) / 2);
+			const dx = Math.abs(x2 - x1) < 5 ? 0 : (x2 - x1) / 3;
+			return `M ${x1} ${y1} C ${x1 + dx} ${y1 + dy}, ${x2 - dx} ${y2 - dy}, ${x2} ${y2}`;
+		} else {
+			// Lateral or upward flow (across columns or looping)
+			const x1 = srcNode.position.x + srcW;
+			const y1 = srcNode.position.y + srcH / 2;
+			const x2 = tgtNode.position.x;
+			const y2 = tgtNode.position.y + tgtH / 2;
+			const dx = Math.max(50, Math.abs(x2 - x1) / 2);
+			return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+		}
+	}
+
+	function fitView(padding = 60) {
+		if (graph.nodes.length === 0) return;
+
+		let minX = Infinity;
+		let minY = Infinity;
+		let maxX = -Infinity;
+		let maxY = -Infinity;
+
+		for (const n of graph.nodes) {
+			const w = getNodeWidth(n);
+			const h = getNodeHeight(n);
+			minX = Math.min(minX, n.position.x);
+			minY = Math.min(minY, n.position.y);
+			maxX = Math.max(maxX, n.position.x + w);
+			maxY = Math.max(maxY, n.position.y + h);
+		}
+
+		const canvasWidth = canvasElement ? canvasElement.clientWidth : 1200;
+		const canvasHeight = canvasElement ? canvasElement.clientHeight : 800;
+
+		const graphWidth = maxX - minX;
+		const graphHeight = maxY - minY;
+
+		const scaleX = (canvasWidth - padding * 2) / Math.max(graphWidth, 100);
+		const scaleY = (canvasHeight - padding * 2) / Math.max(graphHeight, 100);
+		const targetZoom = Math.max(0.35, Math.min(1.0, Math.min(scaleX, scaleY)));
+
+		zoom = Math.round(targetZoom * 100) / 100;
+		panX = Math.round((canvasWidth - graphWidth * zoom) / 2 - minX * zoom);
+		panY = Math.round((canvasHeight - graphHeight * zoom) / 2 - minY * zoom);
+	}
+
+	function zoomAtCenter(targetZoom: number) {
+		const newZoom = Math.max(0.25, Math.min(2.5, Math.round(targetZoom * 100) / 100));
+		if (!canvasElement) {
+			zoom = newZoom;
+			return;
+		}
+		const rect = canvasElement.getBoundingClientRect();
+		const cx = rect.width / 2;
+		const cy = rect.height / 2;
+
+		const graphX = (cx - panX) / zoom;
+		const graphY = (cy - panY) / zoom;
+
+		zoom = newZoom;
+		panX = Math.round(cx - graphX * zoom);
+		panY = Math.round(cy - graphY * zoom);
+	}
+
+	function zoomInKeyboard() {
+		zoomAtCenter(zoom + 0.15);
+	}
+
+	function zoomOutKeyboard() {
+		zoomAtCenter(zoom - 0.15);
+	}
+
+	function handleAutoLayout() {
+		graph = autoLayoutGraph(graph);
+		requestAnimationFrame(() => {
+			fitView();
+		});
+	}
+
+	function handleWheel(e: WheelEvent) {
+		e.preventDefault();
+		if (!canvasElement) return;
+
+		const rect = canvasElement.getBoundingClientRect();
+		const mouseX = e.clientX - rect.left;
+		const mouseY = e.clientY - rect.top;
+
+		// Mouse wheel zoom centered on cursor if ctrlKey, metaKey, or standard vertical wheel
+		const isZoom = e.ctrlKey || e.metaKey || (!isSpacePressed && Math.abs(e.deltaY) > 30);
+		if (isZoom) {
+			const graphX = (mouseX - panX) / zoom;
+			const graphY = (mouseY - panY) / zoom;
+
+			const zoomFactor = e.deltaY < 0 ? 1.1 : 0.9;
+			const newZoom = Math.min(2.5, Math.max(0.25, Math.round(zoom * zoomFactor * 100) / 100));
+
+			zoom = newZoom;
+			panX = Math.round(mouseX - graphX * zoom);
+			panY = Math.round(mouseY - graphY * zoom);
+		} else {
+			panX -= e.deltaX;
+			panY -= e.deltaY;
+		}
+	}
+
+	function copySelectedNodes() {
+		if (selectedNodeIds.size === 0) return;
+		clipboardNodes = graph.nodes
+			.filter((n) => selectedNodeIds.has(n.id) && n.type !== 'start')
+			.map((n) => structuredClone(n));
+	}
+
+	function pasteNodes() {
+		if (clipboardNodes.length === 0) return;
+		const newIds = new Set<string>();
+
+		const pasted = clipboardNodes.map((n) => {
+			const newId = `node_${n.type}_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+			newIds.add(newId);
+			return {
+				...structuredClone(n),
+				id: newId,
+				position: {
+					x: n.position.x + 40,
+					y: n.position.y + 40
+				}
+			};
+		});
+
+		graph.nodes.push(...pasted);
+		selectedNodeIds = newIds;
+	}
+
+	function duplicateSelectedNodes() {
+		if (selectedNodeIds.size === 0) return;
+		copySelectedNodes();
+		pasteNodes();
+	}
+
+	function deleteSelectedNodes() {
+		if (selectedNodeIds.size === 0) return;
+		const toDelete = new Set(selectedNodeIds);
+
+		graph.nodes = graph.nodes.filter((n) => !toDelete.has(n.id));
+		graph.edges = graph.edges.filter((e) => !toDelete.has(e.source) && !toDelete.has(e.target));
+		selectedNodeIds = new Set();
+	}
+
+	function handleKeyDown(e: KeyboardEvent) {
+		const target = e.target as HTMLElement;
+		const isInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
+
+		// Spacebar for hand tool pan
+		if (e.code === 'Space' && !isInput) {
+			isSpacePressed = true;
+		}
+
+		if (isInput) return;
+
+		const isCmd = e.ctrlKey || e.metaKey;
+
+		// Zoom shortcuts
+		if (isCmd && (e.key === '=' || e.key === '+')) {
+			e.preventDefault();
+			zoomInKeyboard();
+			return;
+		}
+		if (isCmd && (e.key === '-' || e.key === '_')) {
+			e.preventDefault();
+			zoomOutKeyboard();
+			return;
+		}
+		if (isCmd && e.key === '0') {
+			e.preventDefault();
+			fitView();
+			return;
+		}
+		if (isCmd && e.key === '1') {
+			e.preventDefault();
+			zoomAtCenter(1.0);
+			return;
+		}
+		if (e.key === '+' || e.key === '=') {
+			e.preventDefault();
+			zoomInKeyboard();
+			return;
+		}
+		if (e.key === '-' || e.key === '_') {
+			e.preventDefault();
+			zoomOutKeyboard();
+			return;
+		}
+
+		// Action shortcuts
+		if (isCmd && (e.key === 's' || e.key === 'S')) {
+			e.preventDefault();
+			saveGraph();
+			return;
+		}
+		if (isCmd && (e.key === 'a' || e.key === 'A')) {
+			e.preventDefault();
+			selectedNodeIds = new Set(graph.nodes.map((n) => n.id));
+			return;
+		}
+		if (isCmd && (e.key === 'd' || e.key === 'D')) {
+			e.preventDefault();
+			duplicateSelectedNodes();
+			return;
+		}
+		if (isCmd && (e.key === 'c' || e.key === 'C')) {
+			e.preventDefault();
+			copySelectedNodes();
+			return;
+		}
+		if (isCmd && (e.key === 'v' || e.key === 'V')) {
+			e.preventDefault();
+			pasteNodes();
+			return;
+		}
+		if (e.shiftKey && (e.key === 'L' || e.key === 'l')) {
+			e.preventDefault();
+			handleAutoLayout();
+			return;
+		}
+		if (e.key === '?' || (e.shiftKey && e.key === '/')) {
+			e.preventDefault();
+			showShortcutsModal = !showShortcutsModal;
+			return;
+		}
+		if (e.key === 'Delete' || e.key === 'Backspace') {
+			e.preventDefault();
+			deleteSelectedNodes();
+			return;
+		}
+		if (e.key === 'Escape') {
+			e.preventDefault();
+			selectedNodeIds = new Set();
+			showShortcutsModal = false;
+			return;
+		}
+	}
+
+	function handleKeyUp(e: KeyboardEvent) {
+		if (e.code === 'Space') {
+			isSpacePressed = false;
+		}
+	}
+
+	onMount(() => {
+		// Detect if graph is in legacy flat single-line layout and auto-organize
+		const needsAutoLayout =
+			graph.nodes.length > 3 &&
+			(graph.nodes.some((n) => (n.type === 'exerciseBlock' || n.type === 'superset') && !n.parentId) ||
+				graph.nodes
+					.filter((n) => n.type !== 'start')
+					.every((n, _, arr) => Math.abs(n.position.y - arr[0].position.y) < 40));
+
+		if (needsAutoLayout) {
+			graph = autoLayoutGraph(graph);
+		}
+		fitView();
+		window.addEventListener('keydown', handleKeyDown);
+		window.addEventListener('keyup', handleKeyUp);
+		return () => {
+			window.removeEventListener('keydown', handleKeyDown);
+			window.removeEventListener('keyup', handleKeyUp);
+		};
+	});
+
 	function handleCanvasMouseDown(e: MouseEvent) {
-		if ((e.target as HTMLElement).closest('.node-card')) return;
-		isPanning = true;
-		startPanMouseX = e.clientX - panX;
-		startPanMouseY = e.clientY - panY;
+		const target = e.target as HTMLElement;
+		if (target.closest('input') || target.closest('button') || target.closest('select')) return;
+
+		// Middle-click or spacebar drag -> Panning
+		if (e.button === 1 || isSpacePressed) {
+			isPanning = true;
+			startPanMouseX = e.clientX - panX;
+			startPanMouseY = e.clientY - panY;
+			return;
+		}
+
+		// Left click on empty canvas (not on node card or day header) -> Marquee box selection
+		if (!target.closest('.node-card') && !target.closest('.day-header')) {
+			if (!canvasElement) return;
+			const rect = canvasElement.getBoundingClientRect();
+			const graphX = (e.clientX - rect.left - panX) / zoom;
+			const graphY = (e.clientY - rect.top - panY) / zoom;
+
+			isBoxSelecting = true;
+			boxStartGraphX = graphX;
+			boxStartGraphY = graphY;
+			boxCurrentGraphX = graphX;
+			boxCurrentGraphY = graphY;
+			boxSelectionInitialSet = e.shiftKey ? new Set(selectedNodeIds) : new Set();
+
+			if (!e.shiftKey) {
+				selectedNodeIds = new Set();
+			}
+		}
 	}
 
 	function handleCanvasMouseMove(e: MouseEvent) {
 		if (isPanning) {
 			panX = e.clientX - startPanMouseX;
 			panY = e.clientY - startPanMouseY;
+		} else if (isBoxSelecting) {
+			if (!canvasElement) return;
+			const rect = canvasElement.getBoundingClientRect();
+			boxCurrentGraphX = (e.clientX - rect.left - panX) / zoom;
+			boxCurrentGraphY = (e.clientY - rect.top - panY) / zoom;
+
+			const minX = Math.min(boxStartGraphX, boxCurrentGraphX);
+			const maxX = Math.max(boxStartGraphX, boxCurrentGraphX);
+			const minY = Math.min(boxStartGraphY, boxCurrentGraphY);
+			const maxY = Math.max(boxStartGraphY, boxCurrentGraphY);
+
+			const newSet = new Set(boxSelectionInitialSet);
+			for (const node of graph.nodes) {
+				const w = getNodeWidth(node);
+				const h = getNodeHeight(node);
+				const nodeRight = node.position.x + w;
+				const nodeBottom = node.position.y + h;
+
+				// Check overlap with marquee
+				if (node.position.x < maxX && nodeRight > minX && node.position.y < maxY && nodeBottom > minY) {
+					newSet.add(node.id);
+				}
+			}
+			selectedNodeIds = newSet;
 		} else if (draggingNodeId) {
 			const dx = (e.clientX - dragStartMouseX) / zoom;
 			const dy = (e.clientY - dragStartMouseY) / zoom;
-			const node = graph.nodes.find((n) => n.id === draggingNodeId);
-			if (node) {
-				node.position.x = Math.round((dragNodeStartX + dx) / 10) * 10;
-				node.position.y = Math.round((dragNodeStartY + dy) / 10) * 10;
+			const roundedDx = Math.round(dx / 10) * 10;
+			const roundedDy = Math.round(dy / 10) * 10;
+
+			for (const [nid, startPos] of dragStartNodePositions.entries()) {
+				const n = graph.nodes.find((item) => item.id === nid);
+				if (n) {
+					n.position.x = startPos.x + roundedDx;
+					n.position.y = startPos.y + roundedDy;
+				}
 			}
 		} else if (connectingSourceNodeId) {
-			connectMouseX = (e.clientX - panX) / zoom;
-			connectMouseY = (e.clientY - panY) / zoom;
+			if (!canvasElement) return;
+			const rect = canvasElement.getBoundingClientRect();
+			connectMouseX = (e.clientX - rect.left - panX) / zoom;
+			connectMouseY = (e.clientY - rect.top - panY) / zoom;
 		}
 	}
 
 	function handleCanvasMouseUp() {
 		isPanning = false;
+		isBoxSelecting = false;
 		draggingNodeId = null;
 		connectingSourceNodeId = null;
 		connectingSourceHandle = null;
@@ -130,23 +533,52 @@
 
 	function startNodeDrag(e: MouseEvent, nodeId: string) {
 		e.stopPropagation();
-		selectedNodeId = nodeId;
+		if (isSpacePressed || e.button === 1) return;
+
+		// Shift or Ctrl toggles selection
+		if (e.shiftKey || e.ctrlKey || e.metaKey) {
+			const next = new Set(selectedNodeIds);
+			if (next.has(nodeId)) {
+				next.delete(nodeId);
+			} else {
+				next.add(nodeId);
+			}
+			selectedNodeIds = next;
+		} else {
+			if (!selectedNodeIds.has(nodeId)) {
+				selectedNodeIds = new Set([nodeId]);
+			}
+		}
+
 		draggingNodeId = nodeId;
 		dragStartMouseX = e.clientX;
 		dragStartMouseY = e.clientY;
-		const node = graph.nodes.find((n) => n.id === nodeId);
-		if (node) {
-			dragNodeStartX = node.position.x;
-			dragNodeStartY = node.position.y;
+
+		dragStartNodePositions.clear();
+		for (const sid of selectedNodeIds) {
+			const n = graph.nodes.find((item) => item.id === sid);
+			if (n) {
+				dragStartNodePositions.set(n.id, { x: n.position.x, y: n.position.y });
+				// If dragging a dayBlock, also move its child nodes
+				if (n.type === 'dayBlock') {
+					for (const child of graph.nodes) {
+						if (child.parentId === n.id || child.parentId === n.data?.day_id) {
+							dragStartNodePositions.set(child.id, { x: child.position.x, y: child.position.y });
+						}
+					}
+				}
+			}
 		}
 	}
 
 	function startConnection(e: MouseEvent, nodeId: string, handleName: string = 'output') {
 		e.stopPropagation();
+		if (!canvasElement) return;
+		const rect = canvasElement.getBoundingClientRect();
 		connectingSourceNodeId = nodeId;
 		connectingSourceHandle = handleName;
-		connectMouseX = (e.clientX - panX) / zoom;
-		connectMouseY = (e.clientY - panY) / zoom;
+		connectMouseX = (e.clientX - rect.left - panX) / zoom;
+		connectMouseY = (e.clientY - rect.top - panY) / zoom;
 	}
 
 	function completeConnection(e: MouseEvent, targetNodeId: string) {
@@ -190,16 +622,62 @@
 			},
 			data: structuredClone(meta.defaultData)
 		};
+		if (meta.type === 'dayBlock') {
+			newNode.data.width = 380;
+			newNode.data.height = 480;
+		}
 		graph.nodes.push(newNode);
-		selectedNodeId = newId;
+		selectedNodeIds = new Set([newId]);
 	}
 
-	function deleteSelectedNode() {
-		if (!selectedNodeId) return;
-		const id = selectedNodeId;
-		graph.nodes = graph.nodes.filter((n) => n.id !== id);
-		graph.edges = graph.edges.filter((e) => e.source !== id && e.target !== id);
-		selectedNodeId = null;
+	function addNodeToDay(dayId: string) {
+		const day = graph.nodes.find((n) => n.id === dayId);
+		if (!day) return;
+
+		const children = graph.nodes.filter((n) => n.parentId === dayId);
+		const lastChild = children[children.length - 1];
+
+		const newId = `node_ex_${Date.now()}`;
+		const childX = day.position.x + 40;
+		const childY = lastChild ? lastChild.position.y + 130 : day.position.y + 90;
+
+		const newExercise: GraphNode = {
+			id: newId,
+			type: 'exerciseBlock',
+			parentId: dayId,
+			position: { x: childX, y: childY },
+			data: {
+				exercise_name: 'New Exercise',
+				sets: 3,
+				reps: '5',
+				target_load: 50,
+				load_unit: 'kg',
+				rest_seconds: 90
+			}
+		};
+
+		graph.nodes.push(newExercise);
+
+		if (lastChild) {
+			graph.edges.push({
+				id: `e_${Date.now()}`,
+				source: lastChild.id,
+				target: newId,
+				sourceHandle: 'output',
+				targetHandle: 'input'
+			});
+		} else {
+			graph.edges.push({
+				id: `e_${Date.now()}`,
+				source: day.id,
+				target: newId,
+				sourceHandle: 'output',
+				targetHandle: 'input'
+			});
+		}
+
+		day.data.height = Math.max(Number(day.data.height) || 480, childY - day.position.y + 110);
+		selectedNodeIds = new Set([newId]);
 	}
 
 	async function saveGraph() {
@@ -212,7 +690,7 @@
 				body: JSON.stringify(graph)
 			});
 			if (res.ok) {
-				saveMessage = 'Graph and linear blocks synchronized!';
+				saveMessage = 'Rotina salva com sucesso!';
 				onSaveSuccess?.();
 				setTimeout(() => (saveMessage = null), 4000);
 			} else {
@@ -279,15 +757,16 @@
 
 <div class="flex flex-col h-[calc(100vh-70px)] bg-surface text-on-surface select-none font-body">
 	<!-- Studio Sub-Header Bar styled with RepEngine Theme -->
-	<header class="flex items-center justify-between px-6 py-3 bg-surface-container-low border-b border-outline-variant/20 z-10">
+	<header class="flex items-center justify-between px-6 py-3 bg-surface-container-low border-b border-outline-variant/20 z-20">
 		<div class="flex items-center space-x-3">
+			<!-- Back to Dashboard -->
 			<a
-				href="/workflows/{workflowId}/edit"
+				href="/dashboard"
 				class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-outline-variant/20 bg-surface-container text-xs font-semibold text-on-surface hover:bg-surface-container-high transition-colors"
-				title="Back to Block Editor"
+				title="Voltar ao Painel"
 			>
 				<span class="material-symbols-outlined text-base">arrow_back</span>
-				<span class="hidden sm:inline">Block View</span>
+				<span class="hidden sm:inline">Painel</span>
 			</a>
 
 			<div class="h-5 w-px bg-outline-variant/30"></div>
@@ -309,6 +788,27 @@
 		</div>
 
 		<div class="flex items-center space-x-3">
+			<!-- AUTO LAYOUT BUTTON -->
+			<button
+				class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-tertiary/30 bg-tertiary/10 text-xs font-bold text-tertiary hover:bg-tertiary/20 hover:border-tertiary/50 transition-all shadow-sm"
+				onclick={handleAutoLayout}
+				title="Auto Layout (Shift+L)"
+			>
+				<span class="material-symbols-outlined text-base">auto_fix_high</span>
+				<span>Auto Layout</span>
+			</button>
+
+			<!-- SHORTCUTS MODAL BUTTON -->
+			<button
+				class="flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-outline-variant/25 bg-surface-container hover:bg-surface-container-high text-xs text-on-surface-variant hover:text-on-surface transition-colors"
+				onclick={() => (showShortcutsModal = true)}
+				title="Atalhos do Teclado (?)"
+			>
+				<span class="material-symbols-outlined text-base">keyboard</span>
+			</button>
+
+			<div class="h-5 w-px bg-outline-variant/30"></div>
+
 			<div class="inline-flex rounded-xl bg-surface-container p-1 border border-outline-variant/20">
 				<button
 					class="px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 {activeTab === 'studio' ? 'bg-surface-container-highest text-on-surface shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}"
@@ -351,22 +851,22 @@
 
 				<div class="p-3 space-y-4">
 					<div>
-						<h4 class="text-[10px] font-bold text-primary uppercase tracking-wider px-2 mb-2 flex items-center gap-1">
-							<span class="material-symbols-outlined text-sm">view_agenda</span>
-							Structure
+						<h4 class="text-[10px] font-bold text-secondary uppercase tracking-wider px-2 mb-2 flex items-center gap-1">
+							<span class="material-symbols-outlined text-sm">calendar_today</span>
+							Structure & Days
 						</h4>
 						<div class="space-y-1.5">
 							{#each NODE_CATALOG.filter((n) => n.category === 'structural') as item}
 								{@const visual = getNodeVisual(item.type)}
 								<button
-									class="w-full text-left px-3 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high border border-outline-variant/20 hover:border-primary/40 transition-all flex items-start gap-2.5 group"
+									class="w-full text-left px-3 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high border border-outline-variant/20 hover:border-secondary/40 transition-all flex items-start gap-2.5 group"
 									onclick={() => addNodeFromPalette(item)}
 								>
-									<span class="material-symbols-outlined text-base text-primary mt-0.5 group-hover:scale-110 transition-transform">
+									<span class="material-symbols-outlined text-base text-secondary mt-0.5 group-hover:scale-110 transition-transform">
 										{visual.icon}
 									</span>
 									<div class="min-w-0 flex-1">
-										<div class="text-xs font-bold text-on-surface group-hover:text-primary transition-colors">{item.label}</div>
+										<div class="text-xs font-bold text-on-surface group-hover:text-secondary transition-colors">{item.label}</div>
 										<div class="text-[10px] text-on-surface-variant truncate">{item.description}</div>
 									</div>
 								</button>
@@ -428,12 +928,14 @@
 			<!-- svelte-ignore a11y_no_static_element_interactions -->
 			<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 			<main
-				class="flex-1 h-full bg-background relative overflow-hidden cursor-grab active:cursor-grabbing"
+				bind:this={canvasElement}
+				class="flex-1 h-full bg-background relative overflow-hidden {isSpacePressed ? 'cursor-grab active:cursor-grabbing' : isPanning ? 'cursor-grabbing' : 'cursor-default'}"
 				onmousedown={handleCanvasMouseDown}
 				onmousemove={handleCanvasMouseMove}
 				onmouseup={handleCanvasMouseUp}
+				onwheel={handleWheel}
 			>
-				<!-- Subtle dotted grid -->
+				<!-- Subtle dotted grid matching Prototype -->
 				<svg class="absolute inset-0 w-full h-full pointer-events-none opacity-25">
 					<defs>
 						<pattern id="rep-grid" width="28" height="28" patternUnits="userSpaceOnUse">
@@ -443,15 +945,108 @@
 					<rect width="100%" height="100%" fill="url(#rep-grid)" />
 				</svg>
 
+				<!-- Multi-Select Floating Action Pill -->
+				{#if selectedNodeIds.size > 1}
+					<div class="absolute top-4 left-1/2 -translate-x-1/2 bg-surface-container-high/95 backdrop-blur border border-primary/40 rounded-2xl px-4 py-2 flex items-center gap-3 text-xs shadow-2xl z-30 animate-fade-in">
+						<div class="flex items-center gap-1.5 font-bold text-primary">
+							<span class="material-symbols-outlined text-base">check_box</span>
+							<span>{selectedNodeIds.size} selecionados</span>
+						</div>
+
+						<div class="h-4 w-px bg-outline-variant/30"></div>
+
+						<button
+							class="px-2.5 py-1 rounded-lg bg-surface-container hover:bg-surface-container-highest text-on-surface font-semibold flex items-center gap-1 transition-colors"
+							onclick={duplicateSelectedNodes}
+							title="Duplicar selecionados (Ctrl+D)"
+						>
+							<span class="material-symbols-outlined text-sm">content_copy</span>
+							<span>Duplicar</span>
+						</button>
+
+						<button
+							class="px-2.5 py-1 rounded-lg bg-error/15 hover:bg-error/25 text-error font-semibold flex items-center gap-1 transition-colors"
+							onclick={deleteSelectedNodes}
+							title="Excluir selecionados (Del)"
+						>
+							<span class="material-symbols-outlined text-sm">delete</span>
+							<span>Excluir</span>
+						</button>
+
+						<button
+							class="p-1 rounded-lg hover:bg-surface-container text-on-surface-variant hover:text-on-surface transition-colors"
+							onclick={() => (selectedNodeIds = new Set())}
+							title="Limpar seleção (Esc)"
+						>
+							<span class="material-symbols-outlined text-base">close</span>
+						</button>
+					</div>
+				{/if}
+
 				<!-- Zoom & Pan Layer -->
 				<div
 					class="absolute inset-0 origin-top-left transition-transform duration-75"
 					style="transform: translate({panX}px, {panY}px) scale({zoom});"
 				>
-					<!-- Edges Layer -->
-					<svg class="absolute inset-0 w-[6000px] h-[6000px] pointer-events-none overflow-visible">
+					<!-- 1. Day Containers Layer (Background Swimlanes) -->
+					{#each graph.nodes.filter((n) => n.type === 'dayBlock') as day (day.id)}
+						{@const isSelected = selectedNodeIds.has(day.id)}
+						{@const w = getNodeWidth(day)}
+						{@const h = getNodeHeight(day)}
+						{@const rawDayOrder = day.data?.day_order || day.data?.day_id?.replace(/\D/g, '') || ''}
+						<!-- svelte-ignore a11y_click_events_have_key_events -->
+						<!-- svelte-ignore a11y_no_static_element_interactions -->
+						<div
+							class="day-container absolute rounded-3xl border-2 border-dashed transition-all cursor-move select-none {isSelected ? 'border-secondary bg-secondary/15 shadow-2xl ring-2 ring-secondary/40' : 'border-outline-variant/30 bg-surface-container-lowest/40 hover:border-secondary/40'}"
+							style="left: {day.position.x}px; top: {day.position.y}px; width: {w}px; height: {h}px; z-index: 1;"
+							onmousedown={(e) => startNodeDrag(e, day.id)}
+						>
+							<!-- Day Header Banner matching Prototype StructureNode -->
+							<div class="day-header flex items-center justify-between gap-3 p-4 border-b border-outline-variant/20 bg-surface-container-low/80 rounded-t-3xl backdrop-blur-sm">
+								<div class="flex items-center gap-3 min-w-0">
+									<div class="p-2 rounded-2xl bg-secondary/15 text-secondary border border-secondary/25 shadow-sm flex items-center justify-center shrink-0">
+										<span class="material-symbols-outlined text-xl">calendar_today</span>
+									</div>
+									<div class="min-w-0">
+										<div class="text-[10px] font-bold text-secondary uppercase tracking-widest leading-none mb-1">
+											Workout Day
+										</div>
+										<div class="flex items-center gap-2">
+											<h3 class="text-sm font-bold text-on-surface truncate">
+												{day.data?.name || day.data?.label || 'Workout Day'}
+											</h3>
+											{#if rawDayOrder}
+												<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-secondary/20 text-secondary border border-secondary/30 shrink-0">
+													DAY {rawDayOrder}
+												</span>
+											{/if}
+										</div>
+										{#if day.data?.subtitle}
+											<div class="text-[11px] text-on-surface-variant/80 truncate mt-0.5">
+												{day.data.subtitle}
+											</div>
+										{/if}
+									</div>
+								</div>
+
+								<button
+									class="w-7 h-7 rounded-xl bg-surface-container border border-outline-variant/30 text-on-surface-variant hover:text-secondary hover:border-secondary/40 transition-all flex items-center justify-center shrink-0"
+									title="Add exercise to this day"
+									onclick={(e) => {
+										e.stopPropagation();
+										addNodeToDay(day.id);
+									}}
+								>
+									<span class="material-symbols-outlined text-base">add</span>
+								</button>
+							</div>
+						</div>
+					{/each}
+
+					<!-- 2. Edges SVG & Marquee Selection Layer -->
+					<svg class="absolute inset-0 w-[8000px] h-[8000px] pointer-events-none overflow-visible" style="z-index: 5;">
 						<defs>
-							<linearGradient id="edge-gradient" x1="0%" y1="0%" x2="100%" y2="0%">
+							<linearGradient id="edge-gradient" x1="0%" y1="0%" x2="0%" y2="100%">
 								<stop offset="0%" stop-color="#ffb1c3" />
 								<stop offset="100%" stop-color="#d8bafb" />
 							</linearGradient>
@@ -461,25 +1056,20 @@
 							{@const srcNode = graph.nodes.find((n) => n.id === edge.source)}
 							{@const tgtNode = graph.nodes.find((n) => n.id === edge.target)}
 							{#if srcNode && tgtNode}
-								{@const x1 = srcNode.position.x + 250}
-								{@const y1 = srcNode.position.y + 45}
-								{@const x2 = tgtNode.position.x}
-								{@const y2 = tgtNode.position.y + 45}
-								{@const dx = Math.max(50, Math.abs(x2 - x1) / 2)}
+								{@const pathD = computeEdgePath(srcNode, tgtNode, edge)}
 								{@const isFailedBranch = edge.sourceHandle === 'failed' || edge.sourceHandle === 'false'}
 								{@const strokeColor = isFailedBranch ? '#ffb4ab' : 'url(#edge-gradient)'}
 
 								<!-- svelte-ignore a11y_click_events_have_key_events -->
 								<g class="pointer-events-auto cursor-pointer group" onclick={(e) => deleteEdge(edge.id, e)}>
 									<path
-										d="M {x1} {y1} C {x1 + dx} {y1}, {x2 - dx} {y2}, {x2} {y2}"
+										d={pathD}
 										fill="none"
 										stroke={strokeColor}
 										stroke-width="2.5"
 										stroke-linecap="round"
 										class="group-hover:stroke-error group-hover:stroke-[3.5] transition-all opacity-85 hover:opacity-100"
 									/>
-									<circle cx={(x1 + x2) / 2} cy={(y1 + y2) / 2} r="4.5" fill="#14121e" stroke={isFailedBranch ? '#ffb4ab' : '#d8bafb'} stroke-width="2" />
 								</g>
 							{/if}
 						{/each}
@@ -488,10 +1078,13 @@
 						{#if connectingSourceNodeId}
 							{@const srcNode = graph.nodes.find((n) => n.id === connectingSourceNodeId)}
 							{#if srcNode}
-								{@const x1 = srcNode.position.x + 250}
-								{@const y1 = srcNode.position.y + 45}
+								{@const srcW = getNodeWidth(srcNode)}
+								{@const srcH = getNodeHeight(srcNode)}
+								{@const isSide = connectingSourceHandle === 'failed' || connectingSourceHandle === 'false' || connectingSourceHandle === 'right'}
+								{@const x1 = isSide ? srcNode.position.x + srcW : srcNode.position.x + srcW / 2}
+								{@const y1 = isSide ? srcNode.position.y + srcH / 2 : srcNode.position.y + srcH}
 								<path
-									d="M {x1} {y1} C {x1 + 60} {y1}, {connectMouseX - 60} {connectMouseY}, {connectMouseX} {connectMouseY}"
+									d="M {x1} {y1} C {x1} {y1 + 40}, {connectMouseX} {connectMouseY - 40}, {connectMouseX} {connectMouseY}"
 									fill="none"
 									stroke="#ffb1c3"
 									stroke-width="2.5"
@@ -499,80 +1092,99 @@
 								/>
 							{/if}
 						{/if}
+
+						<!-- Active Marquee / Box Selection Rectangle -->
+						{#if isBoxSelecting}
+							{@const rx = Math.min(boxStartGraphX, boxCurrentGraphX)}
+							{@const ry = Math.min(boxStartGraphY, boxCurrentGraphY)}
+							{@const rw = Math.abs(boxCurrentGraphX - boxStartGraphX)}
+							{@const rh = Math.abs(boxCurrentGraphY - boxStartGraphY)}
+							<rect
+								x={rx}
+								y={ry}
+								width={rw}
+								height={rh}
+								fill="rgba(255, 177, 195, 0.12)"
+								stroke="#ffb1c3"
+								stroke-width="1.5"
+								stroke-dasharray="4"
+								rx="6"
+							/>
+						{/if}
 					</svg>
 
-					<!-- Polished Node Cards (Matching RepEngine block design) -->
-					{#each graph.nodes as node (node.id)}
+					<!-- 3. Standard Nodes Layer (Foreground Cards) -->
+					{#each graph.nodes.filter((n) => n.type !== 'dayBlock') as node (node.id)}
 						{@const visual = getNodeVisual(node.type)}
-						{@const isSelected = selectedNodeId === node.id}
+						{@const isSelected = selectedNodeIds.has(node.id)}
+						{@const w = getNodeWidth(node)}
 						<!-- svelte-ignore a11y_click_events_have_key_events -->
 						<!-- svelte-ignore a11y_no_static_element_interactions -->
 						<div
-							class="node-card absolute w-[250px] rounded-2xl bg-surface-container border {isSelected ? 'border-primary shadow-xl ring-2 ring-primary/40 ring-offset-2 ring-offset-background' : 'border-outline-variant/30 shadow-lg hover:border-outline-variant/60'} cursor-move transition-all"
-							style="left: {node.position.x}px; top: {node.position.y}px;"
+							class="node-card absolute rounded-2xl bg-surface-container border {isSelected ? 'border-primary shadow-xl ring-2 ring-primary/50 ring-offset-2 ring-offset-background' : 'border-outline-variant/30 shadow-lg hover:border-outline-variant/60'} cursor-move transition-all select-none"
+							style="left: {node.position.x}px; top: {node.position.y}px; width: {w}px; z-index: 10;"
 							onmousedown={(e) => startNodeDrag(e, node.id)}
 						>
 							<!-- Top Accent Color Stripe -->
-							<div class="h-2 rounded-t-2xl w-full {visual.stripe}"></div>
+							<div class="h-1.5 rounded-t-2xl w-full {visual.stripe}"></div>
 
-							<!-- Input Port (Left) -->
+							<!-- Top Handle (Input / Target) -->
 							{#if node.type !== 'start'}
 								<button
-									class="absolute -left-2.5 top-9 w-5 h-5 rounded-full bg-surface-container-highest border-2 border-secondary hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md"
-									title="Input port"
+									class="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-secondary hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
+									title="Input port (connect from above)"
 									onclick={(e) => completeConnection(e, node.id)}
 								>
 									<span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
 								</button>
 							{/if}
 
-							<!-- Output Port (Right) -->
+							<!-- Bottom Handle (Output / Source) -->
 							{#if node.type !== 'dayEnd'}
-								{#if node.type === 'ifFailed'}
-									<!-- Dual Ports for ifFailed -->
-									<button
-										class="absolute -right-2.5 top-7 w-5 h-5 rounded-full bg-surface-container-highest border-2 border-emerald-400 hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md"
-										title="Success branch"
-										onclick={(e) => startConnection(e, node.id, 'success')}
-									>
-										<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-									</button>
-									<button
-										class="absolute -right-2.5 top-14 w-5 h-5 rounded-full bg-surface-container-highest border-2 border-error hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md"
-										title="Failed branch"
-										onclick={(e) => startConnection(e, node.id, 'failed')}
-									>
-										<span class="w-1.5 h-1.5 rounded-full bg-error"></span>
-									</button>
-								{:else if node.type === 'ifCondition'}
-									<!-- Dual Ports for ifCondition -->
-									<button
-										class="absolute -right-2.5 top-7 w-5 h-5 rounded-full bg-surface-container-highest border-2 border-emerald-400 hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md"
-										title="True branch"
-										onclick={(e) => startConnection(e, node.id, 'true')}
-									>
-										<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-									</button>
-									<button
-										class="absolute -right-2.5 top-14 w-5 h-5 rounded-full bg-surface-container-highest border-2 border-error hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md"
-										title="False branch"
-										onclick={(e) => startConnection(e, node.id, 'false')}
-									>
-										<span class="w-1.5 h-1.5 rounded-full bg-error"></span>
-									</button>
-								{:else}
-									<button
-										class="absolute -right-2.5 top-9 w-5 h-5 rounded-full bg-surface-container-highest border-2 border-primary hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md"
-										title="Output port"
-										onclick={(e) => startConnection(e, node.id, 'output')}
-									>
-										<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
-									</button>
-								{/if}
+								<button
+									class="absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-primary hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
+									title="Output port (connect down)"
+									onclick={(e) => startConnection(e, node.id, 'output')}
+								>
+									<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+								</button>
+							{/if}
+
+							<!-- Side Output Handles for Logic Nodes -->
+							{#if node.type === 'ifFailed'}
+								<button
+									class="absolute -right-2 top-4 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-emerald-400 hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
+									title="Success branch"
+									onclick={(e) => startConnection(e, node.id, 'success')}
+								>
+									<span class="w-1 h-1 rounded-full bg-emerald-400"></span>
+								</button>
+								<button
+									class="absolute -right-2 top-10 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-error hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
+									title="Failed branch"
+									onclick={(e) => startConnection(e, node.id, 'failed')}
+								>
+									<span class="w-1 h-1 rounded-full bg-error"></span>
+								</button>
+							{:else if node.type === 'ifCondition'}
+								<button
+									class="absolute -right-2 top-4 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-emerald-400 hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
+									title="True branch"
+									onclick={(e) => startConnection(e, node.id, 'true')}
+								>
+									<span class="w-1 h-1 rounded-full bg-emerald-400"></span>
+								</button>
+								<button
+									class="absolute -right-2 top-10 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-error hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
+									title="False branch"
+									onclick={(e) => startConnection(e, node.id, 'false')}
+								>
+									<span class="w-1 h-1 rounded-full bg-error"></span>
+								</button>
 							{/if}
 
 							<!-- Card Content Body -->
-							<div class="p-3.5 space-y-2">
+							<div class="p-3 space-y-1.5">
 								<div class="flex items-center justify-between gap-2">
 									<div class="flex items-center gap-2 min-w-0">
 										<div class="p-1.5 rounded-xl bg-surface-container-high flex items-center justify-center">
@@ -581,14 +1193,19 @@
 										<span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md {visual.badgeBg} {visual.badgeText}">
 											{node.type}
 										</span>
+										{#if node.data?.tier}
+											<span class="text-[10px] font-black px-1.5 py-0.2 rounded bg-amber-400 text-black">
+												{node.data.tier}
+											</span>
+										{/if}
 									</div>
 									<button
 										class="text-on-surface-variant hover:text-error text-xs p-1"
 										title="Delete node"
 										onclick={(e) => {
 											e.stopPropagation();
-											selectedNodeId = node.id;
-											deleteSelectedNode();
+											selectedNodeIds = new Set([node.id]);
+											deleteSelectedNodes();
 										}}
 									>
 										✕
@@ -597,21 +1214,26 @@
 
 								<!-- Title / Name -->
 								<div class="font-headline font-bold text-sm text-on-surface leading-snug break-words">
-									{node.data.name || node.data.exercise_name || node.data.title || node.data.variable_key || node.type}
+									{node.data.name || node.data.exercise_name || node.data.label || node.data.title || node.data.variable_key || node.type}
 								</div>
 
 								<!-- Pills for Exercise & Superset -->
 								{#if node.type === 'exerciseBlock' || node.type === 'exercise'}
-									<div class="flex flex-wrap gap-1.5 text-xs pt-1">
-										<span class="rounded bg-surface-container-high px-2 py-0.5 font-semibold text-on-surface">
+									<div class="flex flex-wrap gap-1.5 text-xs pt-0.5">
+										<span class="rounded bg-surface-container-high px-2 py-0.5 font-semibold text-on-surface text-[11px]">
 											{node.data.sets || 3} sets
 										</span>
-										<span class="rounded bg-surface-container-high px-2 py-0.5 font-semibold text-on-surface">
+										<span class="rounded bg-surface-container-high px-2 py-0.5 font-semibold text-on-surface text-[11px]">
 											{node.data.reps || 5} reps
 										</span>
 										{#if node.data.target_load !== undefined}
-											<span class="rounded bg-primary/10 text-primary border border-primary/20 px-2 py-0.5 font-bold">
+											<span class="rounded bg-primary/10 text-primary border border-primary/20 px-2 py-0.5 font-bold text-[11px]">
 												{node.data.target_load} {node.data.load_unit || 'kg'}
+											</span>
+										{/if}
+										{#if node.data.rest_seconds}
+											<span class="rounded bg-surface-container-high px-1.5 py-0.5 text-on-surface-variant text-[11px]">
+												{node.data.rest_seconds}s rest
 											</span>
 										{/if}
 										{#if node.data.max_load}
@@ -621,9 +1243,21 @@
 										{/if}
 									</div>
 								{:else if node.type === 'superset'}
-									<div class="space-y-1 text-xs pt-1">
-										<div class="text-[11px] text-on-surface font-medium truncate">A: {node.data.exercise_a_name || 'Ex A'} ({node.data.reps_a} reps)</div>
-										<div class="text-[11px] text-on-surface font-medium truncate">B: {node.data.exercise_b_name || 'Ex B'} ({node.data.reps_b} reps)</div>
+									<div class="space-y-0.5 text-xs pt-0.5">
+										<div class="text-[11px] text-on-surface font-medium truncate">A: {node.data.exercise_a_name || 'Ex A'} ({node.data.reps_a || '5'} reps)</div>
+										<div class="text-[11px] text-on-surface font-medium truncate">B: {node.data.exercise_b_name || 'Ex B'} ({node.data.reps_b || '5'} reps)</div>
+									</div>
+								{:else if node.type === 'start'}
+									<div class="text-[11px] text-on-surface-variant">
+										Root configuration • Barbell cap: 72kg
+									</div>
+								{:else if node.type === 'dayEnd'}
+									<div class="text-[11px] text-emerald-300 font-semibold">
+										Session Complete • Advances state
+									</div>
+								{:else if node.type === 'rest'}
+									<div class="text-[11px] text-on-surface-variant">
+										Rest {node.data.duration_seconds || node.data.rest_seconds || 90}s
 									</div>
 								{:else if node.type === 'ifCondition'}
 									<div class="rounded-lg bg-surface-container-high p-1.5 font-mono text-[11px] text-amber-300 border border-amber-500/20">
@@ -637,10 +1271,6 @@
 									<div class="text-xs text-tertiary font-semibold">
 										{node.data.percentage}% of {node.data.base_variable}
 									</div>
-								{:else if node.type === 'dayBlock'}
-									{#if node.data.subtitle}
-										<div class="text-[11px] text-on-surface-variant truncate">{node.data.subtitle}</div>
-									{/if}
 								{/if}
 							</div>
 						</div>
@@ -648,11 +1278,41 @@
 				</div>
 
 				<!-- Floating Navigation & Zoom Bar -->
-				<div class="absolute bottom-4 left-4 bg-surface-container-low/90 backdrop-blur border border-outline-variant/20 rounded-xl p-1.5 flex items-center space-x-2 text-xs shadow-xl">
-					<button class="px-2.5 py-1 bg-surface-container hover:bg-surface-container-high rounded-lg text-on-surface" onclick={() => (zoom = Math.max(0.4, zoom - 0.1))}>-</button>
+				<div class="absolute bottom-4 left-4 bg-surface-container-low/90 backdrop-blur border border-outline-variant/20 rounded-xl p-1.5 flex items-center space-x-2 text-xs shadow-xl z-20">
+					<button class="px-2.5 py-1 bg-surface-container hover:bg-surface-container-high rounded-lg text-on-surface font-bold" onclick={zoomOutKeyboard} title="Zoom Out (-)">-</button>
 					<span class="w-12 text-center text-on-surface font-mono">{Math.round(zoom * 100)}%</span>
-					<button class="px-2.5 py-1 bg-surface-container hover:bg-surface-container-high rounded-lg text-on-surface" onclick={() => (zoom = Math.min(2.0, zoom + 0.1))}>+</button>
-					<button class="px-2.5 py-1 bg-surface-container hover:bg-surface-container-high rounded-lg text-on-surface-variant text-[11px]" onclick={() => { panX = 40; panY = 40; zoom = 1; }}>Reset</button>
+					<button class="px-2.5 py-1 bg-surface-container hover:bg-surface-container-high rounded-lg text-on-surface font-bold" onclick={zoomInKeyboard} title="Zoom In (+)">+</button>
+					<button class="px-2.5 py-1 bg-surface-container hover:bg-surface-container-high rounded-lg text-on-surface-variant text-[11px]" onclick={() => zoomAtCenter(1.0)} title="Zoom 100% (Ctrl+1)">100%</button>
+
+					<div class="h-4 w-px bg-outline-variant/30"></div>
+
+					<button
+						class="flex items-center gap-1 px-2.5 py-1 bg-surface-container hover:bg-surface-container-high rounded-lg text-on-surface text-[11px] font-semibold"
+						onclick={() => fitView()}
+						title="Fit View (Ctrl+0)"
+					>
+						<span class="material-symbols-outlined text-sm">fit_screen</span>
+						<span>Fit</span>
+					</button>
+
+					<button
+						class="flex items-center gap-1 px-2.5 py-1 bg-tertiary/15 hover:bg-tertiary/25 border border-tertiary/30 rounded-lg text-tertiary text-[11px] font-bold"
+						onclick={handleAutoLayout}
+						title="Auto Layout (Shift+L)"
+					>
+						<span class="material-symbols-outlined text-sm">auto_fix_high</span>
+						<span>Organizar</span>
+					</button>
+
+					<div class="h-4 w-px bg-outline-variant/30"></div>
+
+					<button
+						class="flex items-center gap-1 px-2 py-1 bg-surface-container hover:bg-surface-container-high rounded-lg text-on-surface-variant hover:text-on-surface text-[11px]"
+						onclick={() => (showShortcutsModal = true)}
+						title="Atalhos do Teclado (?)"
+					>
+						<span class="material-symbols-outlined text-sm">keyboard</span>
+					</button>
 				</div>
 			</main>
 
@@ -664,7 +1324,7 @@
 							<span class="material-symbols-outlined text-primary text-lg">tune</span>
 							<h3 class="font-headline font-bold text-sm text-on-surface">Properties</h3>
 						</div>
-						<button class="text-on-surface-variant hover:text-on-surface text-base" onclick={() => (selectedNodeId = null)}>✕</button>
+						<button class="text-on-surface-variant hover:text-on-surface text-base" onclick={() => (selectedNodeIds = new Set())}>✕</button>
 					</div>
 
 					<div class="space-y-4 text-xs">
@@ -685,6 +1345,10 @@
 							<div>
 								<span class="text-on-surface-variant block mb-1 font-medium">Subtitle</span>
 								<input type="text" bind:value={selectedNode.data.subtitle} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
+							</div>
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Estimated Duration (min)</span>
+								<input type="number" bind:value={selectedNode.data.estimated_minutes} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
 							</div>
 
 						{:else if selectedNode.type === 'exerciseBlock' || selectedNode.type === 'exercise'}
@@ -722,6 +1386,10 @@
 									<input type="number" bind:value={selectedNode.data.max_reps} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
 								</div>
 							</div>
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Rest Seconds</span>
+								<input type="number" bind:value={selectedNode.data.rest_seconds} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
+							</div>
 
 						{:else if selectedNode.type === 'superset'}
 							<div>
@@ -740,158 +1408,252 @@
 							</div>
 							<div>
 								<span class="text-on-surface-variant block mb-1 font-medium">Operator</span>
-								<select bind:value={selectedNode.data.operator} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-mono">
-									<option value="==">==</option>
-									<option value="!=">!=</option>
-									<option value="<">&lt;</option>
-									<option value="<=">&lt;=</option>
-									<option value=">">&gt;</option>
-									<option value=">=">&gt;=</option>
+								<select bind:value={selectedNode.data.operator} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary">
+									<option value="==">== (Equal)</option>
+									<option value="!=">!= (Not Equal)</option>
+									<option value=">">&gt; (Greater than)</option>
+									<option value=">=">&gt;= (Greater or Equal)</option>
+									<option value="<">&lt; (Less than)</option>
+									<option value="<=">&lt;= (Less or Equal)</option>
 								</select>
 							</div>
 							<div>
-								<span class="text-on-surface-variant block mb-1 font-medium">Right Operand (Float precision)</span>
-								<input type="number" step="0.1" bind:value={selectedNode.data.right_operand} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-amber-300 font-bold focus:border-primary" />
+								<span class="text-on-surface-variant block mb-1 font-medium">Right Operand</span>
+								<input type="text" bind:value={selectedNode.data.right_operand} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-mono" placeholder="8.5" />
 							</div>
 
 						{:else if selectedNode.type === 'adjustWeight'}
 							<div>
-								<span class="text-on-surface-variant block mb-1 font-medium">Exercise Name</span>
-								<input type="text" bind:value={selectedNode.data.exercise_name} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
+								<span class="text-on-surface-variant block mb-1 font-medium">Target Exercise Name</span>
+								<input type="text" bind:value={selectedNode.data.exercise_name} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-bold" />
 							</div>
 							<div>
-								<span class="text-on-surface-variant block mb-1 font-medium">Delta Load (+/- kg)</span>
+								<span class="text-on-surface-variant block mb-1 font-medium">Weight Delta (kg)</span>
 								<input type="number" step="0.5" bind:value={selectedNode.data.delta} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-emerald-300 font-bold focus:border-primary" />
 							</div>
-						{/if}
 
-						<div class="pt-4 border-t border-outline-variant/20">
-							<button
-								class="w-full py-2 text-xs font-semibold rounded-xl bg-error/10 hover:bg-error/20 text-error border border-error/30 transition-colors flex items-center justify-center gap-1.5"
-								onclick={deleteSelectedNode}
-							>
-								<span class="material-symbols-outlined text-sm">delete</span>
-								Delete Node
-							</button>
-						</div>
+						{:else if selectedNode.type === 'waveLoad'}
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Base Variable</span>
+								<input type="text" bind:value={selectedNode.data.base_variable} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-mono" placeholder="tm_bench" />
+							</div>
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Percentage (%)</span>
+								<input type="number" step="0.5" bind:value={selectedNode.data.percentage} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-tertiary font-bold focus:border-primary" placeholder="85" />
+							</div>
+						{/if}
 					</div>
 				</aside>
 			{/if}
 		</div>
-
 	{:else}
-		<!-- Simulator Panel with RepEngine Material 3 Tokens -->
-		<div class="flex-1 p-8 bg-surface overflow-y-auto">
-			<div class="max-w-4xl mx-auto space-y-6">
-				<div class="bg-surface-container-low border border-outline-variant/20 rounded-2xl p-6 shadow-2xl">
-					<div class="flex items-center gap-2 mb-1">
-						<span class="material-symbols-outlined text-primary text-xl">play_circle</span>
-						<h3 class="font-headline font-bold text-lg text-on-surface">Workout & Progression Simulator</h3>
+		<!-- Simulator Tab -->
+		<div class="flex-1 p-6 overflow-y-auto max-w-5xl mx-auto w-full space-y-6">
+			<div class="bg-surface-container-low rounded-3xl p-6 border border-outline-variant/20 shadow-md">
+				<div class="flex items-center justify-between mb-4">
+					<div>
+						<h3 class="font-headline font-bold text-lg text-on-surface">Execution Simulator</h3>
+						<p class="text-xs text-on-surface-variant">Simulate workout day linearized player resolution and post-session state changes</p>
 					</div>
-					<p class="text-xs text-on-surface-variant mb-6">
-						Resolve prescribed workout days and simulate real workout performance to test conditional branch rules.
-					</p>
 
-					<!-- Day Picker & Fetch -->
-					<div class="flex items-center space-x-3 mb-6">
-						<input
-							type="text"
-							bind:value={simDayId}
-							class="bg-surface-container-high border border-outline-variant/30 rounded-xl px-3.5 py-2 text-xs text-on-surface focus:border-primary font-mono"
-							placeholder="day_1"
-						/>
+					<div class="flex items-center gap-3">
+						<select bind:value={simDayId} class="bg-surface-container border border-outline-variant/30 rounded-xl px-3 py-1.5 text-xs text-on-surface focus:border-primary">
+							{#each graph.nodes.filter((n) => n.type === 'dayBlock') as d}
+								<option value={d.data?.day_id || d.id}>{d.data?.name || d.id}</option>
+							{/each}
+						</select>
+
 						<button
-							class="btn-primary-gradient px-4 py-2 text-xs font-bold text-on-primary-fixed rounded-xl shadow-md hover:brightness-110 active:scale-95 transition-all"
+							class="px-4 py-2 rounded-xl bg-primary text-on-primary font-bold text-xs hover:brightness-110 active:scale-95 transition-all flex items-center gap-1.5 shadow"
 							onclick={runSimResolveDay}
 							disabled={simIsLoading}
 						>
+							<span class="material-symbols-outlined text-base">refresh</span>
 							Resolve Day
 						</button>
 					</div>
+				</div>
 
-					<!-- Resolved Day Prescription -->
-					{#if simResolvedDay}
-						<div class="bg-surface-container rounded-xl p-4 border border-outline-variant/20 mb-6">
-							<div class="text-xs font-bold text-secondary uppercase tracking-wider mb-2 flex items-center gap-1.5">
-								<span class="material-symbols-outlined text-sm">event</span>
-								{simResolvedDay.day_name} ({simResolvedDay.day_id})
-							</div>
-							<div class="space-y-2">
-								{#each simResolvedDay.items as item}
-									<div class="flex items-center justify-between p-3 rounded-xl bg-surface-container-high border border-outline-variant/20 text-xs">
-										<span class="font-bold text-on-surface">
-											{#if item.type === 'superset'}
-												{item.exercise_a_name} + {item.exercise_b_name}
-											{:else}
-												{item.exercise_name}
-											{/if}
+				{#if simResolvedDay}
+					<div class="mt-4 p-4 rounded-2xl bg-surface-container border border-outline-variant/20 space-y-3">
+						<div class="flex items-center justify-between border-b border-outline-variant/20 pb-2">
+							<span class="text-xs font-bold text-primary uppercase tracking-wider">{simResolvedDay.day_name}</span>
+							<span class="text-[11px] text-on-surface-variant">{simResolvedDay.items?.length || 0} items resolved</span>
+						</div>
+
+						<div class="space-y-2">
+							{#each simResolvedDay.items as item, idx}
+								<div class="p-3 rounded-xl bg-surface-container-high border border-outline-variant/15 flex items-center justify-between text-xs">
+									<div class="flex items-center gap-2.5">
+										<span class="w-5 h-5 rounded-full bg-surface-container-highest text-on-surface-variant flex items-center justify-center text-[10px] font-bold">
+											{idx + 1}
 										</span>
-										<div class="flex items-center gap-2">
-											{#if item.type === 'superset'}
-												<span class="rounded bg-surface-container px-2 py-0.5 text-on-surface font-semibold">
-													{item.sets} sets (A: {item.reps_a} @ {item.target_load_a}kg, B: {item.reps_b} @ {item.target_load_b}kg)
-												</span>
-											{:else}
-												<span class="rounded bg-surface-container px-2 py-0.5 text-on-surface font-semibold">{item.sets} x {item.target_reps}</span>
-												<span class="rounded bg-primary/10 text-primary border border-primary/20 px-2 py-0.5 font-bold">{item.target_load}kg</span>
-												{#if item.at_equipment_cap}
-													<span class="rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 px-2 py-0.5 font-bold text-[10px]">At Plate Cap</span>
+										<div>
+											<div class="font-bold text-on-surface">
+												{item.exercise_name || item.exercise_a_name || 'Exercise'}
+												{#if item.type === 'superset'}
+													<span class="text-primary font-normal"> + {item.exercise_b_name} (Superset)</span>
 												{/if}
-											{/if}
+											</div>
+											<div class="text-[11px] text-on-surface-variant font-mono">
+												{item.sets} sets × {item.reps || item.reps_a} reps
+											</div>
 										</div>
 									</div>
-								{/each}
-							</div>
-						</div>
 
-						<!-- Signal Inputs -->
-						<div class="bg-surface-container rounded-xl p-5 border border-outline-variant/20 space-y-4">
-							<div class="text-xs font-bold text-tertiary uppercase tracking-wider flex items-center gap-1.5">
-								<span class="material-symbols-outlined text-sm">tune</span>
-								Simulate Completed Workout Performance
-							</div>
-							<div class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-								<label class="flex items-center space-x-2.5 p-3 rounded-xl bg-surface-container-high border border-outline-variant/20 cursor-pointer">
-									<input type="checkbox" bind:checked={simFailed} class="rounded bg-surface-container border-outline-variant text-primary focus:ring-primary" />
-									<span class="font-semibold text-on-surface">Failed Target Reps</span>
-								</label>
-								<div class="p-3 rounded-xl bg-surface-container-high border border-outline-variant/20">
-									<span class="text-on-surface-variant block mb-1 font-medium">Logged RPE (Exertion)</span>
-									<input type="number" step="0.5" min="6" max="10" bind:value={simRPE} class="w-full bg-surface-container border border-outline-variant/30 rounded-lg px-2.5 py-1 text-on-surface font-bold focus:border-primary" />
-								</div>
-								<div class="p-3 rounded-xl bg-surface-container-high border border-outline-variant/20">
-									<span class="text-on-surface-variant block mb-1 font-medium">AMRAP Set Reps</span>
-									<input type="number" min="0" bind:value={simAMRAP} class="w-full bg-surface-container border border-outline-variant/30 rounded-lg px-2.5 py-1 text-on-surface font-bold focus:border-primary" />
-								</div>
-							</div>
-							<button
-								class="btn-primary-gradient px-4 py-2.5 text-xs font-bold text-on-primary-fixed rounded-xl shadow-md hover:brightness-110 active:scale-95 transition-all flex items-center gap-1.5"
-								onclick={runSimEvaluate}
-								disabled={simIsLoading}
-							>
-								<span class="material-symbols-outlined text-base">bolt</span>
-								Evaluate Progression Graph
-							</button>
-						</div>
-					{/if}
-
-					<!-- Evaluation Result & Audit Trail -->
-					{#if simEvalResult}
-						<div class="mt-6 bg-surface-container rounded-xl p-5 border border-outline-variant/20 space-y-3">
-							<div class="text-xs font-bold text-primary uppercase tracking-wider flex items-center gap-1.5">
-								<span class="material-symbols-outlined text-sm">history_edu</span>
-								Progression Transitions & Rationale
-							</div>
-							<div class="space-y-2">
-								{#each simEvalResult.transitions as tr}
-									<div class="text-xs p-3 rounded-xl bg-surface-container-high border border-outline-variant/20 flex items-center justify-between gap-3">
-										<span class="font-mono text-secondary text-[11px] font-bold px-2 py-0.5 rounded bg-secondary/10 border border-secondary/20">{tr.action}</span>
-										<span class="text-on-surface font-medium flex-1">{tr.rationale}</span>
+									<div class="text-right">
+										<div class="font-bold text-primary font-mono">{item.target_load || item.target_load_a || 0} kg</div>
+										{#if item.warmup_sets && item.warmup_sets.length > 0}
+											<div class="text-[10px] text-amber-300">+{item.warmup_sets.length} warmups</div>
+										{/if}
 									</div>
-								{/each}
+								</div>
+							{/each}
+						</div>
+					</div>
+
+					<!-- Post Workout Simulation Controls -->
+					<div class="mt-6 pt-6 border-t border-outline-variant/20 space-y-4">
+						<h4 class="font-headline font-bold text-sm text-on-surface">Test Post-Workout Evaluation</h4>
+						<div class="grid grid-cols-3 gap-4">
+							<label class="flex items-center gap-2 text-xs text-on-surface p-3 bg-surface-container rounded-xl border border-outline-variant/20 cursor-pointer">
+								<input type="checkbox" bind:checked={simFailed} class="rounded text-error focus:ring-error" />
+								<span>Failed Target Sets/Reps</span>
+							</label>
+
+							<div class="p-3 bg-surface-container rounded-xl border border-outline-variant/20 space-y-1">
+								<div class="text-[10px] text-on-surface-variant font-medium">Logged RPE ({simRPE})</div>
+								<input type="range" min="6" max="10" step="0.5" bind:value={simRPE} class="w-full accent-primary" />
+							</div>
+
+							<div class="p-3 bg-surface-container rounded-xl border border-outline-variant/20 space-y-1">
+								<div class="text-[10px] text-on-surface-variant font-medium">AMRAP Reps ({simAMRAP})</div>
+								<input type="number" min="0" max="25" bind:value={simAMRAP} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-lg px-2 py-1 text-xs text-on-surface" />
 							</div>
 						</div>
-					{/if}
+
+						<button
+							class="w-full py-2.5 rounded-xl bg-tertiary text-on-tertiary font-bold text-xs hover:brightness-110 active:scale-98 transition-all flex items-center justify-center gap-2 shadow"
+							onclick={runSimEvaluate}
+							disabled={simIsLoading}
+						>
+							<span class="material-symbols-outlined text-base">rule</span>
+							Evaluate Session & Apply Progression Rules
+						</button>
+
+						{#if simEvalResult}
+							<div class="p-4 rounded-2xl bg-surface-container border border-tertiary/30 space-y-2 animate-fade-in text-xs">
+								<div class="font-bold text-tertiary flex items-center gap-1.5">
+									<span class="material-symbols-outlined text-sm">check_circle</span>
+									State Transitions Applied:
+								</div>
+								<div class="font-mono text-[11px] bg-surface-container-highest p-3 rounded-xl overflow-x-auto text-on-surface">
+									<pre>{JSON.stringify(simEvalResult, null, 2)}</pre>
+								</div>
+							</div>
+						{/if}
+					</div>
+				{/if}
+			</div>
+		</div>
+	{/if}
+
+	<!-- Keyboard Shortcuts Help Modal -->
+	{#if showShortcutsModal}
+		<div
+			class="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+			onclick={(e) => {
+				if (e.target === e.currentTarget) showShortcutsModal = false;
+			}}
+		>
+			<div class="w-full max-w-lg bg-surface-container-low border border-outline-variant/30 rounded-3xl p-6 shadow-2xl space-y-5 animate-fade-in text-on-surface">
+				<div class="flex items-center justify-between pb-3 border-b border-outline-variant/20">
+					<div class="flex items-center gap-2.5">
+						<span class="material-symbols-outlined text-primary text-2xl">keyboard</span>
+						<div>
+							<h3 class="font-headline font-bold text-base">Atalhos do Teclado & Gestos</h3>
+							<p class="text-xs text-on-surface-variant">Produtividade e controle total do Canvas</p>
+						</div>
+					</div>
+					<button
+						class="w-8 h-8 rounded-full bg-surface-container hover:bg-surface-container-high flex items-center justify-center text-on-surface-variant hover:text-on-surface transition-colors"
+						onclick={() => (showShortcutsModal = false)}
+					>
+						✕
+					</button>
+				</div>
+
+				<div class="grid grid-cols-2 gap-4 text-xs">
+					<div class="space-y-2">
+						<h4 class="text-[11px] font-bold text-primary uppercase tracking-wider">Navegação & Zoom</h4>
+						<div class="space-y-1.5">
+							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
+								<span>Zoom In / Out</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-tertiary">+ / - ou Scroll</span>
+							</div>
+							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
+								<span>Ajustar à tela</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-tertiary">Ctrl + 0</span>
+							</div>
+							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
+								<span>Zoom 100%</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-tertiary">Ctrl + 1</span>
+							</div>
+							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
+								<span>Mover tela (Hand)</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-tertiary">Espaço + Arrastar</span>
+							</div>
+						</div>
+					</div>
+
+					<div class="space-y-2">
+						<h4 class="text-[11px] font-bold text-secondary uppercase tracking-wider">Seleção & Organização</h4>
+						<div class="space-y-1.5">
+							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
+								<span>Seleção em Caixa</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-secondary">Arrastar no fundo</span>
+							</div>
+							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
+								<span>Multi-seleção</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-secondary">Shift + Clique</span>
+							</div>
+							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
+								<span>Selecionar tudo</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-secondary">Ctrl + A</span>
+							</div>
+							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
+								<span>Auto Layout</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-secondary">Shift + L</span>
+							</div>
+						</div>
+					</div>
+
+					<div class="col-span-2 space-y-2 pt-2 border-t border-outline-variant/20">
+						<h4 class="text-[11px] font-bold text-tertiary uppercase tracking-wider">Edição</h4>
+						<div class="grid grid-cols-3 gap-2">
+							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
+								<span>Duplicar</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-on-surface">Ctrl + D</span>
+							</div>
+							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
+								<span>Copiar / Colar</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-on-surface">Ctrl+C / Ctrl+V</span>
+							</div>
+							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
+								<span>Excluir</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-error">Delete / Backspace</span>
+							</div>
+						</div>
+					</div>
+				</div>
+
+				<div class="pt-2 text-right">
+					<button
+						class="px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:brightness-110 transition-all"
+						onclick={() => (showShortcutsModal = false)}
+					>
+						Entendido
+					</button>
 				</div>
 			</div>
 		</div>

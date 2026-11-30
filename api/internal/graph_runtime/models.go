@@ -18,6 +18,7 @@ type WorkflowGraph struct {
 type Node struct {
 	ID       string         `json:"id"`
 	Type     string         `json:"type"`
+	ParentID string         `json:"parentId,omitempty"`
 	Position Position       `json:"position,omitempty"`
 	Data     map[string]any `json:"data"`
 }

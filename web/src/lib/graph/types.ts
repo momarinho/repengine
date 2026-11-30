@@ -19,8 +19,10 @@ export interface Position {
 export interface GraphNode {
 	id: string;
 	type: string;
+	parentId?: string;
 	position: Position;
 	data: Record<string, any>;
+	style?: Record<string, any>;
 }
 
 export interface GraphEdge {

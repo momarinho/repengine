@@ -695,4 +695,60 @@ func TestBidirectionalConversion_BlocksToGraphAndBack(t *testing.T) {
 	}
 }
 
+// TestConvertBlocksToGraph_MultiDayColumns tests that multiple days are converted into side-by-side vertical columns
+func TestConvertBlocksToGraph_MultiDayColumns(t *testing.T) {
+	blocks := []LegacyBlock{
+		{ID: 1, NodeTypeSlug: "section", Position: 0, Data: map[string]any{"title": "Day 1 - Push", "kind": "day"}},
+		{ID: 2, NodeTypeSlug: "exercise", Position: 1, Data: map[string]any{"exercise_name": "Bench Press", "sets": 3, "reps": "5"}},
+		{ID: 3, NodeTypeSlug: "section", Position: 2, Data: map[string]any{"title": "Day 2 - Pull", "kind": "day"}},
+		{ID: 4, NodeTypeSlug: "exercise", Position: 3, Data: map[string]any{"exercise_name": "Deadlift", "sets": 3, "reps": "5"}},
+	}
+
+	graph := ConvertBlocksToGraph("2-Day Split", "Desc", blocks)
+	if err := ValidateGraph(graph); err != nil {
+		t.Fatalf("validation failed: %v", err)
+	}
+
+	var day1, day2, ex1, ex2 *Node
+	for i := range graph.Nodes {
+		n := &graph.Nodes[i]
+		switch n.ID {
+		case "node_day_1":
+			day1 = n
+		case "node_day_2":
+			day2 = n
+		case "node_ex_2":
+			ex1 = n
+		case "node_ex_4":
+			ex2 = n
+		}
+	}
+
+	if day1 == nil || day2 == nil || ex1 == nil || ex2 == nil {
+		t.Fatalf("missing expected nodes: day1=%v, day2=%v, ex1=%v, ex2=%v", day1, day2, ex1, ex2)
+	}
+
+	// Day 2 must be in a distinct column to the right of Day 1
+	if day2.Position.X <= day1.Position.X {
+		t.Errorf("expected day2 X (%f) > day1 X (%f)", day2.Position.X, day1.Position.X)
+	}
+
+	// Exercises must have ParentID set to their day container
+	if ex1.ParentID != day1.ID {
+		t.Errorf("expected ex1 ParentID=%s, got %s", day1.ID, ex1.ParentID)
+	}
+	if ex2.ParentID != day2.ID {
+		t.Errorf("expected ex2 ParentID=%s, got %s", day2.ID, ex2.ParentID)
+	}
+
+	// Exercises must be positioned vertically inside their day column
+	if ex1.Position.Y <= day1.Position.Y {
+		t.Errorf("expected ex1 Y (%f) > day1 Y (%f)", ex1.Position.Y, day1.Position.Y)
+	}
+	if ex2.Position.Y <= day2.Position.Y {
+		t.Errorf("expected ex2 Y (%f) > day2 Y (%f)", ex2.Position.Y, day2.Position.Y)
+	}
+}
+
+
 

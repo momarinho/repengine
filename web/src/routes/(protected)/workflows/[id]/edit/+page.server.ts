@@ -1,62 +1,32 @@
-import type { PageServerLoad } from "./$types";
-import type { NodeType, PaginatedVersions, Workflow } from "$lib/editor/types";
-import { apiFetch, safeJson } from "$lib/server/api";
-import {
-  normalizeNodeTypes,
-  normalizeVersions,
-  normalizeWorkflow,
-} from "$lib/editor/normalize";
+import type { PageServerLoad } from './$types';
+import type { WorkflowGraph } from '$lib/graph/types';
+import { apiFetch, safeJson } from '$lib/server/api';
 
-type LoadResult = {
-  workflow: Workflow | null;
-  nodeTypes: NodeType[];
-  versions: PaginatedVersions["data"];
-  error: string | null;
-};
+export const load = (async ({ params, cookies, fetch }) => {
+	const token = cookies.get('token');
+	const response = await apiFetch(fetch, `/workflows/${params.id}/graph`, token, {
+		method: 'GET'
+	});
 
-export const load = (async ({ cookies, fetch, params }) => {
-  const token = cookies.get("token");
+	if (!response.ok) {
+		const errorStatus = response.status;
+		const errorMessage =
+			errorStatus === 404
+				? 'Routine not found.'
+				: errorStatus === 401
+					? 'Session expired.'
+					: 'Failed to load routine graph.';
+		return {
+			workflowId: Number(params.id),
+			graph: null,
+			error: errorMessage
+		};
+	}
 
-  const [workflowResponse, nodeTypesResponse, versionsResponse] =
-    await Promise.all([
-      apiFetch(fetch, `/workflows/${params.id}`, token, { method: "GET" }),
-      apiFetch(fetch, "/node-types", token, { method: "GET" }),
-      apiFetch(fetch, `/workflows/${params.id}/versions`, token, {
-        method: "GET",
-      }),
-    ]);
-
-  if (!workflowResponse.ok) {
-    const errorStatus = workflowResponse.status;
-    const errorMessage =
-      errorStatus === 404
-        ? "Routine not found."
-        : errorStatus === 401
-          ? "Your session expired."
-          : "Failed to load routine.";
-
-    return {
-      workflow: null,
-      nodeTypes: [],
-      versions: [],
-      error: errorMessage,
-    } satisfies LoadResult;
-  }
-
-  const workflow = normalizeWorkflow(
-    await safeJson<Workflow>(workflowResponse),
-  );
-  const nodeTypes = normalizeNodeTypes(
-    await safeJson<NodeType[]>(nodeTypesResponse),
-  );
-  const versions = normalizeVersions(
-    await safeJson<PaginatedVersions>(versionsResponse),
-  );
-
-  return {
-    workflow,
-    nodeTypes,
-    versions,
-    error: workflow ? null : "Routine payload is invalid.",
-  } satisfies LoadResult;
+	const graph = await safeJson<WorkflowGraph>(response);
+	return {
+		workflowId: Number(params.id),
+		graph,
+		error: null
+	};
 }) satisfies PageServerLoad;

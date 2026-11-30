@@ -24,10 +24,20 @@ func ConvertBlocksToGraph(workflowName, description string, blocks []LegacyBlock
 		Variables:   make(map[string]any),
 	}
 
+	startX := 80.0
+	startY := 100.0
+	columnWidth := 380.0
+	columnGap := 80.0
+	nodeWidth := 300.0
+	nodeSpacingY := 130.0
+
 	startNode := Node{
 		ID:   "node_start",
 		Type: NodeStart,
-		Position: Position{X: 100, Y: 100},
+		Position: Position{
+			X: startX + (columnWidth-200.0)/2.0,
+			Y: 30.0,
+		},
 		Data: map[string]any{
 			"equipment_caps": map[string]any{
 				"barbell": 72.0,
@@ -39,11 +49,8 @@ func ConvertBlocksToGraph(workflowName, description string, blocks []LegacyBlock
 	currentDayIndex := 0
 	var currentDayNodeID string
 	var lastNodeID string = "node_start"
-
-	posX := 100.0
-	posY := 100.0
-	spacingX := 220.0
-	spacingY := 120.0
+	var currentChildIndex int
+	var currentDayNodeIdx int = -1
 
 	// Helper to add edge
 	edgeCounter := 1
@@ -58,12 +65,51 @@ func ConvertBlocksToGraph(workflowName, description string, blocks []LegacyBlock
 		edgeCounter++
 	}
 
+	closeCurrentDay := func() {
+		if currentDayNodeID == "" {
+			return
+		}
+		endID := fmt.Sprintf("node_day_end_%d", currentDayIndex)
+		dayX := startX + float64(currentDayIndex-1)*(columnWidth+columnGap)
+		childX := dayX + (columnWidth-nodeWidth)/2.0
+		childY := startY + 85.0 + float64(currentChildIndex)*nodeSpacingY
+
+		endNode := Node{
+			ID:       endID,
+			Type:     NodeDayEnd,
+			ParentID: currentDayNodeID,
+			Position: Position{X: childX, Y: childY},
+			Data: map[string]any{
+				"label":       fmt.Sprintf("Day %d Complete", currentDayIndex),
+				"advance_day": true,
+			},
+		}
+		graph.Nodes = append(graph.Nodes, endNode)
+		if lastNodeID != "" && lastNodeID != endID {
+			addEdge(lastNodeID, endID)
+		}
+		lastNodeID = endID
+
+		totalHeight := childY - startY + 50.0
+		if totalHeight < 480.0 {
+			totalHeight = 480.0
+		}
+		if currentDayNodeIdx >= 0 && currentDayNodeIdx < len(graph.Nodes) {
+			graph.Nodes[currentDayNodeIdx].Data["width"] = columnWidth
+			graph.Nodes[currentDayNodeIdx].Data["height"] = totalHeight
+		}
+	}
+
 	ensureDayBlock := func(title, subtitle string) string {
+		closeCurrentDay()
+
 		currentDayIndex++
 		dayID := fmt.Sprintf("day_%d", currentDayIndex)
 		nodeID := fmt.Sprintf("node_day_%d", currentDayIndex)
-		posX += spacingX
-		posY = 100.0 + float64(currentDayIndex-1)*spacingY*3
+		currentChildIndex = 0
+
+		dayX := startX + float64(currentDayIndex-1)*(columnWidth+columnGap)
+		dayY := startY
 
 		dName := title
 		if dName == "" {
@@ -73,14 +119,19 @@ func ConvertBlocksToGraph(workflowName, description string, blocks []LegacyBlock
 		dayNode := Node{
 			ID:       nodeID,
 			Type:     NodeDayBlock,
-			Position: Position{X: posX, Y: posY},
+			Position: Position{X: dayX, Y: dayY},
 			Data: map[string]any{
-				"day_id":   dayID,
-				"name":     dName,
-				"subtitle": subtitle,
+				"day_id":            dayID,
+				"name":              dName,
+				"subtitle":          subtitle,
+				"width":             columnWidth,
+				"height":            480.0,
+				"estimated_minutes": 60,
 			},
 		}
+		currentDayNodeIdx = len(graph.Nodes)
 		graph.Nodes = append(graph.Nodes, dayNode)
+
 		if lastNodeID != "" {
 			addEdge(lastNodeID, nodeID)
 		}
@@ -104,7 +155,11 @@ func ConvertBlocksToGraph(workflowName, description string, blocks []LegacyBlock
 			if currentDayNodeID == "" {
 				ensureDayBlock("Day 1", "")
 			}
-			posX += spacingX
+			dayX := startX + float64(currentDayIndex-1)*(columnWidth+columnGap)
+			childX := dayX + (columnWidth-nodeWidth)/2.0
+			childY := startY + 85.0 + float64(currentChildIndex)*nodeSpacingY
+			currentChildIndex++
+
 			nodeID := fmt.Sprintf("node_ex_%d", i+1)
 			exName := ToString(b.Data["exercise_name"])
 			sets, _ := ToInt(b.Data["sets"])
@@ -142,7 +197,8 @@ func ConvertBlocksToGraph(workflowName, description string, blocks []LegacyBlock
 			exNode := Node{
 				ID:       nodeID,
 				Type:     NodeExerciseBlock,
-				Position: Position{X: posX, Y: posY},
+				ParentID: currentDayNodeID,
+				Position: Position{X: childX, Y: childY},
 				Data: map[string]any{
 					"exercise_name":    exName,
 					"sets":             sets,
@@ -166,12 +222,17 @@ func ConvertBlocksToGraph(workflowName, description string, blocks []LegacyBlock
 			if currentDayNodeID == "" {
 				ensureDayBlock("Day 1", "")
 			}
-			posX += spacingX
+			dayX := startX + float64(currentDayIndex-1)*(columnWidth+columnGap)
+			childX := dayX + (columnWidth-nodeWidth)/2.0
+			childY := startY + 85.0 + float64(currentChildIndex)*nodeSpacingY
+			currentChildIndex++
+
 			nodeID := fmt.Sprintf("node_super_%d", i+1)
 			superNode := Node{
 				ID:       nodeID,
 				Type:     NodeSuperset,
-				Position: Position{X: posX, Y: posY},
+				ParentID: currentDayNodeID,
+				Position: Position{X: childX, Y: childY},
 				Data:     b.Data,
 			}
 			graph.Nodes = append(graph.Nodes, superNode)
@@ -182,12 +243,17 @@ func ConvertBlocksToGraph(workflowName, description string, blocks []LegacyBlock
 			if currentDayNodeID == "" {
 				ensureDayBlock("Day 1", "")
 			}
-			posX += spacingX
+			dayX := startX + float64(currentDayIndex-1)*(columnWidth+columnGap)
+			childX := dayX + (columnWidth-nodeWidth)/2.0
+			childY := startY + 85.0 + float64(currentChildIndex)*nodeSpacingY
+			currentChildIndex++
+
 			nodeID := fmt.Sprintf("node_timed_%d", i+1)
 			timedNode := Node{
 				ID:       nodeID,
 				Type:     NodeExerciseTimed,
-				Position: Position{X: posX, Y: posY},
+				ParentID: currentDayNodeID,
+				Position: Position{X: childX, Y: childY},
 				Data:     b.Data,
 			}
 			graph.Nodes = append(graph.Nodes, timedNode)
@@ -198,12 +264,17 @@ func ConvertBlocksToGraph(workflowName, description string, blocks []LegacyBlock
 			if currentDayNodeID == "" {
 				ensureDayBlock("Day 1", "")
 			}
-			posX += spacingX
+			dayX := startX + float64(currentDayIndex-1)*(columnWidth+columnGap)
+			childX := dayX + (columnWidth-nodeWidth)/2.0
+			childY := startY + 85.0 + float64(currentChildIndex)*nodeSpacingY
+			currentChildIndex++
+
 			nodeID := fmt.Sprintf("node_rest_%d", i+1)
 			restNode := Node{
 				ID:       nodeID,
 				Type:     NodeRest,
-				Position: Position{X: posX, Y: posY},
+				ParentID: currentDayNodeID,
+				Position: Position{X: childX, Y: childY},
 				Data:     b.Data,
 			}
 			graph.Nodes = append(graph.Nodes, restNode)
@@ -212,20 +283,8 @@ func ConvertBlocksToGraph(workflowName, description string, blocks []LegacyBlock
 		}
 	}
 
-	// Terminate with dayEnd if we have an active day
-	if currentDayNodeID != "" {
-		posX += spacingX
-		dayEndNode := Node{
-			ID:       fmt.Sprintf("node_day_end_%d", currentDayIndex),
-			Type:     NodeDayEnd,
-			Position: Position{X: posX, Y: posY},
-			Data: map[string]any{
-				"advance_day": true,
-			},
-		}
-		graph.Nodes = append(graph.Nodes, dayEndNode)
-		addEdge(lastNodeID, dayEndNode.ID)
-	}
+	// Close the final day
+	closeCurrentDay()
 
 	return graph
 }
