@@ -229,3 +229,115 @@ func ConvertBlocksToGraph(workflowName, description string, blocks []LegacyBlock
 
 	return graph
 }
+
+// ConvertGraphToBlocks extracts legacy sequential blocks from a WorkflowGraph for bidirectional sync.
+func ConvertGraphToBlocks(graph *WorkflowGraph) []LegacyBlock {
+	if graph == nil || len(graph.Nodes) == 0 {
+		return nil
+	}
+
+	nodeMap := make(map[string]*Node, len(graph.Nodes))
+	for i := range graph.Nodes {
+		nodeMap[graph.Nodes[i].ID] = &graph.Nodes[i]
+	}
+
+	outgoingEdges := make(map[string][]Edge)
+	for _, edge := range graph.Edges {
+		outgoingEdges[edge.Source] = append(outgoingEdges[edge.Source], edge)
+	}
+
+	// Find all dayBlock nodes
+	var dayNodes []*Node
+	for i := range graph.Nodes {
+		if graph.Nodes[i].Type == NodeDayBlock {
+			dayNodes = append(dayNodes, &graph.Nodes[i])
+		}
+	}
+
+	var blocks []LegacyBlock
+	pos := 0
+
+	addBlock := func(slug string, data map[string]any) {
+		cleanData := make(map[string]any, len(data))
+		for k, v := range data {
+			cleanData[k] = v
+		}
+		blocks = append(blocks, LegacyBlock{
+			NodeTypeSlug: slug,
+			Position:     pos,
+			Data:         cleanData,
+		})
+		pos++
+	}
+
+	visited := make(map[string]bool)
+
+	for _, day := range dayNodes {
+		dayTitle := ToString(day.Data["name"])
+		if dayTitle == "" {
+			dayTitle = ToString(day.Data["day_id"])
+		}
+		if dayTitle == "" {
+			dayTitle = "Workout Day"
+		}
+		daySubtitle := ToString(day.Data["subtitle"])
+
+		addBlock("section", map[string]any{
+			"kind":     "day",
+			"title":    dayTitle,
+			"subtitle": daySubtitle,
+		})
+
+		// Traverse forward from dayBlock
+		queue := []string{day.ID}
+		for len(queue) > 0 {
+			currID := queue[0]
+			queue = queue[1:]
+
+			for _, edge := range outgoingEdges[currID] {
+				tgtID := edge.Target
+				if visited[tgtID] {
+					continue
+				}
+				tgtNode := nodeMap[tgtID]
+				if tgtNode == nil {
+					continue
+				}
+
+				switch tgtNode.Type {
+				case NodeExerciseBlock, NodeExercise:
+					visited[tgtID] = true
+					addBlock("exercise", tgtNode.Data)
+					queue = append(queue, tgtID)
+
+				case NodeSuperset:
+					visited[tgtID] = true
+					addBlock("superset", tgtNode.Data)
+					queue = append(queue, tgtID)
+
+				case NodeExerciseTimed:
+					visited[tgtID] = true
+					addBlock("exercise_timed", tgtNode.Data)
+					queue = append(queue, tgtID)
+
+				case NodeRest:
+					visited[tgtID] = true
+					addBlock("rest", tgtNode.Data)
+					queue = append(queue, tgtID)
+
+				case NodeDayEnd:
+					visited[tgtID] = true
+					// End of this day branch
+
+				case NodeIfFailed, NodeIfCondition, NodeSwitchCase, NodeMerge:
+					// Branching nodes: continue traversing downstream exercises
+					visited[tgtID] = true
+					queue = append(queue, tgtID)
+				}
+			}
+		}
+	}
+
+	return blocks
+}
+

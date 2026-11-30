@@ -108,13 +108,45 @@ func (s *Service) SaveWorkflowGraph(ctx context.Context, userID, workflowID int,
 		return fmt.Errorf("marshal graph: %w", err)
 	}
 
-	_, err = s.pool.Exec(ctx, `
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	_, err = tx.Exec(ctx, `
 		UPDATE workflows
 		SET graph_data = $1, updated_at = NOW()
 		WHERE id = $2 AND user_id = $3
 	`, graphJSON, workflowID, userID)
 	if err != nil {
 		return fmt.Errorf("update workflow graph: %w", err)
+	}
+
+	// Bidirectional sync: extract blocks from graph and persist to workflow_blocks
+	blocks := ConvertGraphToBlocks(graph)
+	if len(blocks) > 0 {
+		if _, err := tx.Exec(ctx, `DELETE FROM workflow_blocks WHERE workflow_id = $1`, workflowID); err != nil {
+			return fmt.Errorf("clear workflow blocks: %w", err)
+		}
+
+		for i, b := range blocks {
+			bDataJSON, err := json.Marshal(b.Data)
+			if err != nil {
+				bDataJSON = []byte("{}")
+			}
+			_, err = tx.Exec(ctx, `
+				INSERT INTO workflow_blocks (workflow_id, node_type_slug, position, data)
+				VALUES ($1, $2, $3, $4)
+			`, workflowID, b.NodeTypeSlug, i, bDataJSON)
+			if err != nil {
+				return fmt.Errorf("sync block to workflow_blocks: %w", err)
+			}
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit tx: %w", err)
 	}
 
 	return nil

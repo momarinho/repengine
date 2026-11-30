@@ -170,3 +170,89 @@ export function convertBlocksToGraph(
 
 	return graph;
 }
+
+export function convertGraphToBlocks(graph: WorkflowGraph): Array<{
+	node_type_slug: string;
+	position: number;
+	data: Record<string, any>;
+}> {
+	if (!graph || !graph.nodes) return [];
+
+	const nodeMap = new Map(graph.nodes.map((n) => [n.id, n]));
+	const outgoingEdges = new Map<string, GraphEdge[]>();
+	for (const edge of graph.edges) {
+		if (!outgoingEdges.has(edge.source)) outgoingEdges.set(edge.source, []);
+		outgoingEdges.get(edge.source)!.push(edge);
+	}
+
+	const dayNodes = graph.nodes.filter((n) => n.type === 'dayBlock');
+	const blocks: Array<{ node_type_slug: string; position: number; data: Record<string, any> }> = [];
+	let pos = 0;
+	const visited = new Set<string>();
+
+	function addBlock(slug: string, data: Record<string, any>) {
+		blocks.push({
+			node_type_slug: slug,
+			position: pos++,
+			data: structuredClone(data)
+		});
+	}
+
+	for (const day of dayNodes) {
+		addBlock('section', {
+			kind: 'day',
+			title: day.data?.name || day.data?.day_id || 'Workout Day',
+			subtitle: day.data?.subtitle || ''
+		});
+
+		const queue = [day.id];
+		while (queue.length > 0) {
+			const currId = queue.shift()!;
+			const edges = outgoingEdges.get(currId) || [];
+
+			for (const edge of edges) {
+				const tgtId = edge.target;
+				if (visited.has(tgtId)) continue;
+				const tgtNode = nodeMap.get(tgtId);
+				if (!tgtNode) continue;
+
+				switch (tgtNode.type) {
+					case 'exerciseBlock':
+					case 'exercise':
+						visited.add(tgtId);
+						addBlock('exercise', tgtNode.data);
+						queue.push(tgtId);
+						break;
+					case 'superset':
+						visited.add(tgtId);
+						addBlock('superset', tgtNode.data);
+						queue.push(tgtId);
+						break;
+					case 'exercise_timed':
+						visited.add(tgtId);
+						addBlock('exercise_timed', tgtNode.data);
+						queue.push(tgtId);
+						break;
+					case 'rest':
+						visited.add(tgtId);
+						addBlock('rest', tgtNode.data);
+						queue.push(tgtId);
+						break;
+					case 'dayEnd':
+						visited.add(tgtId);
+						break;
+					case 'ifFailed':
+					case 'ifCondition':
+					case 'switchCase':
+					case 'merge':
+						visited.add(tgtId);
+						queue.push(tgtId);
+						break;
+				}
+			}
+		}
+	}
+
+	return blocks;
+}
+

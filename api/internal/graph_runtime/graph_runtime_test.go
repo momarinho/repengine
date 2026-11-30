@@ -638,3 +638,61 @@ func Test531_WaveLoadProgressionAndDeload(t *testing.T) {
 	}
 }
 
+// TestBidirectionalConversion_BlocksToGraphAndBack tests that blocks convert to graph and back losslessly.
+func TestBidirectionalConversion_BlocksToGraphAndBack(t *testing.T) {
+	originalBlocks := []LegacyBlock{
+		{
+			NodeTypeSlug: "section",
+			Position:     0,
+			Data: map[string]any{
+				"kind":     "day",
+				"title":    "Day 1 - Push",
+				"subtitle": "Chest & Shoulders",
+			},
+		},
+		{
+			NodeTypeSlug: "exercise",
+			Position:     1,
+			Data: map[string]any{
+				"exercise_name": "Bench Press",
+				"sets":          3,
+				"reps":          "5",
+				"target_load":   80.0,
+				"max_load":      100.0,
+			},
+		},
+		{
+			NodeTypeSlug: "superset",
+			Position:     2,
+			Data: map[string]any{
+				"exercise_a_name": "Incline DB Press",
+				"exercise_b_name": "Lateral Raise",
+				"sets":            3,
+				"reps_a":          "10",
+				"reps_b":          "15",
+			},
+		},
+	}
+
+	graph := ConvertBlocksToGraph("Push Day", "Description", originalBlocks)
+	if err := ValidateGraph(graph); err != nil {
+		t.Fatalf("ValidateGraph failed on converted graph: %v", err)
+	}
+
+	convertedBack := ConvertGraphToBlocks(graph)
+	if len(convertedBack) != 3 {
+		t.Fatalf("expected 3 blocks back, got %d", len(convertedBack))
+	}
+
+	if convertedBack[0].NodeTypeSlug != "section" || convertedBack[0].Data["title"] != "Day 1 - Push" {
+		t.Errorf("unexpected section block: %+v", convertedBack[0])
+	}
+	if convertedBack[1].NodeTypeSlug != "exercise" || convertedBack[1].Data["exercise_name"] != "Bench Press" {
+		t.Errorf("unexpected exercise block: %+v", convertedBack[1])
+	}
+	if convertedBack[2].NodeTypeSlug != "superset" || convertedBack[2].Data["exercise_a_name"] != "Incline DB Press" {
+		t.Errorf("unexpected superset block: %+v", convertedBack[2])
+	}
+}
+
+

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { convertBlocksToGraph } from './converter.ts';
+import { convertBlocksToGraph, convertGraphToBlocks } from './converter.ts';
 
 test('convertBlocksToGraph converts sections, supersets, and exercise blocks properly', () => {
 	const blocks = [
@@ -60,3 +60,35 @@ test('convertBlocksToGraph converts sections, supersets, and exercise blocks pro
 	assert.equal(graph.edges[0].source, 'node_start');
 	assert.equal(graph.edges[0].target, 'node_day_1');
 });
+
+test('convertGraphToBlocks converts graph back to legacy blocks for bidirectional sync', () => {
+	const initialBlocks = [
+		{
+			id: 1,
+			node_type_slug: 'section',
+			data: { title: 'Day 1 - Push', subtitle: 'Upper', kind: 'day' }
+		},
+		{
+			id: 2,
+			node_type_slug: 'exercise',
+			data: {
+				exercise_name: 'Overhead Press',
+				sets: 4,
+				reps: '6',
+				target_load: 40,
+				max_load: 60
+			}
+		}
+	];
+
+	const graph = convertBlocksToGraph('Upper Routine', '', initialBlocks);
+	const convertedBack = convertGraphToBlocks(graph);
+
+	assert.equal(convertedBack.length, 2);
+	assert.equal(convertedBack[0].node_type_slug, 'section');
+	assert.equal(convertedBack[0].data.title, 'Day 1 - Push');
+	assert.equal(convertedBack[1].node_type_slug, 'exercise');
+	assert.equal(convertedBack[1].data.exercise_name, 'Overhead Press');
+	assert.equal(convertedBack[1].data.target_load, 40);
+});
+
