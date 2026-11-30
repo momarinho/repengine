@@ -13,53 +13,58 @@ test('topologicalSort sorts nodes respecting directed edge dependencies', () => 
 	assert.deepEqual(sorted, ['A', 'B', 'C']);
 });
 
-test('autoLayoutGraph organizes days in horizontal columns and exercises in vertical stacks', () => {
+test('autoLayoutGraph cleanly handles unassigned/disjoint nodes without leaving orphans', () => {
 	const graph: WorkflowGraph = {
 		version: '2.0',
-		name: '3-Day Split',
+		name: 'Routine with Unassigned Nodes',
 		nodes: [
-			{ id: 'node_start', type: 'start', position: { x: 0, y: 0 }, data: {} },
-			{ id: 'day_1', type: 'dayBlock', position: { x: 0, y: 0 }, data: { name: 'Day 1 - Push' } },
-			{ id: 'ex_1_1', type: 'exerciseBlock', parentId: 'day_1', position: { x: 0, y: 0 }, data: { exercise_name: 'Bench Press' } },
-			{ id: 'ex_1_2', type: 'exerciseBlock', parentId: 'day_1', position: { x: 0, y: 0 }, data: { exercise_name: 'Overhead Press' } },
-			{ id: 'end_1', type: 'dayEnd', parentId: 'day_1', position: { x: 0, y: 0 }, data: { label: 'Day 1 Done' } },
-			{ id: 'day_2', type: 'dayBlock', position: { x: 0, y: 0 }, data: { name: 'Day 2 - Pull' } },
-			{ id: 'ex_2_1', type: 'exerciseBlock', parentId: 'day_2', position: { x: 0, y: 0 }, data: { exercise_name: 'Deadlift' } },
-			{ id: 'end_2', type: 'dayEnd', parentId: 'day_2', position: { x: 0, y: 0 }, data: { label: 'Day 2 Done' } }
+			{ id: 'start', type: 'start', position: { x: 0, y: 0 }, data: {} },
+			{ id: 'day_1', type: 'dayBlock', position: { x: 0, y: 0 }, data: { name: 'Day 1' } },
+			{ id: 'node_ex_1', type: 'exerciseBlock', position: { x: -500, y: 200 }, data: { exercise_name: 'Deadlift' } },
+			{ id: 'node_super_2', type: 'superset', position: { x: -300, y: 400 }, data: { exercise_a_name: 'Pull-up', exercise_b_name: 'Lunge' } },
+			{ id: 'node_rest_3', type: 'rest', position: { x: -200, y: 600 }, data: { duration: 90 } },
+			{ id: 'day_end_1', type: 'dayEnd', position: { x: 0, y: 0 }, data: { label: 'Day 1 Complete' } },
+			{ id: 'day_2', type: 'dayBlock', position: { x: 0, y: 0 }, data: { name: 'Day 2' } },
+			{ id: 'node_ex_4', type: 'exerciseBlock', position: { x: 500, y: 200 }, data: { exercise_name: 'Squat' } }
 		],
 		edges: [
-			{ id: 'e0', source: 'node_start', target: 'day_1' },
-			{ id: 'e1', source: 'day_1', target: 'ex_1_1' },
-			{ id: 'e2', source: 'ex_1_1', target: 'ex_1_2' },
-			{ id: 'e3', source: 'ex_1_2', target: 'end_1' },
-			{ id: 'e4', source: 'end_1', target: 'day_2' },
-			{ id: 'e5', source: 'day_2', target: 'ex_2_1' },
-			{ id: 'e6', source: 'ex_2_1', target: 'end_2' }
+			{ id: 'e1', source: 'day_1', target: 'node_ex_1' },
+			{ id: 'e2', source: 'node_ex_1', target: 'node_super_2' },
+			{ id: 'e3', source: 'node_super_2', target: 'node_rest_3' },
+			{ id: 'e4', source: 'node_rest_3', target: 'day_end_1' },
+			{ id: 'e5', source: 'day_end_1', target: 'day_2' },
+			{ id: 'e6', source: 'day_2', target: 'node_ex_4' }
 		]
 	};
 
 	const layouted = autoLayoutGraph(graph);
 
 	const d1 = layouted.nodes.find((n) => n.id === 'day_1')!;
-	const d2 = layouted.nodes.find((n) => n.id === 'day_2')!;
-	const ex11 = layouted.nodes.find((n) => n.id === 'ex_1_1')!;
-	const ex12 = layouted.nodes.find((n) => n.id === 'ex_1_2')!;
-	const end1 = layouted.nodes.find((n) => n.id === 'end_1')!;
+	const ex1 = layouted.nodes.find((n) => n.id === 'node_ex_1')!;
+	const sup2 = layouted.nodes.find((n) => n.id === 'node_super_2')!;
+	const rest3 = layouted.nodes.find((n) => n.id === 'node_rest_3')!;
+	const end1 = layouted.nodes.find((n) => n.id === 'day_end_1')!;
+	const start = layouted.nodes.find((n) => n.id === 'start')!;
 
-	// Day 2 should be in a separate column to the right of Day 1
-	assert.ok(d2.position.x > d1.position.x, 'Day 2 should have higher X than Day 1');
-	assert.equal(d1.position.x, 80);
-	assert.equal(d2.position.x, 80 + 380 + 80); // startX + columnWidth + columnGap
+	// All Day 1 children must have parentId set to day_1
+	assert.equal(ex1.parentId, 'day_1');
+	assert.equal(sup2.parentId, 'day_1');
+	assert.equal(rest3.parentId, 'day_1');
+	assert.equal(end1.parentId, 'day_1');
 
-	// Inside Day 1, exercises must be stacked vertically (Y increases)
-	assert.ok(ex11.position.y < ex12.position.y, 'ex1_1 should be above ex1_2');
-	assert.ok(ex12.position.y < end1.position.y, 'ex1_2 should be above end1');
+	// All Day 1 children must share the centered X coordinate inside Day 1
+	assert.equal(ex1.position.x, 80 + 30);
+	assert.equal(sup2.position.x, 80 + 30);
+	assert.equal(rest3.position.x, 80 + 30);
+	assert.equal(end1.position.x, 80 + 30);
 
-	// Inside Day 1, children must share the same X column centered inside Day 1
-	assert.equal(ex11.position.x, ex12.position.x);
-	assert.ok(ex11.position.x > d1.position.x);
+	// They must be ordered vertically with no negative coordinates
+	assert.ok(ex1.position.y > d1.position.y);
+	assert.ok(sup2.position.y > ex1.position.y);
+	assert.ok(rest3.position.y > sup2.position.y);
+	assert.ok(end1.position.y > rest3.position.y);
 
-	// Day 1 container must have height and width set
-	assert.equal(d1.data.width, 380);
-	assert.ok(Number(d1.data.height) >= 480);
+	// Start node must be above Day 1
+	assert.equal(start.position.y, 35);
+	assert.ok(start.position.y < d1.position.y);
 });

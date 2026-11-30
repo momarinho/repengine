@@ -1260,9 +1260,31 @@
 								</div>
 
 								<!-- Title / Name -->
-								<div class="font-headline font-bold text-sm leading-snug break-words {node.data.name || node.data.exercise_name || node.data.label || node.data.title || node.data.variable_key ? 'text-on-surface' : 'text-on-surface-variant/60 italic'}">
-									{node.data.name || node.data.exercise_name || node.data.label || node.data.title || node.data.variable_key || 'Nome do Exercício'}
-								</div>
+								{#if node.type === 'start'}
+									<div class="font-headline font-bold text-sm text-on-surface leading-snug">
+										Início do Treino
+									</div>
+								{:else if node.type === 'rest'}
+									<div class="font-headline font-bold text-sm text-on-surface leading-snug">
+										Descanso • {node.data.duration_seconds || node.data.duration || node.data.rest_seconds || 90}s
+									</div>
+								{:else if node.type === 'superset'}
+									<div class="font-headline font-bold text-sm text-on-surface leading-snug">
+										{node.data.name || 'Superset'}
+									</div>
+								{:else if node.type === 'dayEnd'}
+									<div class="font-headline font-bold text-sm text-emerald-300 leading-snug">
+										{node.data.label || 'Fim do Treino'}
+									</div>
+								{:else if node.type === 'exerciseBlock' || node.type === 'exercise' || node.type === 'exercise_timed'}
+									<div class="font-headline font-bold text-sm leading-snug break-words {node.data.exercise_name || node.data.name ? 'text-on-surface' : 'text-on-surface-variant/60 italic'}">
+										{node.data.exercise_name || node.data.name || 'Nome do Exercício'}
+									</div>
+								{:else}
+									<div class="font-headline font-bold text-sm text-on-surface leading-snug break-words">
+										{node.data.name || node.data.title || node.data.label || node.data.variable_key || node.type}
+									</div>
+								{/if}
 
 								<!-- Pills for Exercise & Superset -->
 								{#if node.type === 'exerciseBlock' || node.type === 'exercise'}

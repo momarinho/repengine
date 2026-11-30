@@ -15,7 +15,7 @@ const DEFAULT_OPTIONS: Required<LayoutOptions> = {
 	nodeWidth: 320,
 	nodeSpacingY: 36,
 	startX: 80,
-	startY: 100
+	startY: 140
 };
 
 export function getEstimatedNodeHeight(node: GraphNode): number {
@@ -98,7 +98,7 @@ export function topologicalSort(nodeIds: string[], edges: GraphEdge[]): string[]
 		}
 	}
 
-	// Add any nodes skipped due to cycles
+	// Add any nodes skipped due to cycles or lack of edges
 	for (const id of nodeIds) {
 		if (!visited.has(id)) {
 			result.push(id);
@@ -110,7 +110,7 @@ export function topologicalSort(nodeIds: string[], edges: GraphEdge[]): string[]
 
 /**
  * Organizes a WorkflowGraph into clean, readable vertical day columns (swimlanes) side-by-side.
- * Matches the n8n / RepEngine prototype layout architecture.
+ * Guarantees all exercise/rest/superset nodes are assigned to their day container without orphans.
  */
 export function autoLayoutGraph(graph: WorkflowGraph, options: LayoutOptions = {}): WorkflowGraph {
 	const opts = { ...DEFAULT_OPTIONS, ...options };
@@ -126,72 +126,97 @@ export function autoLayoutGraph(graph: WorkflowGraph, options: LayoutOptions = {
 		return naturalCompare(labelA, labelB);
 	});
 
+	// If no dayBlocks exist, create a default one wrapping all exercise nodes
+	if (dayBlocks.length === 0) {
+		const defaultDay: GraphNode = {
+			id: 'node_day_1',
+			type: 'dayBlock',
+			position: { x: opts.startX, y: opts.startY },
+			data: { day_id: 'day_1', name: 'Day 1', width: opts.columnWidth, height: 480 }
+		};
+		dayBlocks.push(defaultDay);
+		clonedGraph.nodes.unshift(defaultDay);
+	}
+
+	// Map of children per dayBlock ID
+	const dayChildrenMap = new Map<string, string[]>();
+	for (const db of dayBlocks) {
+		dayChildrenMap.set(db.id, []);
+	}
+
 	const assignedNodeIds = new Set<string>();
 	if (startNode) assignedNodeIds.add(startNode.id);
 	for (const db of dayBlocks) assignedNodeIds.add(db.id);
 
-	// Map of children per dayBlock ID
-	const dayChildrenMap = new Map<string, string[]>();
-
+	// Pass 1: Explicit parentId match
 	for (const db of dayBlocks) {
 		const dbDayId = db.data?.day_id || db.id;
-		const children: string[] = [];
+		const list = dayChildrenMap.get(db.id)!;
 
 		for (const node of clonedGraph.nodes) {
 			if (assignedNodeIds.has(node.id)) continue;
 
-			// Direct parentId match
 			if (node.parentId === db.id || node.parentId === dbDayId) {
-				children.push(node.id);
+				list.push(node.id);
 				assignedNodeIds.add(node.id);
 				continue;
 			}
 
-			// Matching data.day_id or node ID prefix (e.g. node_day_1_ex_1)
 			if (node.data?.day_id && (node.data.day_id === dbDayId || node.data.day_id === db.id)) {
-				children.push(node.id);
+				list.push(node.id);
 				assignedNodeIds.add(node.id);
 				continue;
 			}
 		}
-
-		dayChildrenMap.set(db.id, children);
 	}
 
-	// If children were not explicitly tagged with parentId or day_id,
-	// assign by graph connectivity: traverse edges starting from each dayBlock
+	// Pass 2: Graph connectivity (follow edges starting from dayBlock or dayEnd)
 	for (let i = 0; i < dayBlocks.length; i++) {
 		const db = dayBlocks[i];
 		const nextDb = dayBlocks[i + 1];
-		const currentList = dayChildrenMap.get(db.id) || [];
+		const list = dayChildrenMap.get(db.id)!;
 
-		if (currentList.length === 0) {
-			const visited = new Set<string>([db.id]);
-			const queue = [db.id];
+		const queue = [db.id, ...list];
+		const visited = new Set<string>(queue);
 
-			while (queue.length > 0) {
-				const curr = queue.shift()!;
-				const outgoing = clonedGraph.edges.filter((e) => e.source === curr);
+		while (queue.length > 0) {
+			const curr = queue.shift()!;
+			const outgoing = clonedGraph.edges.filter((e) => e.source === curr);
 
-				for (const edge of outgoing) {
-					const targetId = edge.target;
-					// Don't cross into another dayBlock
-					if (nextDb && targetId === nextDb.id) continue;
-					if (dayBlocks.some((d) => d.id === targetId)) continue;
+			for (const edge of outgoing) {
+				const tgt = edge.target;
+				if (nextDb && tgt === nextDb.id) continue;
+				if (dayBlocks.some((d) => d.id === tgt)) continue;
 
-					if (!visited.has(targetId) && !assignedNodeIds.has(targetId)) {
-						visited.add(targetId);
-						assignedNodeIds.add(targetId);
-						currentList.push(targetId);
-						queue.push(targetId);
-					}
+				if (!visited.has(tgt) && !assignedNodeIds.has(tgt)) {
+					visited.add(tgt);
+					assignedNodeIds.add(tgt);
+					list.push(tgt);
+					queue.push(tgt);
 				}
 			}
-			dayChildrenMap.set(db.id, currentList);
 		}
 	}
 
-	// Layout each day block column
+	// Pass 3: Fallback partition by node array order between dayBlocks
+	let currentDayIdx = 0;
+	for (const node of clonedGraph.nodes) {
+		if (node.type === 'start') continue;
+		if (node.type === 'dayBlock') {
+			const foundIdx = dayBlocks.findIndex((d) => d.id === node.id);
+			if (foundIdx >= 0) currentDayIdx = foundIdx;
+			continue;
+		}
+
+		if (!assignedNodeIds.has(node.id)) {
+			const targetDb = dayBlocks[currentDayIdx] || dayBlocks[0];
+			dayChildrenMap.get(targetDb.id)!.push(node.id);
+			assignedNodeIds.add(node.id);
+			node.parentId = targetDb.id;
+		}
+	}
+
+	// Layout each day column
 	let currentDayX = opts.startX;
 
 	for (let dayIndex = 0; dayIndex < dayBlocks.length; dayIndex++) {
@@ -203,9 +228,9 @@ export function autoLayoutGraph(graph: WorkflowGraph, options: LayoutOptions = {
 			(e) => childIds.includes(e.source) && childIds.includes(e.target)
 		);
 
-		const sortedIds = topologicalSort(childIds, childEdges);
+		let sortedIds = topologicalSort(childIds, childEdges);
 
-		// Prioritize setup nodes at top, dayEnd at bottom
+		// Always ensure dayEnd nodes are placed at the bottom
 		sortedIds.sort((a, b) => {
 			const nodeA = clonedGraph.nodes.find((n) => n.id === a);
 			const nodeB = clonedGraph.nodes.find((n) => n.id === b);
@@ -214,8 +239,6 @@ export function autoLayoutGraph(graph: WorkflowGraph, options: LayoutOptions = {
 
 			if (typeA === 'dayEnd') return 1;
 			if (typeB === 'dayEnd') return -1;
-			if (typeA === 'switchCase' || typeA === 'waveLoad') return -1;
-			if (typeB === 'switchCase' || typeB === 'waveLoad') return 1;
 			return 0;
 		});
 
@@ -236,7 +259,7 @@ export function autoLayoutGraph(graph: WorkflowGraph, options: LayoutOptions = {
 			}
 		}
 
-		const totalHeight = Math.max(480, currentChildY - dayY + 15);
+		const totalHeight = Math.max(480, currentChildY - dayY + 25);
 
 		db.position = { x: currentDayX, y: dayY };
 		db.data = {
@@ -252,22 +275,8 @@ export function autoLayoutGraph(graph: WorkflowGraph, options: LayoutOptions = {
 	if (startNode) {
 		startNode.position = {
 			x: opts.startX + (opts.columnWidth - 200) / 2,
-			y: Math.max(20, opts.startY - 70)
+			y: 35
 		};
-	}
-
-	// Layout remaining orphan / free nodes in a column to the right
-	const unassigned = clonedGraph.nodes.filter(
-		(n) => !assignedNodeIds.has(n.id) && !dayBlocks.some((d) => (dayChildrenMap.get(d.id) || []).includes(n.id))
-	);
-
-	if (unassigned.length > 0) {
-		let orphanY = opts.startY;
-		const orphanX = currentDayX;
-		for (const onode of unassigned) {
-			onode.position = { x: orphanX, y: orphanY };
-			orphanY += getEstimatedNodeHeight(onode) + opts.nodeSpacingY;
-		}
 	}
 
 	return clonedGraph;
