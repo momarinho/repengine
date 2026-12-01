@@ -3288,6 +3288,44 @@
 						</div>
 					</div>
 				{/if}
+				{#if completedSessionSummary?.graph_evaluation?.milestones?.length}
+					<div class="mt-6 rounded-xl border border-amber-400/30 bg-amber-500/10 p-5">
+						<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-300">Milestones</p>
+						<ul class="mt-3 space-y-2">
+							{#each completedSessionSummary.graph_evaluation.milestones as milestone}
+								<li class="flex items-center gap-2.5 text-sm font-semibold text-on-surface">
+									<span class="material-symbols-outlined text-base text-amber-300">emoji_events</span>
+									<span>{milestone}</span>
+								</li>
+							{/each}
+						</ul>
+					</div>
+				{/if}
+				{#if completedSessionSummary?.graph_evaluation?.transitions?.some((t) => t.action !== 'skipUnlogged')}
+					{@const activeTransitions = completedSessionSummary.graph_evaluation.transitions.filter(
+						(t) => t.action !== 'skipUnlogged'
+					)}
+					<div class="mt-6 rounded-xl border border-secondary/25 bg-surface-container-low p-5">
+						<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-secondary">
+							Next Session Progression
+						</p>
+						<div class="mt-3 space-y-2">
+							{#each activeTransitions as tr}
+								<div class="flex items-start justify-between gap-3 rounded-lg border border-white/5 bg-surface-container px-3.5 py-2.5 text-xs">
+									<span class="text-on-surface">{tr.rationale}</span>
+									<span class="shrink-0 rounded bg-secondary/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-secondary">
+										{tr.action}
+									</span>
+								</div>
+							{/each}
+						</div>
+					</div>
+				{/if}
+				{#if completedSessionSummary?.graph_evaluation_error}
+					<div class="mt-6 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+						Workout saved, but Graph Engine progression could not be evaluated: {completedSessionSummary.graph_evaluation_error}
+					</div>
+				{/if}
 				{#if completedSessionSummary}
 					<div class="mt-8 rounded-xl border border-white/5 bg-surface-container-low p-5">
 						<div class="flex flex-wrap items-center justify-between gap-4">

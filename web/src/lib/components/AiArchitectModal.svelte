@@ -59,10 +59,12 @@
 			day_name: string;
 			exercises: Array<{
 				name: string;
+				exercise_slug?: string;
 				sets: number;
 				reps: string;
 				target_load: number;
 				rest_seconds: number;
+				progression?: string;
 			}>;
 		}>;
 		blocks: WorkflowBlockApi[];
@@ -503,6 +505,9 @@
 													<p class="font-medium text-on-surface truncate">{ex.name}</p>
 													<p class="text-[11px] text-on-surface-variant">
 														{ex.sets} sets × {ex.reps} reps · {ex.rest_seconds}s rest
+														{#if ex.progression}
+															· <span class="text-secondary font-medium">{ex.progression}</span>
+														{/if}
 													</p>
 												</div>
 												<div class="text-right whitespace-nowrap">

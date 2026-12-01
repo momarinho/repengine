@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 
@@ -16,6 +17,12 @@ import (
 type WorkoutSession = workoutsessionsvc.WorkoutSession
 type WorkoutSetLog = workoutsessionsvc.WorkoutSetLog
 type PaginatedWorkoutSessions = workoutsessionsvc.PaginatedWorkoutSessions
+
+type CompleteWorkoutSessionResponse struct {
+	workoutsessionsvc.WorkoutSession
+	GraphEvaluation      *graphruntime.EvaluationResult `json:"graph_evaluation,omitempty"`
+	GraphEvaluationError string                         `json:"graph_evaluation_error,omitempty"`
+}
 
 type StartWorkoutSessionRequest struct {
 	SectionID    string `json:"section_id"`
@@ -220,20 +227,29 @@ func (a *App) CompleteWorkoutSession(c *fiber.Ctx) error {
 	}
 
 	out, serviceErr := a.workoutSessions.CompleteSession(ctx, workoutsessionsvc.CompleteSessionInput{
-		UserID:    userID,
-		SessionID: sessionID,
-		Notes:     req.Notes,
-		IsDeload:  req.IsDeload,
+		UserID:          userID,
+		SessionID:       sessionID,
+		Notes:           req.Notes,
+		IsDeload:        req.IsDeload,
+		SkipProgression: a.graph != nil,
 	})
 	if serviceErr != nil {
 		return apperrors.WriteAppError(c, serviceErr)
 	}
 
+	resp := CompleteWorkoutSessionResponse{
+		WorkoutSession: out,
+	}
 	if a.graph != nil && out.WorkflowID > 0 {
-		a.evaluateGraphSessionIfPresent(ctx, userID, out)
+		evalRes, evalErr := a.evaluateGraphSessionIfPresent(ctx, userID, out)
+		if evalErr != nil {
+			resp.GraphEvaluationError = evalErr.Error()
+		} else if evalRes != nil {
+			resp.GraphEvaluation = evalRes
+		}
 	}
 
-	return c.JSON(out)
+	return c.JSON(resp)
 }
 
 func (a *App) AbandonWorkoutSession(c *fiber.Ctx) error {
@@ -309,6 +325,7 @@ func (a *App) UpdateWorkoutSetLog(c *fiber.Ctx) error {
 		Completed:           req.Completed,
 		Notes:               req.Notes,
 		ClientID:            req.ClientID,
+		SkipProgression:     a.graph != nil,
 	})
 	if serviceErr != nil {
 		return apperrors.WriteAppError(c, serviceErr)
@@ -353,10 +370,19 @@ func splitSupersetPair(val string) (string, string) {
 	return clean, clean
 }
 
-func (a *App) evaluateGraphSessionIfPresent(ctx context.Context, userID int, session workoutsessionsvc.WorkoutSession) {
+func (a *App) evaluateGraphSessionIfPresent(ctx context.Context, userID int, session workoutsessionsvc.WorkoutSession) (*graphruntime.EvaluationResult, error) {
 	graph, err := a.graph.GetWorkflowGraph(ctx, userID, session.WorkflowID)
-	if err != nil || graph == nil || len(graph.Nodes) == 0 {
-		return
+	if err != nil {
+		slog.Warn("graph evaluation skipped: failed to load workflow graph",
+			"workflow_id", session.WorkflowID,
+			"session_id", session.ID,
+			"user_id", userID,
+			"err", err,
+		)
+		return nil, fmt.Errorf("load workflow graph: %w", err)
+	}
+	if graph == nil || len(graph.Nodes) == 0 {
+		return nil, nil
 	}
 
 	nodeParent := make(map[string]string, len(graph.Nodes))
@@ -591,11 +617,46 @@ func (a *App) evaluateGraphSessionIfPresent(ctx context.Context, userID int, ses
 	}
 
 	if playedDayID != "" {
-		if st, err := a.graph.GetGraphState(ctx, userID, session.WorkflowID); err == nil && st != nil && st.CurrentDayID != playedDayID {
+		st, stateErr := a.graph.GetGraphState(ctx, userID, session.WorkflowID)
+		if stateErr != nil {
+			slog.Warn("failed to load graph state before updating current day",
+				"workflow_id", session.WorkflowID,
+				"session_id", session.ID,
+				"user_id", userID,
+				"err", stateErr,
+			)
+		} else if st != nil && st.CurrentDayID != playedDayID {
 			st.CurrentDayID = playedDayID
-			_ = a.graph.SaveGraphState(ctx, userID, session.WorkflowID, st)
+			if saveErr := a.graph.SaveGraphState(ctx, userID, session.WorkflowID, st); saveErr != nil {
+				slog.Warn("failed to save updated current_day_id on graph state",
+					"workflow_id", session.WorkflowID,
+					"session_id", session.ID,
+					"user_id", userID,
+					"day_id", playedDayID,
+					"err", saveErr,
+				)
+			}
 		}
 	}
 
-	_, _ = a.graph.EvaluateSession(ctx, userID, session.WorkflowID, graphLogs)
+	evalRes, evalErr := a.graph.EvaluateSession(ctx, userID, session.WorkflowID, graphLogs)
+	if evalErr != nil {
+		slog.Error("failed to evaluate graph progression for completed workout session",
+			"workflow_id", session.WorkflowID,
+			"session_id", session.ID,
+			"user_id", userID,
+			"log_count", len(graphLogs),
+			"err", evalErr,
+		)
+		return nil, fmt.Errorf("evaluate graph progression: %w", evalErr)
+	}
+
+	slog.Info("evaluated graph progression for completed workout session",
+		"workflow_id", session.WorkflowID,
+		"session_id", session.ID,
+		"user_id", userID,
+		"transitions", len(evalRes.Transitions),
+		"milestones", len(evalRes.Milestones),
+	)
+	return evalRes, nil
 }

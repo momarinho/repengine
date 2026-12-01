@@ -90,10 +90,11 @@ type InsertSetLogInput struct {
 }
 
 type CompleteSessionInput struct {
-	UserID    int
-	SessionID int
-	Notes     string
-	IsDeload  bool
+	UserID          int
+	SessionID       int
+	Notes           string
+	IsDeload        bool
+	SkipProgression bool
 }
 
 type AbandonSessionInput struct {
@@ -121,6 +122,7 @@ type UpdateSetLogInput struct {
 	Completed           bool
 	Notes               string
 	ClientID            string
+	SkipProgression     bool
 }
 
 type GetSessionInput struct {

@@ -437,3 +437,50 @@ test('parseAndValidateRoutineJson and exportWorkflowToCanonicalJson preserve sup
 	assert.equal(blockJson.max_load_b, 72);
 	assert.equal(blockJson.on_max_load_b, 'expand_reps');
 });
+
+test('parseAndValidateRoutineJson preserves catalog slugs and Graph v2 GZCLP/Superset progression metadata', () => {
+	const json = JSON.stringify({
+		name: 'Graph v2 AI Output',
+		sections: [
+			{
+				title: 'Day 1',
+				blocks: [
+					{
+						node_type_slug: 'exercise',
+						exercise_name: 'Squat',
+						exercise_slug: 'barbell_squat',
+						sets: 5,
+						reps: '3+',
+						load_value: 70,
+						progression: {
+							type: 'linear',
+							increment: 2.5,
+							fail_sequence: '5x3+ -> 6x2+'
+						}
+					},
+					{
+						node_type_slug: 'superset',
+						exercise_a_name: 'Pull-Up (Pronated Grip)',
+						exercise_a_slug: 'pull_up',
+						exercise_b_name: 'Deadlift',
+						exercise_b_slug: 'barbell_deadlift',
+						sets: 3,
+						reps_a: '5-8',
+						reps_b: '3-5',
+						increment_a: 2.5,
+						increment_b: 5
+					}
+				]
+			}
+		]
+	});
+
+	const result = parseAndValidateRoutineJson(json);
+	assert.equal(result.success, true);
+	const squat = result.draftBlocks?.[1];
+	const superset = result.draftBlocks?.[2];
+	assert.equal(squat?.data.exercise_slug, 'barbell_squat');
+	assert.equal(squat?.data.fail_sequence, '5x3+ -> 6x2+');
+	assert.equal(superset?.data.exercise_a_slug, 'pull_up');
+	assert.equal(superset?.data.exercise_b_slug, 'barbell_deadlift');
+});

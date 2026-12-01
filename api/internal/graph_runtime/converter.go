@@ -402,20 +402,25 @@ func ConvertBlocksToGraph(workflowName, description string, blocks []LegacyBlock
 				minAmrap = 0
 			}
 
+			exData := map[string]any{
+				"exercise_name": exName,
+				"sets":          sets,
+				"reps":          reps,
+				"target_load":   targetLoad,
+				"load_unit":     unit,
+				"rest_seconds":  restSec,
+				"notes":         notes,
+			}
+			if exSlug := ToString(b.Data["exercise_slug"]); exSlug != "" {
+				exData["exercise_slug"] = exSlug
+			}
+
 			exNode := Node{
 				ID:       nodeID,
 				Type:     NodeExerciseBlock,
 				ParentID: currentDayNodeID,
 				Position: Position{X: childX, Y: childY},
-				Data: map[string]any{
-					"exercise_name": exName,
-					"sets":          sets,
-					"reps":          reps,
-					"target_load":   targetLoad,
-					"load_unit":     unit,
-					"rest_seconds":  restSec,
-					"notes":         notes,
-				},
+				Data:     exData,
 			}
 			graph.Nodes = append(graph.Nodes, exNode)
 			addEdge(lastNodeID, nodeID)
@@ -483,25 +488,33 @@ func ConvertBlocksToGraph(workflowName, description string, blocks []LegacyBlock
 				superTitle = fmt.Sprintf("Superset: %s & %s", exAName, exBName)
 			}
 
+			superData := map[string]any{
+				"name":            superTitle,
+				"exercise_a_name": exAName,
+				"exercise_b_name": exBName,
+				"sets":            sets,
+				"reps_a":          repsA,
+				"reps_b":          repsB,
+				"start_load_a":    startLoadA,
+				"start_load_b":    startLoadB,
+				"load_unit_a":     unitA,
+				"load_unit_b":     unitB,
+				"rest_seconds":    restSec,
+				"notes":           ToString(b.Data["notes"]),
+			}
+			if slugA := ToString(b.Data["exercise_a_slug"]); slugA != "" {
+				superData["exercise_a_slug"] = slugA
+			}
+			if slugB := ToString(b.Data["exercise_b_slug"]); slugB != "" {
+				superData["exercise_b_slug"] = slugB
+			}
+
 			superNode := Node{
 				ID:       nodeID,
 				Type:     NodeSuperset,
 				ParentID: currentDayNodeID,
 				Position: Position{X: childX, Y: childY},
-				Data: map[string]any{
-					"name":            superTitle,
-					"exercise_a_name": exAName,
-					"exercise_b_name": exBName,
-					"sets":            sets,
-					"reps_a":          repsA,
-					"reps_b":          repsB,
-					"start_load_a":    startLoadA,
-					"start_load_b":    startLoadB,
-					"load_unit_a":     unitA,
-					"load_unit_b":     unitB,
-					"rest_seconds":    restSec,
-					"notes":           ToString(b.Data["notes"]),
-				},
+				Data:     superData,
 			}
 			graph.Nodes = append(graph.Nodes, superNode)
 			addEdge(lastNodeID, nodeID)
@@ -554,20 +567,25 @@ func ConvertBlocksToGraph(workflowName, description string, blocks []LegacyBlock
 			exY := currentChildY
 			currentChildY += 145.0 + nodeSpacingY
 			exID := fmt.Sprintf("node_wave_ex_%d", i+1)
+			waveExData := map[string]any{
+				"exercise_name": exName,
+				"sets":          3,
+				"reps":          w1Reps,
+				"target_load":   0.0,
+				"load_unit":     "kg",
+				"rest_seconds":  restSec,
+				"notes":         ToString(b.Data["notes"]),
+			}
+			if exSlug := ToString(b.Data["exercise_slug"]); exSlug != "" {
+				waveExData["exercise_slug"] = exSlug
+			}
+
 			graph.Nodes = append(graph.Nodes, Node{
 				ID:       exID,
 				Type:     NodeExerciseBlock,
 				ParentID: currentDayNodeID,
 				Position: Position{X: childX, Y: exY},
-				Data: map[string]any{
-					"exercise_name": exName,
-					"sets":          3,
-					"reps":          w1Reps,
-					"target_load":   0.0,
-					"load_unit":     "kg",
-					"rest_seconds":  restSec,
-					"notes":         ToString(b.Data["notes"]),
-				},
+				Data:     waveExData,
 			})
 			addEdge(waveID, exID)
 

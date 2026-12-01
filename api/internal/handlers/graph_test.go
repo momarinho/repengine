@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/gofiber/fiber/v2"
 	graphruntime "github.com/momarinho/rep_engine/internal/graph_runtime"
+	workoutsessionsvc "github.com/momarinho/rep_engine/internal/workout_sessions"
 )
 
 type fakeGraphService struct {
@@ -192,5 +194,147 @@ func TestEvaluateGraphSession_Handler(t *testing.T) {
 	}
 	if len(evalRes.Transitions) != 1 || evalRes.Transitions[0].Action != "adjustWeight" {
 		t.Fatalf("unexpected eval transitions: %+v", evalRes.Transitions)
+	}
+}
+
+type fakeWorkoutSessionService struct {
+	completeFunc func(ctx context.Context, in workoutsessionsvc.CompleteSessionInput) (workoutsessionsvc.WorkoutSession, error)
+}
+
+func (f *fakeWorkoutSessionService) ListSessions(ctx context.Context, in workoutsessionsvc.ListSessionsInput) (workoutsessionsvc.PaginatedWorkoutSessions, error) {
+	panic("unexpected call to ListSessions")
+}
+func (f *fakeWorkoutSessionService) StartSession(ctx context.Context, in workoutsessionsvc.StartSessionInput) (workoutsessionsvc.WorkoutSession, error) {
+	panic("unexpected call to StartSession")
+}
+func (f *fakeWorkoutSessionService) GetSession(ctx context.Context, in workoutsessionsvc.GetSessionInput) (workoutsessionsvc.WorkoutSession, error) {
+	panic("unexpected call to GetSession")
+}
+func (f *fakeWorkoutSessionService) InsertSetLog(ctx context.Context, in workoutsessionsvc.InsertSetLogInput) (workoutsessionsvc.WorkoutSetLog, error) {
+	panic("unexpected call to InsertSetLog")
+}
+func (f *fakeWorkoutSessionService) UpdateSetLog(ctx context.Context, in workoutsessionsvc.UpdateSetLogInput) (workoutsessionsvc.WorkoutSetLog, error) {
+	panic("unexpected call to UpdateSetLog")
+}
+func (f *fakeWorkoutSessionService) CompleteSession(ctx context.Context, in workoutsessionsvc.CompleteSessionInput) (workoutsessionsvc.WorkoutSession, error) {
+	return f.completeFunc(ctx, in)
+}
+func (f *fakeWorkoutSessionService) AbandonSession(ctx context.Context, in workoutsessionsvc.AbandonSessionInput) (workoutsessionsvc.WorkoutSession, error) {
+	panic("unexpected call to AbandonSession")
+}
+func (f *fakeWorkoutSessionService) GetAnalytics(ctx context.Context, in workoutsessionsvc.GetAnalyticsInput) (workoutsessionsvc.WorkoutAnalytics, error) {
+	panic("unexpected call to GetAnalytics")
+}
+
+func TestCompleteWorkoutSession_ReturnsGraphEvaluationAndHandlesErrors(t *testing.T) {
+	// 1. Success path returns milestones and transitions alongside completed session
+	hOk := NewApp(Dependencies{
+		WorkoutSessions: &fakeWorkoutSessionService{
+			completeFunc: func(ctx context.Context, in workoutsessionsvc.CompleteSessionInput) (workoutsessionsvc.WorkoutSession, error) {
+				if !in.SkipProgression {
+					t.Fatalf("expected SkipProgression=true when Graph Engine is active")
+				}
+				return workoutsessionsvc.WorkoutSession{
+					ID:           10,
+					WorkflowID:   4,
+					UserID:       42,
+					SectionTitle: "Day 1",
+					Status:       "completed",
+				}, nil
+			},
+		},
+		Graph: &fakeGraphService{
+			getWorkflowGraphFunc: func(ctx context.Context, userID, workflowID int) (*graphruntime.WorkflowGraph, error) {
+				return &graphruntime.WorkflowGraph{
+					Version: "2.0",
+					Nodes:   []graphruntime.Node{{ID: "start", Type: graphruntime.NodeStart}},
+				}, nil
+			},
+			getGraphStateFunc: func(ctx context.Context, userID, workflowID int) (*graphruntime.GraphState, error) {
+				return &graphruntime.GraphState{CurrentDayID: "day_1"}, nil
+			},
+			evaluateSessionFunc: func(ctx context.Context, userID, workflowID int, logs []graphruntime.WorkoutSessionLog) (*graphruntime.EvaluationResult, error) {
+				return &graphruntime.EvaluationResult{
+					Milestones: []string{"Deadlift 72kg Barbell Cap Reached!"},
+					Transitions: []graphruntime.TransitionRecord{
+						{NodeID: "adj1", NodeType: "adjustWeight", Action: "adjustWeight", Rationale: "Adjusted weight for Deadlift to 72.0 kg"},
+					},
+				}, nil
+			},
+		},
+	})
+
+	appOk := fiber.New()
+	appOk.Use(func(c *fiber.Ctx) error {
+		c.Locals("user_id", 42)
+		return c.Next()
+	})
+	appOk.Post("/workout-sessions/:id/complete", hOk.CompleteWorkoutSession)
+
+	reqOk := httptest.NewRequest("POST", "/workout-sessions/10/complete", bytes.NewBufferString(`{"notes":"done"}`))
+	reqOk.Header.Set("Content-Type", "application/json")
+	respOk, err := appOk.Test(reqOk)
+	if err != nil {
+		t.Fatalf("appOk.Test error: %v", err)
+	}
+	if respOk.StatusCode != fiber.StatusOK {
+		t.Fatalf("expected 200, got %d", respOk.StatusCode)
+	}
+	var payloadOk CompleteWorkoutSessionResponse
+	if err := json.NewDecoder(respOk.Body).Decode(&payloadOk); err != nil {
+		t.Fatalf("decode payloadOk: %v", err)
+	}
+	if payloadOk.ID != 10 || payloadOk.Status != "completed" {
+		t.Fatalf("unexpected session fields: %+v", payloadOk.WorkoutSession)
+	}
+	if payloadOk.GraphEvaluation == nil || len(payloadOk.GraphEvaluation.Milestones) != 1 {
+		t.Fatalf("expected GraphEvaluation milestones in response, got %+v", payloadOk.GraphEvaluation)
+	}
+
+	// 2. Graph failure still completes session (200) and surfaces GraphEvaluationError explicitly
+	hErr := NewApp(Dependencies{
+		WorkoutSessions: &fakeWorkoutSessionService{
+			completeFunc: func(ctx context.Context, in workoutsessionsvc.CompleteSessionInput) (workoutsessionsvc.WorkoutSession, error) {
+				return workoutsessionsvc.WorkoutSession{ID: 11, WorkflowID: 4, UserID: 42, Status: "completed"}, nil
+			},
+		},
+		Graph: &fakeGraphService{
+			getWorkflowGraphFunc: func(ctx context.Context, userID, workflowID int) (*graphruntime.WorkflowGraph, error) {
+				return &graphruntime.WorkflowGraph{
+					Version: "2.0",
+					Nodes:   []graphruntime.Node{{ID: "start", Type: graphruntime.NodeStart}},
+				}, nil
+			},
+			getGraphStateFunc: func(ctx context.Context, userID, workflowID int) (*graphruntime.GraphState, error) {
+				return &graphruntime.GraphState{CurrentDayID: "day_1"}, nil
+			},
+			evaluateSessionFunc: func(ctx context.Context, userID, workflowID int, logs []graphruntime.WorkoutSessionLog) (*graphruntime.EvaluationResult, error) {
+				return nil, errors.New("simulated graph failure")
+			},
+		},
+	})
+
+	appErr := fiber.New()
+	appErr.Use(func(c *fiber.Ctx) error {
+		c.Locals("user_id", 42)
+		return c.Next()
+	})
+	appErr.Post("/workout-sessions/:id/complete", hErr.CompleteWorkoutSession)
+
+	reqErr := httptest.NewRequest("POST", "/workout-sessions/11/complete", bytes.NewBufferString(`{"notes":"done"}`))
+	reqErr.Header.Set("Content-Type", "application/json")
+	respErr, err := appErr.Test(reqErr)
+	if err != nil {
+		t.Fatalf("appErr.Test error: %v", err)
+	}
+	if respErr.StatusCode != fiber.StatusOK {
+		t.Fatalf("expected 200 even on graph eval failure, got %d", respErr.StatusCode)
+	}
+	var payloadErr CompleteWorkoutSessionResponse
+	if err := json.NewDecoder(respErr.Body).Decode(&payloadErr); err != nil {
+		t.Fatalf("decode payloadErr: %v", err)
+	}
+	if payloadErr.GraphEvaluationError == "" {
+		t.Fatalf("expected non-empty GraphEvaluationError when EvaluateSession fails")
 	}
 }

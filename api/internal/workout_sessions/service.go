@@ -152,7 +152,7 @@ func (s *Service) CompleteSession(ctx context.Context, in CompleteSessionInput) 
 		return WorkoutSession{}, apperrors.ErrInternal()
 	}
 
-	if s.progression != nil {
+	if !in.SkipProgression && s.progression != nil {
 		logs := make([]progressionstates.CompletedSetLog, 0, len(session.Logs))
 		for _, log := range session.Logs {
 			wBlockID := log.WorkflowBlockID
@@ -256,7 +256,7 @@ func (s *Service) UpdateSetLog(ctx context.Context, in UpdateSetLogInput) (Worko
 		return WorkoutSetLog{}, apperrors.ErrInternal()
 	}
 
-	if s.progression != nil {
+	if !in.SkipProgression && s.progression != nil {
 		session, err := s.repo.GetSession(ctx, in.SessionID, in.UserID)
 		if err == nil && session.Status == "completed" {
 			logs := make([]progressionstates.CompletedSetLog, 0, len(session.Logs))
