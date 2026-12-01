@@ -7,40 +7,82 @@ export interface LayoutOptions {
 	nodeSpacingY?: number;
 	startX?: number;
 	startY?: number;
+	dayHeaderHeight?: number;
+	nodeHeights?: Map<string, number>;
 }
 
-const DEFAULT_OPTIONS: Required<LayoutOptions> = {
+const DEFAULT_OPTIONS: Omit<Required<LayoutOptions>, 'nodeHeights'> = {
 	columnWidth: 380,
-	columnGap: 80,
+	columnGap: 100,
 	nodeWidth: 320,
-	nodeSpacingY: 36,
+	nodeSpacingY: 44,
 	startX: 80,
-	startY: 140
+	startY: 200,
+	dayHeaderHeight: 112
 };
 
-export function getEstimatedNodeHeight(node: GraphNode): number {
+/**
+ * Safely deep-clones plain objects, arrays, and Svelte 5 $state Proxy objects
+ * without throwing DataCloneError (unlike structuredClone on Proxies).
+ */
+export function clonePlain<T>(value: T): T {
+	if (value === null || typeof value !== 'object') {
+		return value;
+	}
+	if (Array.isArray(value)) {
+		return value.map((item) => clonePlain(item)) as unknown as T;
+	}
+	const out: Record<string, unknown> = {};
+	for (const key of Object.keys(value as Record<string, unknown>)) {
+		const val = (value as Record<string, unknown>)[key];
+		if (val !== undefined && typeof val !== 'function') {
+			out[key] = clonePlain(val);
+		}
+	}
+	return out as T;
+}
+
+export function getEstimatedNodeHeight(node: GraphNode, measuredHeights?: Map<string, number>): number {
+	const measured = measuredHeights?.get(node.id);
+	if (measured !== undefined && measured > 20) {
+		return measured;
+	}
+
+	const titleText = String(node.data?.exercise_name || node.data?.name || node.data?.title || node.data?.label || '');
+	const extraTitleLine = titleText.length > 30 ? 20 : 0;
+
 	switch (node.type) {
 		case 'dayBlock':
 			return Number(node.data?.height) || 500;
 		case 'start':
-			return 52;
+			return 122;
 		case 'dayEnd':
-			return 56;
+			return 108 + extraTitleLine;
 		case 'rest':
-			return 52;
+			return 108;
 		case 'superset':
-			return 130;
+			return 132 + extraTitleLine;
 		case 'exerciseBlock':
-		case 'exercise':
-			return 125;
+		case 'exercise': {
+			const hasSecondPillRow = Boolean(node.data?.max_load || node.data?.rest_seconds);
+			return (hasSecondPillRow ? 156 : 132) + extraTitleLine;
+		}
 		case 'exercise_timed':
-			return 105;
+			return 92 + extraTitleLine;
 		case 'ifFailed':
-			return 80;
+			return 92 + extraTitleLine;
 		case 'ifCondition':
-			return 85;
+			return 126 + extraTitleLine;
+		case 'adjustWeight':
+		case 'adjustTM':
+		case 'waveLoad':
+			return 108 + extraTitleLine;
+		case 'milestone':
+		case 'merge':
+		case 'switchCase':
+			return 94 + extraTitleLine;
 		default:
-			return 90;
+			return 108 + extraTitleLine;
 	}
 }
 
@@ -110,26 +152,33 @@ export function topologicalSort(nodeIds: string[], edges: GraphEdge[]): string[]
 
 /**
  * Organizes a WorkflowGraph into clean, readable vertical day columns (swimlanes) side-by-side.
- * Guarantees all exercise/rest/superset nodes are assigned to their day container without orphans.
+ * Guarantees all exercise/rest/superset nodes are assigned to their day container without orphans
+ * or card overlap, and safely handles Svelte 5 reactive Proxy inputs.
  */
 export function autoLayoutGraph(graph: WorkflowGraph, options: LayoutOptions = {}): WorkflowGraph {
 	const opts = { ...DEFAULT_OPTIONS, ...options };
-	const clonedGraph: WorkflowGraph = structuredClone(graph);
+	const measuredHeights = options.nodeHeights;
+	const clonedGraph: WorkflowGraph = clonePlain(graph);
 
 	const dayBlocks = clonedGraph.nodes.filter((n) => n.type === 'dayBlock');
 	const startNode = clonedGraph.nodes.find((n) => n.type === 'start');
 
-	// Sort day blocks naturally (Day 1, Day 2, Day 3...)
+	// Sort day blocks naturally (day_order, day_id, name)
 	dayBlocks.sort((a, b) => {
-		const labelA = String(a.data?.name || a.data?.label || a.id);
-		const labelB = String(b.data?.name || b.data?.label || b.id);
+		const orderA = Number(a.data?.day_order);
+		const orderB = Number(b.data?.day_order);
+		if (Number.isFinite(orderA) && Number.isFinite(orderB) && orderA !== orderB) {
+			return orderA - orderB;
+		}
+		const labelA = String(a.data?.day_id || a.data?.name || a.data?.label || a.id);
+		const labelB = String(b.data?.day_id || b.data?.name || b.data?.label || b.id);
 		return naturalCompare(labelA, labelB);
 	});
 
 	// If any node references a parentId whose dayBlock was removed, recover that container
 	for (const node of clonedGraph.nodes) {
 		if (node.type === 'dayBlock' || node.type === 'start') continue;
-		if (node.parentId && !dayBlocks.some((d) => d.id === node.parentId)) {
+		if (node.parentId && !dayBlocks.some((d) => d.id === node.parentId || d.data?.day_id === node.parentId)) {
 			const dName = node.parentId.includes('1') ? 'Day 1' : node.parentId.includes('2') ? 'Day 2' : 'Day 3';
 			const recoveredDay: GraphNode = {
 				id: node.parentId,
@@ -164,7 +213,7 @@ export function autoLayoutGraph(graph: WorkflowGraph, options: LayoutOptions = {
 	if (startNode) assignedNodeIds.add(startNode.id);
 	for (const db of dayBlocks) assignedNodeIds.add(db.id);
 
-	// Pass 1: Explicit parentId match
+	// Pass 1: Explicit parentId or day_id match
 	for (const db of dayBlocks) {
 		const dbDayId = db.data?.day_id || db.id;
 		const list = dayChildrenMap.get(db.id)!;
@@ -175,21 +224,23 @@ export function autoLayoutGraph(graph: WorkflowGraph, options: LayoutOptions = {
 			if (node.parentId === db.id || node.parentId === dbDayId) {
 				list.push(node.id);
 				assignedNodeIds.add(node.id);
+				node.parentId = db.id;
 				continue;
 			}
 
 			if (node.data?.day_id && (node.data.day_id === dbDayId || node.data.day_id === db.id)) {
 				list.push(node.id);
 				assignedNodeIds.add(node.id);
+				node.parentId = db.id;
 				continue;
 			}
 		}
 	}
 
-	// Pass 2: Graph connectivity (follow edges starting from dayBlock or dayEnd)
+	// Pass 2: Graph connectivity (follow outgoing & incoming edges within day boundaries)
+	const dayBlockIdSet = new Set(dayBlocks.map((d) => d.id));
 	for (let i = 0; i < dayBlocks.length; i++) {
 		const db = dayBlocks[i];
-		const nextDb = dayBlocks[i + 1];
 		const list = dayChildrenMap.get(db.id)!;
 
 		const queue = [db.id, ...list];
@@ -197,12 +248,13 @@ export function autoLayoutGraph(graph: WorkflowGraph, options: LayoutOptions = {
 
 		while (queue.length > 0) {
 			const curr = queue.shift()!;
-			const outgoing = clonedGraph.edges.filter((e) => e.source === curr);
+			const currNode = clonedGraph.nodes.find((n) => n.id === curr);
 
+			// Follow outgoing edges (do not cross into another dayBlock)
+			const outgoing = clonedGraph.edges.filter((e) => e.source === curr);
 			for (const edge of outgoing) {
 				const tgt = edge.target;
-				if (nextDb && tgt === nextDb.id) continue;
-				if (dayBlocks.some((d) => d.id === tgt)) continue;
+				if (dayBlockIdSet.has(tgt) || (startNode && tgt === startNode.id)) continue;
 
 				if (!visited.has(tgt) && !assignedNodeIds.has(tgt)) {
 					visited.add(tgt);
@@ -210,6 +262,45 @@ export function autoLayoutGraph(graph: WorkflowGraph, options: LayoutOptions = {
 					list.push(tgt);
 					queue.push(tgt);
 				}
+			}
+
+			// Also pull in unassigned predecessor nodes connected directly into a day's child
+			// (e.g. node added from palette and wired above an existing exercise)
+			if (curr !== db.id && currNode?.type !== 'dayBlock') {
+				const incoming = clonedGraph.edges.filter((e) => e.target === curr);
+				for (const edge of incoming) {
+					const src = edge.source;
+					if (dayBlockIdSet.has(src) || (startNode && src === startNode.id)) continue;
+					const srcNode = clonedGraph.nodes.find((n) => n.id === src);
+					if (srcNode?.type === 'dayEnd') continue;
+
+					if (!visited.has(src) && !assignedNodeIds.has(src)) {
+						visited.add(src);
+						assignedNodeIds.add(src);
+						list.push(src);
+						queue.push(src);
+					}
+				}
+			}
+		}
+	}
+
+	// Pass 2.5: Spatial containment (nodes visually dropped inside a dayBlock container)
+	for (const node of clonedGraph.nodes) {
+		if (assignedNodeIds.has(node.id)) continue;
+		for (const db of dayBlocks) {
+			const dbW = Number(db.data?.width) || opts.columnWidth;
+			const dbH = Number(db.data?.height) || 500;
+			if (
+				node.position.x >= db.position.x - 40 &&
+				node.position.x <= db.position.x + dbW + 40 &&
+				node.position.y >= db.position.y - 40 &&
+				node.position.y <= db.position.y + dbH + 40
+			) {
+				dayChildrenMap.get(db.id)!.push(node.id);
+				assignedNodeIds.add(node.id);
+				node.parentId = db.id;
+				break;
 			}
 		}
 	}
@@ -234,6 +325,7 @@ export function autoLayoutGraph(graph: WorkflowGraph, options: LayoutOptions = {
 
 	// Layout each day column
 	let currentDayX = opts.startX;
+	let firstDayWidth = opts.columnWidth;
 
 	for (let dayIndex = 0; dayIndex < dayBlocks.length; dayIndex++) {
 		const db = dayBlocks[dayIndex];
@@ -243,49 +335,6 @@ export function autoLayoutGraph(graph: WorkflowGraph, options: LayoutOptions = {
 		const childEdges = clonedGraph.edges.filter(
 			(e) => childIds.includes(e.source) && childIds.includes(e.target)
 		);
-
-		// Determine tracks (horizontal columns: track 0 = main, track 1 = side branch, etc.)
-		const tracks = new Map<string, number>();
-		for (const cid of childIds) {
-			tracks.set(cid, 0);
-		}
-
-		// Identify branches from nodes with multiple outgoing edges
-		for (const cid of childIds) {
-			const outgoing = childEdges.filter((e) => e.source === cid);
-			const currentTrack = tracks.get(cid) || 0;
-
-			if (outgoing.length >= 2) {
-				// The primary edge keeps current track (e.g. success, output, false, or first non-failed)
-				const primary = outgoing.find((e) => {
-					const h = (e.sourceHandle || '').toLowerCase();
-					return h === 'success' || h === 'false' || h === 'output' || h === 'default' || h === '';
-				}) || outgoing[0];
-
-				const secondaries = outgoing.filter((e) => e !== primary);
-				tracks.set(primary.target, currentTrack);
-
-				secondaries.forEach((e, idx) => {
-					tracks.set(e.target, currentTrack + idx + 1);
-				});
-			} else if (outgoing.length === 1) {
-				const tgt = outgoing[0].target;
-				const tgtNode = clonedGraph.nodes.find((n) => n.id === tgt);
-				if (tgtNode && (tgtNode.type === 'merge' || tgtNode.type === 'dayEnd')) {
-					tracks.set(tgt, 0);
-				} else if (!tracks.has(tgt) || tracks.get(tgt) === 0) {
-					tracks.set(tgt, currentTrack);
-				}
-			}
-		}
-
-		// Merge and dayEnd nodes always converge back to track 0
-		for (const cid of childIds) {
-			const node = clonedGraph.nodes.find((n) => n.id === cid);
-			if (node && (node.type === 'merge' || node.type === 'dayEnd')) {
-				tracks.set(cid, 0);
-			}
-		}
 
 		let sortedIds = topologicalSort(childIds, childEdges);
 
@@ -301,9 +350,61 @@ export function autoLayoutGraph(graph: WorkflowGraph, options: LayoutOptions = {
 			return 0;
 		});
 
+		// Determine tracks in TOPOLOGICAL order (track 0 = main, track 1 = side branch, etc.)
+		const tracks = new Map<string, number>();
+		for (const cid of sortedIds) {
+			tracks.set(cid, 0);
+		}
+
+		for (const cid of sortedIds) {
+			const node = clonedGraph.nodes.find((n) => n.id === cid);
+			if (node && (node.type === 'merge' || node.type === 'dayEnd')) {
+				tracks.set(cid, 0);
+			}
+
+			const outgoing = childEdges.filter((e) => e.source === cid);
+			const currentTrack = tracks.get(cid) || 0;
+
+			if (outgoing.length >= 2) {
+				// The primary edge keeps current track (success/false/output continues straight down)
+				const primary =
+					outgoing.find((e) => {
+						const h = (e.sourceHandle || '').toLowerCase();
+						return h === 'success' || h === 'false' || h === 'output' || h === 'default' || h === '';
+					}) || outgoing[0];
+
+				const secondaries = outgoing.filter((e) => e !== primary);
+				// Only keep primary on currentTrack if it isn't a merge node forced to 0
+				const primaryNode = clonedGraph.nodes.find((n) => n.id === primary.target);
+				if (primaryNode?.type === 'merge' || primaryNode?.type === 'dayEnd') {
+					tracks.set(primary.target, 0);
+				} else {
+					tracks.set(primary.target, currentTrack);
+				}
+
+				secondaries.forEach((e, idx) => {
+					const secNode = clonedGraph.nodes.find((n) => n.id === e.target);
+					if (secNode?.type !== 'merge' && secNode?.type !== 'dayEnd') {
+						tracks.set(e.target, currentTrack + idx + 1);
+					}
+				});
+			} else if (outgoing.length === 1) {
+				const tgt = outgoing[0].target;
+				const tgtNode = clonedGraph.nodes.find((n) => n.id === tgt);
+				const incomingToTgt = childEdges.filter((e) => e.target === tgt);
+				if (tgtNode && (tgtNode.type === 'merge' || tgtNode.type === 'dayEnd' || incomingToTgt.length > 1)) {
+					tracks.set(tgt, 0);
+				} else if (currentTrack > 0) {
+					// Continue side branch on same side track until merge
+					tracks.set(tgt, currentTrack);
+				}
+			}
+		}
+
 		const dayY = opts.startY;
+		const headerH = measuredHeights?.get(`${db.id}__header`) ?? opts.dayHeaderHeight;
 		const mainTrackX = currentDayX + (opts.columnWidth - opts.nodeWidth) / 2;
-		const trackSpacing = opts.nodeWidth + 40;
+		const trackSpacing = opts.nodeWidth + 50;
 
 		// Track last occupied bottom Y per track
 		const lastYByTrack = new Map<number, number>();
@@ -315,16 +416,16 @@ export function autoLayoutGraph(graph: WorkflowGraph, options: LayoutOptions = {
 			if (childNode.type === 'dayEnd') continue; // placed at the end
 
 			const track = tracks.get(cid) || 0;
-			const cardH = getEstimatedNodeHeight(childNode);
+			const cardH = getEstimatedNodeHeight(childNode, measuredHeights);
 
-			// Calculate minimum Y based on incoming predecessors in this day
-			let minY = dayY + 85;
+			// Calculate minimum Y clearly below the day header banner
+			let minY = dayY + headerH + 40;
 			const incoming = childEdges.filter((e) => e.target === cid);
 			for (const edge of incoming) {
 				const predPos = nodePositionMap.get(edge.source);
 				const predNode = clonedGraph.nodes.find((n) => n.id === edge.source);
 				if (predPos && predNode) {
-					const predH = getEstimatedNodeHeight(predNode);
+					const predH = getEstimatedNodeHeight(predNode, measuredHeights);
 					minY = Math.max(minY, predPos.y + predH + opts.nodeSpacingY);
 				}
 			}
@@ -343,12 +444,11 @@ export function autoLayoutGraph(graph: WorkflowGraph, options: LayoutOptions = {
 			lastYByTrack.set(track, minY + cardH);
 		}
 
-		// Align side-branch siblings (e.g. success on track 0 and failed on track 1 from same branching node)
+		// Align side-branch siblings cleanly on the same horizontal row
 		for (const cid of sortedIds) {
 			const childNode = clonedGraph.nodes.find((n) => n.id === cid);
 			if (!childNode || childNode.type === 'dayEnd') continue;
 
-			// If this node branches to multiple children
 			const outgoing = childEdges.filter((e) => e.source === cid);
 			if (outgoing.length >= 2) {
 				const targets = outgoing
@@ -360,38 +460,50 @@ export function autoLayoutGraph(graph: WorkflowGraph, options: LayoutOptions = {
 					for (const t of targets) {
 						t.position.y = maxY;
 						const track = tracks.get(t.id) || 0;
-						const cardH = getEstimatedNodeHeight(t);
-						lastYByTrack.set(track, maxY + cardH);
+						const cardH = getEstimatedNodeHeight(t, measuredHeights);
+						lastYByTrack.set(track, Math.max(lastYByTrack.get(track) || 0, maxY + cardH));
 						nodePositionMap.set(t.id, { x: t.position.x, y: maxY });
 					}
 				}
 			}
 		}
 
-		// Ensure all downstream nodes (such as merge points) are pushed below their predecessors after sibling alignment
+		// Ensure all downstream nodes & track siblings never overlap after alignment
 		let hasShift = true;
 		let shiftPasses = 0;
-		while (hasShift && shiftPasses < 10) {
+		while (hasShift && shiftPasses < 15) {
 			hasShift = false;
 			shiftPasses++;
+			const trackBottoms = new Map<number, number>();
+
 			for (const cid of sortedIds) {
 				const childNode = clonedGraph.nodes.find((n) => n.id === cid);
 				if (!childNode || childNode.type === 'dayEnd') continue;
 
-				const incoming = childEdges.filter((e) => e.target === cid);
+				const track = tracks.get(cid) || 0;
+				const cardH = getEstimatedNodeHeight(childNode, measuredHeights);
 				let requiredY = childNode.position.y;
+
+				const incoming = childEdges.filter((e) => e.target === cid);
 				for (const edge of incoming) {
 					const predNode = clonedGraph.nodes.find((n) => n.id === edge.source);
 					if (predNode) {
-						const predH = getEstimatedNodeHeight(predNode);
+						const predH = getEstimatedNodeHeight(predNode, measuredHeights);
 						requiredY = Math.max(requiredY, predNode.position.y + predH + opts.nodeSpacingY);
 					}
 				}
+
+				const prevSameTrackBottom = trackBottoms.get(track) || 0;
+				if (prevSameTrackBottom > 0) {
+					requiredY = Math.max(requiredY, prevSameTrackBottom + opts.nodeSpacingY);
+				}
+
 				if (requiredY > childNode.position.y) {
 					childNode.position.y = requiredY;
 					nodePositionMap.set(cid, childNode.position);
 					hasShift = true;
 				}
+				trackBottoms.set(track, childNode.position.y + cardH);
 			}
 		}
 
@@ -401,9 +513,10 @@ export function autoLayoutGraph(graph: WorkflowGraph, options: LayoutOptions = {
 			const otherChildNodes = clonedGraph.nodes.filter(
 				(n) => childIds.includes(n.id) && n.id !== dayEndNode.id
 			);
-			const maxBottomY = otherChildNodes.length > 0
-				? Math.max(...otherChildNodes.map((c) => c.position.y + getEstimatedNodeHeight(c)))
-				: dayY + 85;
+			const maxBottomY =
+				otherChildNodes.length > 0
+					? Math.max(...otherChildNodes.map((c) => c.position.y + getEstimatedNodeHeight(c, measuredHeights)))
+					: dayY + headerH + 40;
 
 			dayEndNode.position = {
 				x: mainTrackX,
@@ -415,15 +528,21 @@ export function autoLayoutGraph(graph: WorkflowGraph, options: LayoutOptions = {
 
 		// Calculate total dayBlock bounding box
 		const allChildNodes = clonedGraph.nodes.filter((n) => childIds.includes(n.id));
-		const maxChildRight = allChildNodes.length > 0
-			? Math.max(...allChildNodes.map((c) => c.position.x + opts.nodeWidth))
-			: currentDayX + opts.columnWidth;
-		const maxChildBottom = allChildNodes.length > 0
-			? Math.max(...allChildNodes.map((c) => c.position.y + getEstimatedNodeHeight(c)))
-			: dayY + 480;
+		const maxChildRight =
+			allChildNodes.length > 0
+				? Math.max(...allChildNodes.map((c) => c.position.x + opts.nodeWidth))
+				: currentDayX + opts.columnWidth;
+		const maxChildBottom =
+			allChildNodes.length > 0
+				? Math.max(...allChildNodes.map((c) => c.position.y + getEstimatedNodeHeight(c, measuredHeights)))
+				: dayY + 480;
 
 		const dayWidth = Math.max(opts.columnWidth, maxChildRight - currentDayX + 30);
-		const totalHeight = Math.max(480, maxChildBottom - dayY + 30);
+		const totalHeight = Math.max(480, maxChildBottom - dayY + 36);
+
+		if (dayIndex === 0) {
+			firstDayWidth = dayWidth;
+		}
 
 		db.position = { x: currentDayX, y: dayY };
 		db.data = {
@@ -435,11 +554,12 @@ export function autoLayoutGraph(graph: WorkflowGraph, options: LayoutOptions = {
 		currentDayX += dayWidth + opts.columnGap;
 	}
 
-	// Layout Start node above Day 1
+	// Layout Start node centered cleanly above Day 1
 	if (startNode) {
+		const startH = getEstimatedNodeHeight(startNode, measuredHeights);
 		startNode.position = {
-			x: opts.startX + (opts.columnWidth - 200) / 2,
-			y: 35
+			x: opts.startX + (firstDayWidth - 200) / 2,
+			y: Math.max(20, opts.startY - startH - 56)
 		};
 	}
 

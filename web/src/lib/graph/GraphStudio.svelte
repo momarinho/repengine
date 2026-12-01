@@ -8,7 +8,14 @@
 		type EvaluationResult,
 		NODE_CATALOG
 	} from './types';
-	import { autoLayoutGraph } from './autoLayout';
+	import { autoLayoutGraph, clonePlain, getEstimatedNodeHeight } from './autoLayout';
+	import {
+		EXERCISE_CATALOG,
+		EXERCISE_CATEGORIES,
+		CUSTOM_EXERCISE_VALUE,
+		findCatalogExerciseBySlug,
+		resolveExerciseSelectValue
+	} from './exercises';
 
 	interface Props {
 		workflowId: number;
@@ -18,11 +25,28 @@
 
 	let { workflowId, initialGraph, onSaveSuccess }: Props = $props();
 
-	// Reactive graph state
-	let graph = $state<WorkflowGraph>(structuredClone(initialGraph));
+	// Reactive graph state (use clonePlain so Svelte 5 Proxies never cause DataCloneError)
+	let graph = $state<WorkflowGraph>(clonePlain(initialGraph));
+	let measuredHeights = $state<Record<string, number>>({});
 	let selectedNodeIds = $state<Set<string>>(new Set());
+	const nodeById = $derived(new Map(graph.nodes.map((n) => [n.id, n])));
+	const dayBlockNodes = $derived(graph.nodes.filter((n) => n.type === 'dayBlock'));
+	const standardNodes = $derived(graph.nodes.filter((n) => n.type !== 'dayBlock'));
 	const selectedNodeId = $derived(selectedNodeIds.size === 1 ? Array.from(selectedNodeIds)[0] : null);
-	const selectedNode = $derived(selectedNodeId ? graph.nodes.find((n) => n.id === selectedNodeId) || null : null);
+	const selectedNode = $derived(selectedNodeId ? nodeById.get(selectedNodeId) || null : null);
+	const exerciseNameSuggestions = $derived.by(() => {
+		const seen = new Set<string>();
+		for (const n of standardNodes) {
+			for (const k of ['exercise_name', 'exercise_a_name', 'exercise_b_name']) {
+				const v = typeof n.data?.[k] === 'string' ? n.data[k].trim() : '';
+				if (v) seen.add(v);
+			}
+		}
+		for (const item of EXERCISE_CATALOG) {
+			seen.add(item.name);
+		}
+		return Array.from(seen);
+	});
 
 	let activeTab = $state<'studio' | 'simulator'>('studio');
 	let isSaving = $state(false);
@@ -89,28 +113,47 @@
 	}
 
 	function getNodeHeight(node: GraphNode): number {
-		switch (node.type) {
-			case 'dayBlock':
-				return Number(node.data?.height) || 500;
-			case 'start':
-				return 52;
-			case 'dayEnd':
-				return 56;
-			case 'rest':
-				return 52;
-			case 'superset':
-				return 130;
-			case 'exerciseBlock':
-			case 'exercise':
-				return 125;
-			case 'exercise_timed':
-				return 105;
-			case 'ifFailed':
-				return 80;
-			case 'ifCondition':
-				return 85;
-			default:
-				return 90;
+		if (node.type === 'dayBlock') {
+			return Number(node.data?.height) || 500;
+		}
+		const measured = measuredHeights[node.id];
+		if (measured !== undefined && measured > 20) {
+			return measured;
+		}
+		return getEstimatedNodeHeight(node);
+	}
+
+	function measureCanvasHeightsMap(): Map<string, number> {
+		const map = new Map<string, number>();
+		if (!canvasElement) return map;
+		for (const el of canvasElement.querySelectorAll<HTMLElement>('[data-node-id]')) {
+			const id = el.dataset.nodeId;
+			if (id && el.offsetHeight > 0) {
+				map.set(id, el.offsetHeight);
+			}
+		}
+		for (const el of canvasElement.querySelectorAll<HTMLElement>('[data-day-header]')) {
+			const id = el.dataset.dayHeader;
+			if (id && el.offsetHeight > 0) {
+				map.set(`${id}__header`, el.offsetHeight);
+			}
+		}
+		return map;
+	}
+
+	function refreshMeasuredHeights() {
+		const map = measureCanvasHeightsMap();
+		if (map.size === 0) return;
+		let changed = false;
+		const next: Record<string, number> = { ...measuredHeights };
+		for (const [k, v] of map.entries()) {
+			if (next[k] !== v) {
+				next[k] = v;
+				changed = true;
+			}
+		}
+		if (changed) {
+			measuredHeights = next;
 		}
 	}
 
@@ -155,77 +198,242 @@
 		}
 	}
 
-	function computeEdgePath(srcNode: GraphNode, tgtNode: GraphNode, edge: GraphEdge): string {
+	function getEdgeBranchLabel(handle?: string): string | undefined {
+		const h = (handle || '').toLowerCase();
+		if (h === 'true') return 'TRUE';
+		if (h === 'false') return 'FALSE';
+		if (h === 'success') return 'PASS';
+		if (h === 'failed') return 'FAIL';
+		return undefined;
+	}
+
+	function computeEdgeGeometry(
+		srcNode: GraphNode,
+		tgtNode: GraphNode,
+		edge: GraphEdge
+	): { d: string; label?: string; labelX?: number; labelY?: number } {
 		const srcW = getNodeWidth(srcNode);
 		const srcH = getNodeHeight(srcNode);
 		const tgtW = getNodeWidth(tgtNode);
 		const tgtH = getNodeHeight(tgtNode);
 
-		const isSideBranch = edge.sourceHandle === 'failed' || edge.sourceHandle === 'false' || edge.sourceHandle === 'right';
-
-		if (isSideBranch) {
-			const x1 = srcNode.position.x + srcW;
-			const y1 = srcNode.position.y + 40;
-			const x2 = tgtNode.position.x + tgtW / 2;
-			const y2 = tgtNode.position.y;
-			const dx = Math.max(30, Math.abs(x2 - x1) / 3);
-			const dy = Math.max(30, Math.abs(y2 - y1) / 2);
-			return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2} ${y2 - dy}, ${x2} ${y2}`;
-		}
+		const srcCenterX = srcNode.position.x + srcW / 2;
+		const tgtCenterX = tgtNode.position.x + tgtW / 2;
+		const branchLabel = getEdgeBranchLabel(edge.sourceHandle);
 
 		// 1. Edge originating from dayBlock container header to its first child
 		if (srcNode.type === 'dayBlock') {
-			const x1 = srcNode.position.x + srcW / 2;
-			const y1 = srcNode.position.y + 65; // bottom of day header banner
-			const x2 = tgtNode.position.x + tgtW / 2;
+			const headerH = measuredHeights[`${srcNode.id}__header`] ?? 112;
+			const x1 = srcCenterX;
+			const y1 = srcNode.position.y + headerH;
+			const x2 = tgtCenterX;
 			const y2 = tgtNode.position.y;
 			if (Math.abs(x1 - x2) < 8) {
-				return `M ${x1} ${y1} L ${x2} ${y2}`;
+				return { d: `M ${x1} ${y1} L ${x2} ${y2}` };
 			}
 			const dy = Math.max(20, Math.abs(y2 - y1) / 2);
-			return `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}`;
+			return { d: `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}` };
 		}
 
 		// 2. Edge targeting dayBlock (e.g. from start or previous dayEnd)
 		if (tgtNode.type === 'dayBlock') {
-			const x1 = srcNode.position.x + srcW / 2;
+			// Upward cross-day edge (e.g. Day 1 dayEnd -> Day 2 header):
+			// Route cleanly up through the vertical gutter between Day containers
+			if (srcNode.position.y > tgtNode.position.y && tgtNode.position.x > srcNode.position.x) {
+				const srcDay = srcNode.parentId ? nodeById.get(srcNode.parentId) || null : null;
+				const srcDayRight = srcDay
+					? srcDay.position.x + getNodeWidth(srcDay)
+					: srcNode.position.x + srcW;
+				const gutterX = Math.max(srcNode.position.x + srcW + 24, (srcDayRight + tgtNode.position.x) / 2);
+
+				const x1 = srcNode.position.x + srcW;
+				const y1 = srcNode.position.y + srcH / 2;
+				const x2 = tgtNode.position.x;
+				const y2 = tgtNode.position.y + 48;
+				const r = 18;
+				return {
+					d: `M ${x1} ${y1} L ${gutterX - r} ${y1} Q ${gutterX} ${y1} ${gutterX} ${y1 - r} L ${gutterX} ${y2 + r} Q ${gutterX} ${y2} ${gutterX + r} ${y2} L ${x2} ${y2}`
+				};
+			}
+
+			// Downward flow (e.g. Start -> Day 1)
+			const x1 = srcCenterX;
 			const y1 = srcNode.position.y + srcH;
-			const x2 = tgtNode.position.x + tgtW / 2;
-			const y2 = tgtNode.position.y; // top of day header
+			const x2 = tgtCenterX;
+			const y2 = tgtNode.position.y;
+			if (Math.abs(x1 - x2) < 8 && y2 > y1) {
+				return { d: `M ${x1} ${y1} L ${x2} ${y2}` };
+			}
 			const dy = Math.max(30, Math.abs(y2 - y1) / 2);
-			const dx = Math.abs(x2 - x1) / 2;
-			return `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}`;
+			return { d: `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}` };
 		}
 
-		// 3. Vertical flow within the same column: Target is below source and aligned
-		const isSameColumn = Math.abs((srcNode.position.x + srcW / 2) - (tgtNode.position.x + tgtW / 2)) < 15;
+		// 3. Side branch to the right (based on geometry, NOT guessed handle name)
+		if (tgtCenterX > srcCenterX + 40) {
+			const h = (edge.sourceHandle || '').toLowerCase();
+			let portOffsetY = srcH / 2;
+			if (srcNode.type === 'ifFailed' || srcNode.type === 'ifCondition') {
+				portOffsetY = h === 'success' || h === 'true' ? 24 : 48;
+			}
+			const x1 = srcNode.position.x + srcW;
+			const y1 = srcNode.position.y + portOffsetY;
+
+			// If target sits below our exit port, curve smoothly into its top input port
+			if (tgtNode.position.y >= y1 + 12) {
+				const x2 = tgtCenterX;
+				const y2 = tgtNode.position.y;
+
+				// Check if another node (e.g. a sibling on Track 1 row 1) sits horizontally across y1
+				const hasBlockingSideNode = standardNodes.some(
+					(n) =>
+						n.id !== srcNode.id &&
+						n.id !== tgtNode.id &&
+						n.position.x < x2 + 20 &&
+						n.position.x + getNodeWidth(n) > x1 &&
+						n.position.y - 10 <= y1 &&
+						n.position.y + getNodeHeight(n) + 10 >= y1
+				);
+
+				if (hasBlockingSideNode) {
+					// Drop down inside the 50px vertical corridor between columns until clearing the blocker
+					const corridorX = x1 + 25;
+					const approachY = Math.max(y1 + 24, y2 - 18);
+					return {
+						d: `M ${x1} ${y1} L ${corridorX - 10} ${y1} Q ${corridorX} ${y1} ${corridorX} ${y1 + 10} L ${corridorX} ${approachY - 10} Q ${corridorX} ${approachY} ${corridorX + 12} ${approachY} C ${x2 - 30} ${approachY}, ${x2} ${y2 - 24}, ${x2} ${y2}`,
+						label: branchLabel,
+						labelX: corridorX,
+						labelY: (y1 + approachY) / 2
+					};
+				}
+
+				const ctrlX = Math.max(x1 + 40, x2);
+				return {
+					d: `M ${x1} ${y1} C ${ctrlX} ${y1}, ${x2} ${y2 - 36}, ${x2} ${y2}`,
+					label: branchLabel,
+					labelX: x1 + (x2 - x1) * 0.45,
+					labelY: y1
+				};
+			}
+
+			// If target is on the same horizontal row, enter its left middle edge
+			const x2 = tgtNode.position.x;
+			const y2 = tgtNode.position.y + tgtH / 2;
+			const dx = Math.max(24, Math.abs(x2 - x1) / 2);
+			return {
+				d: `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`,
+				label: branchLabel,
+				labelX: (x1 + x2) / 2,
+				labelY: (y1 + y2) / 2
+			};
+		}
+
+		// 4. Converging branch back to the left (e.g. Track 1 -> Track 0 merge)
+		if (tgtCenterX < srcCenterX - 40) {
+			const x1 = srcCenterX;
+			const y1 = srcNode.position.y + srcH;
+			const x2 = tgtCenterX;
+			const y2 = tgtNode.position.y;
+
+			// Check if another node occupies Track 1 vertically between srcNode and tgtNode
+			const hasBlockingSibling = standardNodes.some(
+				(n) =>
+					n.id !== srcNode.id &&
+					n.id !== tgtNode.id &&
+					Math.abs(n.position.x - srcNode.position.x) < srcW * 0.6 &&
+					n.position.y >= y1 - 10 &&
+					n.position.y < y2
+			);
+
+			if (hasBlockingSibling) {
+				// Route cleanly along the vertical gutter between Track 0 and Track 1 so wire is never occluded
+				const gutterX = srcNode.position.x - 24;
+				const dropY = y1 + 16;
+				const arriveY = Math.max(dropY + 20, y2 - 20);
+				return {
+					d: `M ${x1} ${y1} L ${x1} ${dropY} Q ${x1} ${dropY + 12} ${gutterX + 12} ${dropY + 12} L ${gutterX + 12} ${dropY + 12} Q ${gutterX} ${dropY + 12} ${gutterX} ${dropY + 24} L ${gutterX} ${arriveY - 12} Q ${gutterX} ${arriveY} ${gutterX - 12} ${arriveY} C ${x2 + 40} ${arriveY}, ${x2} ${y2 - 20}, ${x2} ${y2}`
+				};
+			}
+
+			const dy = Math.max(30, Math.abs(y2 - y1) / 2);
+			return { d: `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}` };
+		}
+
+		// 5. Vertical flow within the same column: Target is below source and aligned
+		const isSameColumn = Math.abs(srcCenterX - tgtCenterX) < 15;
 		if (isSameColumn && tgtNode.position.y > srcNode.position.y) {
-			const x1 = srcNode.position.x + srcW / 2;
+			const x1 = srcCenterX;
 			const y1 = srcNode.position.y + srcH;
-			const x2 = tgtNode.position.x + tgtW / 2;
+			const x2 = tgtCenterX;
 			const y2 = tgtNode.position.y;
-			// Crisp straight vertical line between stacked cards
-			return `M ${x1} ${y1} L ${x2} ${y2}`;
+			return {
+				d: `M ${x1} ${y1} L ${x2} ${y2}`,
+				label: branchLabel,
+				labelX: x1,
+				labelY: (y1 + y2) / 2
+			};
 		}
 
-		// 4. Downstream flow across columns (e.g. from start node to day 1, or between offset nodes)
+		// 6. General downstream curve
 		if (tgtNode.position.y >= srcNode.position.y + srcH) {
-			const x1 = srcNode.position.x + srcW / 2;
+			const x1 = srcCenterX;
 			const y1 = srcNode.position.y + srcH;
-			const x2 = tgtNode.position.x + tgtW / 2;
+			const x2 = tgtCenterX;
 			const y2 = tgtNode.position.y;
 			const dy = Math.max(30, Math.abs(y2 - y1) / 2);
-			return `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}`;
+			return {
+				d: `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}`,
+				label: branchLabel,
+				labelX: (x1 + x2) / 2,
+				labelY: (y1 + y2) / 2
+			};
 		}
 
-		// 5. Cross-column upward flow (e.g. Day 1 dayEnd at bottom connecting across to Day 2 at top)
+		// 7. Upward / loopback fallback
 		const x1 = srcNode.position.x + srcW;
 		const y1 = srcNode.position.y + srcH / 2;
 		const x2 = tgtNode.position.x;
-		const y2 = tgtNode.position.y + (tgtNode.type === 'dayBlock' ? 35 : tgtH / 2);
+		const y2 = tgtNode.position.y + tgtH / 2;
 		const dx = Math.max(50, Math.abs(x2 - x1) / 2);
-		return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+		return { d: `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}` };
 	}
+
+	const renderedEdges = $derived.by(() => {
+		const map = nodeById;
+		const items: Array<{
+			id: string;
+			d: string;
+			strokeColor: string;
+			markerId: string;
+			isFailedBranch: boolean;
+			label?: string;
+			labelX?: number;
+			labelY?: number;
+		}> = [];
+		for (const edge of graph.edges) {
+			const srcNode = map.get(edge.source);
+			const tgtNode = map.get(edge.target);
+			if (!srcNode || !tgtNode) continue;
+			const geom = computeEdgeGeometry(srcNode, tgtNode, edge);
+			const handle = (edge.sourceHandle || '').toLowerCase();
+			const isFailedBranch = handle === 'failed' || handle === 'false';
+			const isSuccessBranch = handle === 'success' || handle === 'true';
+			items.push({
+				id: edge.id,
+				d: geom.d,
+				isFailedBranch,
+				strokeColor: isFailedBranch ? '#ffb4ab' : isSuccessBranch ? '#6dd58c' : '#e2b6ff',
+				markerId: isFailedBranch
+					? 'url(#edge-arrow-failed)'
+					: isSuccessBranch
+						? 'url(#edge-arrow-success)'
+						: 'url(#edge-arrow)',
+				label: geom.label,
+				labelX: geom.labelX,
+				labelY: geom.labelY
+			});
+		}
+		return items;
+	});
 
 	function fitView(padding = 60) {
 		if (graph.nodes.length === 0) return;
@@ -256,7 +464,14 @@
 
 		zoom = Math.round(targetZoom * 100) / 100;
 		panX = Math.round((canvasWidth - graphWidth * zoom) / 2 - minX * zoom);
-		panY = Math.round((canvasHeight - graphHeight * zoom) / 2 - minY * zoom);
+
+		// Keep top of tall multi-day workflows visible instead of pushing headers off-screen
+		const scaledHeight = graphHeight * zoom;
+		if (scaledHeight > canvasHeight - padding * 2) {
+			panY = Math.round(padding - minY * zoom);
+		} else {
+			panY = Math.round((canvasHeight - scaledHeight) / 2 - minY * zoom);
+		}
 	}
 
 	function zoomAtCenter(targetZoom: number) {
@@ -290,19 +505,17 @@
 	}
 
 	function layoutFullGraph() {
-		const newGraph = autoLayoutGraph(graph);
+		const nodeHeights = measureCanvasHeightsMap();
+		const snapshot = $state.snapshot(graph) as WorkflowGraph;
+		const newGraph = autoLayoutGraph(snapshot, { nodeHeights });
 
-		// Deep clone each node and edge to trigger fresh Svelte 5 reactivity
-		graph = {
-			...graph,
-			nodes: newGraph.nodes.map((n) => structuredClone(n)),
-			edges: newGraph.edges.map((e) => structuredClone(e))
-		};
-
+		graph = clonePlain(newGraph);
 		selectedNodeIds = new Set();
 		saveMessage = 'Layout organizado com sucesso!';
 		setTimeout(() => (saveMessage = null), 3000);
+
 		requestAnimationFrame(() => {
+			refreshMeasuredHeights();
 			fitView();
 		});
 	}
@@ -335,20 +548,22 @@
 
 	function copySelectedNodes() {
 		if (selectedNodeIds.size === 0) return;
-		clipboardNodes = graph.nodes
+		const snapshotNodes = $state.snapshot(graph.nodes) as GraphNode[];
+		clipboardNodes = snapshotNodes
 			.filter((n) => selectedNodeIds.has(n.id) && n.type !== 'start')
-			.map((n) => structuredClone(n));
+			.map((n) => clonePlain(n));
 	}
 
 	function pasteNodes() {
 		if (clipboardNodes.length === 0) return;
 		const newIds = new Set<string>();
+		const snapshotClipboard = $state.snapshot(clipboardNodes) as GraphNode[];
 
-		const pasted = clipboardNodes.map((n) => {
+		const pasted = snapshotClipboard.map((n) => {
 			const newId = `node_${n.type}_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
 			newIds.add(newId);
 			return {
-				...structuredClone(n),
+				...clonePlain(n),
 				id: newId,
 				position: {
 					x: n.position.x + 40,
@@ -478,17 +693,22 @@
 
 	onMount(() => {
 		// Detect if graph is in legacy flat single-line layout and auto-organize
+		const snapshot = $state.snapshot(graph) as WorkflowGraph;
 		const needsAutoLayout =
-			graph.nodes.length > 3 &&
-			(graph.nodes.some((n) => (n.type === 'exerciseBlock' || n.type === 'superset') && !n.parentId) ||
-				graph.nodes
+			snapshot.nodes.length > 3 &&
+			(snapshot.nodes.some((n) => (n.type === 'exerciseBlock' || n.type === 'superset') && !n.parentId) ||
+				snapshot.nodes
 					.filter((n) => n.type !== 'start')
 					.every((n, _, arr) => Math.abs(n.position.y - arr[0].position.y) < 40));
 
 		if (needsAutoLayout) {
-			graph = autoLayoutGraph(graph);
+			graph = clonePlain(autoLayoutGraph(snapshot));
 		}
-		fitView();
+
+		requestAnimationFrame(() => {
+			refreshMeasuredHeights();
+			fitView();
+		});
 		window.addEventListener('keydown', handleKeyDown);
 		window.addEventListener('keyup', handleKeyUp);
 		return () => {
@@ -529,15 +749,25 @@
 		}
 	}
 
-	function handleCanvasMouseMove(e: MouseEvent) {
+	let pendingMoveClientX = 0;
+	let pendingMoveClientY = 0;
+	let moveRafId: number | null = null;
+	let lastDragDx = NaN;
+	let lastDragDy = NaN;
+
+	function flushMouseMove() {
+		moveRafId = null;
+		const clientX = pendingMoveClientX;
+		const clientY = pendingMoveClientY;
+
 		if (isPanning) {
-			panX = e.clientX - startPanMouseX;
-			panY = e.clientY - startPanMouseY;
+			panX = clientX - startPanMouseX;
+			panY = clientY - startPanMouseY;
 		} else if (isBoxSelecting) {
 			if (!canvasElement) return;
 			const rect = canvasElement.getBoundingClientRect();
-			boxCurrentGraphX = (e.clientX - rect.left - panX) / zoom;
-			boxCurrentGraphY = (e.clientY - rect.top - panY) / zoom;
+			boxCurrentGraphX = (clientX - rect.left - panX) / zoom;
+			boxCurrentGraphY = (clientY - rect.top - panY) / zoom;
 
 			const minX = Math.min(boxStartGraphX, boxCurrentGraphX);
 			const maxX = Math.max(boxStartGraphX, boxCurrentGraphX);
@@ -551,20 +781,39 @@
 				const nodeRight = node.position.x + w;
 				const nodeBottom = node.position.y + h;
 
-				// Check overlap with marquee
 				if (node.position.x < maxX && nodeRight > minX && node.position.y < maxY && nodeBottom > minY) {
 					newSet.add(node.id);
 				}
 			}
-			selectedNodeIds = newSet;
+
+			// Avoid reactive Set churn when hovered selection set didn't change
+			let same = newSet.size === selectedNodeIds.size;
+			if (same) {
+				for (const id of newSet) {
+					if (!selectedNodeIds.has(id)) {
+						same = false;
+						break;
+					}
+				}
+			}
+			if (!same) {
+				selectedNodeIds = newSet;
+			}
 		} else if (draggingNodeId) {
-			const dx = (e.clientX - dragStartMouseX) / zoom;
-			const dy = (e.clientY - dragStartMouseY) / zoom;
+			const dx = (clientX - dragStartMouseX) / zoom;
+			const dy = (clientY - dragStartMouseY) / zoom;
 			const roundedDx = Math.round(dx / 10) * 10;
 			const roundedDy = Math.round(dy / 10) * 10;
 
+			if (roundedDx === lastDragDx && roundedDy === lastDragDy) {
+				return;
+			}
+			lastDragDx = roundedDx;
+			lastDragDy = roundedDy;
+
+			const map = nodeById;
 			for (const [nid, startPos] of dragStartNodePositions.entries()) {
-				const n = graph.nodes.find((item) => item.id === nid);
+				const n = map.get(nid);
 				if (n) {
 					n.position.x = startPos.x + roundedDx;
 					n.position.y = startPos.y + roundedDy;
@@ -573,12 +822,27 @@
 		} else if (connectingSourceNodeId) {
 			if (!canvasElement) return;
 			const rect = canvasElement.getBoundingClientRect();
-			connectMouseX = (e.clientX - rect.left - panX) / zoom;
-			connectMouseY = (e.clientY - rect.top - panY) / zoom;
+			connectMouseX = (clientX - rect.left - panX) / zoom;
+			connectMouseY = (clientY - rect.top - panY) / zoom;
+		}
+	}
+
+	function handleCanvasMouseMove(e: MouseEvent) {
+		if (!isPanning && !isBoxSelecting && !draggingNodeId && !connectingSourceNodeId) return;
+		pendingMoveClientX = e.clientX;
+		pendingMoveClientY = e.clientY;
+		if (moveRafId === null) {
+			moveRafId = requestAnimationFrame(flushMouseMove);
 		}
 	}
 
 	function handleCanvasMouseUp() {
+		if (moveRafId !== null) {
+			cancelAnimationFrame(moveRafId);
+			moveRafId = null;
+		}
+		lastDragDx = NaN;
+		lastDragDy = NaN;
 		isPanning = false;
 		isBoxSelecting = false;
 		draggingNodeId = null;
@@ -668,7 +932,7 @@
 
 	function addNodeFromPalette(meta: (typeof NODE_CATALOG)[0]) {
 		const newId = `node_${meta.type}_${Date.now()}`;
-		const data = structuredClone(meta.defaultData);
+		const data = clonePlain(meta.defaultData);
 
 		if (meta.type === 'dayBlock') {
 			const dayCount = graph.nodes.filter((n) => n.type === 'dayBlock').length;
@@ -689,6 +953,7 @@
 		};
 		graph.nodes.push(newNode);
 		selectedNodeIds = new Set([newId]);
+		requestAnimationFrame(() => refreshMeasuredHeights());
 	}
 
 	function addNodeToDay(dayId: string) {
@@ -700,7 +965,8 @@
 
 		const newId = `node_ex_${Date.now()}`;
 		const childX = day.position.x + 30;
-		const childY = lastChild ? lastChild.position.y + getNodeHeight(lastChild) + 36 : day.position.y + 85;
+		const headerH = measuredHeights[`${dayId}__header`] ?? 112;
+		const childY = lastChild ? lastChild.position.y + getNodeHeight(lastChild) + 44 : day.position.y + headerH + 40;
 
 		const newExercise: GraphNode = {
 			id: newId,
@@ -1055,11 +1321,11 @@
 
 				<!-- Zoom & Pan Layer -->
 				<div
-					class="absolute inset-0 origin-top-left transition-transform duration-75"
-					style="transform: translate({panX}px, {panY}px) scale({zoom});"
+					class="absolute inset-0 origin-top-left"
+					style="transform: translate3d({panX}px, {panY}px, 0) scale({zoom}); will-change: transform;"
 				>
 					<!-- 1. Day Containers Layer (Background Swimlanes) -->
-					{#each graph.nodes.filter((n) => n.type === 'dayBlock') as day (day.id)}
+					{#each dayBlockNodes as day (day.id)}
 						{@const isSelected = selectedNodeIds.has(day.id)}
 						{@const w = getNodeWidth(day)}
 						{@const h = getNodeHeight(day)}
@@ -1067,12 +1333,15 @@
 						<!-- svelte-ignore a11y_click_events_have_key_events -->
 						<!-- svelte-ignore a11y_no_static_element_interactions -->
 						<div
-							class="day-container absolute rounded-3xl border-2 border-dashed transition-all cursor-move select-none {isSelected ? 'border-secondary bg-secondary/15 shadow-2xl ring-2 ring-secondary/40' : 'border-outline-variant/30 bg-surface-container-lowest/40 hover:border-secondary/40'}"
+							class="day-container absolute rounded-3xl border-2 border-dashed transition-[border-color] cursor-move select-none {isSelected ? 'border-secondary bg-secondary/15 ring-2 ring-secondary/40' : 'border-outline-variant/30 bg-surface-container-lowest/40 hover:border-secondary/40'}"
 							style="left: {day.position.x}px; top: {day.position.y}px; width: {w}px; height: {h}px; z-index: 1;"
 							onmousedown={(e) => startNodeDrag(e, day.id)}
 						>
 							<!-- Day Header Banner matching Prototype StructureNode -->
-							<div class="day-header flex items-center justify-between gap-3 p-4 border-b border-outline-variant/20 bg-surface-container-low/80 rounded-t-3xl backdrop-blur-sm">
+							<div
+								data-day-header={day.id}
+								class="day-header flex items-center justify-between gap-3 p-4 border-b border-outline-variant/20 bg-surface-container-low/95 rounded-t-3xl"
+							>
 								<div class="flex items-center gap-3 min-w-0">
 									<div class="p-2 rounded-2xl bg-secondary/15 text-secondary border border-secondary/25 shadow-sm flex items-center justify-center shrink-0">
 										<span class="material-symbols-outlined text-xl">calendar_today</span>
@@ -1114,39 +1383,62 @@
 					{/each}
 
 					<!-- 2. Edges SVG & Marquee Selection Layer -->
-					<svg class="absolute inset-0 w-[8000px] h-[8000px] pointer-events-none overflow-visible" style="z-index: 5;">
+					<svg class="absolute top-0 left-0 w-px h-px pointer-events-none overflow-visible" style="z-index: 5;">
 						<defs>
-							<linearGradient id="edge-gradient" x1="0%" y1="0%" x2="0%" y2="100%">
-								<stop offset="0%" stop-color="#ffb1c3" />
-								<stop offset="100%" stop-color="#d8bafb" />
-							</linearGradient>
+							<marker id="edge-arrow" viewBox="0 0 10 10" refX="13" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+								<path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#e2b6ff" />
+							</marker>
+							<marker id="edge-arrow-success" viewBox="0 0 10 10" refX="13" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+								<path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#6dd58c" />
+							</marker>
+							<marker id="edge-arrow-failed" viewBox="0 0 10 10" refX="13" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+								<path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#ffb4ab" />
+							</marker>
 						</defs>
 
-						{#each graph.edges as edge (edge.id)}
-							{@const srcNode = graph.nodes.find((n) => n.id === edge.source)}
-							{@const tgtNode = graph.nodes.find((n) => n.id === edge.target)}
-							{#if srcNode && tgtNode}
-								{@const pathD = computeEdgePath(srcNode, tgtNode, edge)}
-								{@const isFailedBranch = edge.sourceHandle === 'failed' || edge.sourceHandle === 'false'}
-								{@const strokeColor = isFailedBranch ? '#ffb4ab' : 'url(#edge-gradient)'}
-
-								<!-- svelte-ignore a11y_click_events_have_key_events -->
-								<g class="pointer-events-auto cursor-pointer group" onclick={(e) => deleteEdge(edge.id, e)}>
-									<path
-										d={pathD}
-										fill="none"
-										stroke={strokeColor}
-										stroke-width="2.5"
-										stroke-linecap="round"
-										class="group-hover:stroke-error group-hover:stroke-[3.5] transition-all opacity-85 hover:opacity-100"
-									/>
-								</g>
-							{/if}
+						{#each renderedEdges as edge (edge.id)}
+							<!-- svelte-ignore a11y_click_events_have_key_events -->
+							<g class="pointer-events-auto cursor-pointer group" onclick={(e) => deleteEdge(edge.id, e)}>
+								<path d={edge.d} fill="none" stroke="transparent" stroke-width="14" />
+								<path
+									d={edge.d}
+									fill="none"
+									stroke={edge.strokeColor}
+									stroke-width="2.5"
+									stroke-linecap="round"
+									marker-end={edge.markerId}
+									class="group-hover:stroke-error group-hover:stroke-[3.5] opacity-95"
+								/>
+								{#if edge.label && edge.labelX !== undefined && edge.labelY !== undefined}
+									<g transform="translate({edge.labelX}, {edge.labelY})">
+										<rect
+											x="-20"
+											y="-9"
+											width="40"
+											height="18"
+											rx="6"
+											fill={edge.isFailedBranch ? '#410e0b' : '#1b2e27'}
+											stroke={edge.isFailedBranch ? '#ffb4ab' : '#6dd58c'}
+											stroke-width="1"
+										/>
+										<text
+											x="0"
+											y="3.5"
+											text-anchor="middle"
+											font-size="9"
+											font-weight="800"
+											fill={edge.isFailedBranch ? '#ffb4ab' : '#6dd58c'}
+										>
+											{edge.label}
+										</text>
+									</g>
+								{/if}
+							</g>
 						{/each}
 
 						<!-- Pending connection preview wire -->
 						{#if connectingSourceNodeId}
-							{@const srcNode = graph.nodes.find((n) => n.id === connectingSourceNodeId)}
+							{@const srcNode = nodeById.get(connectingSourceNodeId)}
 							{#if srcNode}
 								{@const srcW = getNodeWidth(srcNode)}
 								{@const srcH = getNodeHeight(srcNode)}
@@ -1184,14 +1476,15 @@
 					</svg>
 
 					<!-- 3. Standard Nodes Layer (Foreground Cards) -->
-					{#each graph.nodes.filter((n) => n.type !== 'dayBlock') as node (node.id)}
+					{#each standardNodes as node (node.id)}
 						{@const visual = getNodeVisual(node.type)}
 						{@const isSelected = selectedNodeIds.has(node.id)}
 						{@const w = getNodeWidth(node)}
 						<!-- svelte-ignore a11y_click_events_have_key_events -->
 						<!-- svelte-ignore a11y_no_static_element_interactions -->
 						<div
-							class="node-card absolute rounded-2xl bg-surface-container border {isSelected ? 'border-primary shadow-xl ring-2 ring-primary/50 ring-offset-2 ring-offset-background' : 'border-outline-variant/30 shadow-lg hover:border-outline-variant/60'} cursor-move transition-all select-none"
+							data-node-id={node.id}
+							class="node-card absolute rounded-2xl bg-surface-container border {isSelected ? 'border-primary shadow-md ring-2 ring-primary/50 ring-offset-2 ring-offset-background' : 'border-outline-variant/30 shadow-sm hover:border-outline-variant/60'} cursor-move transition-[border-color] select-none {isPanning ? 'pointer-events-none' : ''}"
 							style="left: {node.position.x}px; top: {node.position.y}px; width: {w}px; z-index: 10;"
 							onmousedown={(e) => startNodeDrag(e, node.id)}
 						>
@@ -1328,11 +1621,6 @@
 												{node.data.rest_seconds}s rest
 											</span>
 										{/if}
-										{#if node.data.max_load}
-											<span class="rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 px-1.5 py-0.5 font-bold text-[10px]">
-												Cap: {node.data.max_load}kg
-											</span>
-										{/if}
 									</div>
 								{:else if node.type === 'superset'}
 									<div class="space-y-0.5 text-xs pt-0.5">
@@ -1424,6 +1712,69 @@
 					</div>
 
 					<div class="space-y-4 text-xs">
+						<datalist id="graph-exercise-names">
+							{#each exerciseNameSuggestions as suggestion}
+								<option value={suggestion}></option>
+							{/each}
+						</datalist>
+
+						{#snippet exerciseSelector(label: string, nameKey: string, slugKey: string, isTimed: boolean)}
+							{@const currentName = String(selectedNode?.data?.[nameKey] ?? '')}
+							{@const currentSlug = selectedNode?.data?.[slugKey] ? String(selectedNode.data[slugKey]) : undefined}
+							{@const selectVal = resolveExerciseSelectValue(currentName, currentSlug)}
+							{@const catalogEntry = selectVal && selectVal !== CUSTOM_EXERCISE_VALUE ? findCatalogExerciseBySlug(selectVal) : undefined}
+							<div class="space-y-1.5">
+								<span class="text-on-surface-variant block font-medium">{label}</span>
+								<select
+									value={selectVal}
+									onchange={(e) => {
+										if (!selectedNode) return;
+										const val = (e.currentTarget as HTMLSelectElement).value;
+										if (val === CUSTOM_EXERCISE_VALUE) {
+											selectedNode.data[slugKey] = 'custom';
+										} else if (val === '') {
+											selectedNode.data[nameKey] = '';
+											selectedNode.data[slugKey] = '';
+										} else {
+											const picked = findCatalogExerciseBySlug(val);
+											if (picked) {
+												selectedNode.data[nameKey] = picked.name;
+												selectedNode.data[slugKey] = picked.slug;
+												if (isTimed && picked.defaultDuration && !selectedNode.data.duration) {
+													selectedNode.data.duration = picked.defaultDuration;
+												}
+											}
+										}
+									}}
+									class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-semibold"
+								>
+									<option value="">-- Select exercise --</option>
+									{#each EXERCISE_CATEGORIES as category}
+										<optgroup label={category}>
+											{#each EXERCISE_CATALOG.filter((item) => item.category === category) as item (item.slug)}
+												<option value={item.slug}>{item.name}</option>
+											{/each}
+										</optgroup>
+									{/each}
+									<option value={CUSTOM_EXERCISE_VALUE}>Custom (type name)...</option>
+								</select>
+
+								{#if selectVal === CUSTOM_EXERCISE_VALUE}
+									<input
+										type="text"
+										bind:value={selectedNode!.data[nameKey]}
+										placeholder="Custom exercise name..."
+										class="w-full bg-surface-container-high border border-primary/40 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-bold"
+									/>
+								{:else if catalogEntry}
+									<div class="flex items-center justify-between text-[10px] text-on-surface-variant/80 px-1">
+										<span class="uppercase tracking-wider">{catalogEntry.equipment}</span>
+										<span class="font-mono text-primary/80">id: {catalogEntry.slug}</span>
+									</div>
+								{/if}
+							</div>
+						{/snippet}
+
 						<div>
 							<span class="text-on-surface-variant block mb-1 font-medium">Node Type</span>
 							<input type="text" disabled value={selectedNode.type} class="w-full bg-surface-container border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface-variant font-mono" />
@@ -1448,17 +1799,14 @@
 							</div>
 
 						{:else if selectedNode.type === 'exerciseBlock' || selectedNode.type === 'exercise'}
-							<div>
-								<span class="text-on-surface-variant block mb-1 font-medium">Exercise Name</span>
-								<input type="text" bind:value={selectedNode.data.exercise_name} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-bold" />
-							</div>
+							{@render exerciseSelector('Exercise', 'exercise_name', 'exercise_slug', false)}
 							<div class="grid grid-cols-2 gap-2">
 								<div>
 									<span class="text-on-surface-variant block mb-1 font-medium">Sets</span>
 									<input type="number" bind:value={selectedNode.data.sets} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
 								</div>
 								<div>
-									<span class="text-on-surface-variant block mb-1 font-medium">Reps</span>
+									<span class="text-on-surface-variant block mb-1 font-medium">Reps (e.g. 5 or 8-12)</span>
 									<input type="text" bind:value={selectedNode.data.reps} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
 								</div>
 							</div>
@@ -1468,36 +1816,81 @@
 									<input type="number" step="0.5" bind:value={selectedNode.data.target_load} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-primary font-bold focus:border-primary" />
 								</div>
 								<div>
-									<span class="text-on-surface-variant block mb-1 font-medium">Plate Cap (kg)</span>
-									<input type="number" step="0.5" bind:value={selectedNode.data.max_load} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-amber-300 font-bold focus:border-primary" placeholder="72" />
+									<span class="text-on-surface-variant block mb-1 font-medium">Rest Seconds</span>
+									<input type="number" bind:value={selectedNode.data.rest_seconds} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
 								</div>
 							</div>
-							<div class="grid grid-cols-2 gap-2">
-								<div>
-									<span class="text-on-surface-variant block mb-1 font-medium">Min Reps</span>
-									<input type="number" bind:value={selectedNode.data.min_reps} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
-								</div>
-								<div>
-									<span class="text-on-surface-variant block mb-1 font-medium">Max Reps</span>
-									<input type="number" bind:value={selectedNode.data.max_reps} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
-								</div>
+							<div class="p-2.5 rounded-xl bg-surface-container border border-outline-variant/20 text-[11px] text-on-surface-variant">
+								Progressão e limites de carga são configurados conectando nós de <span class="text-amber-300 font-semibold">Flow Control</span> e <span class="text-emerald-300 font-semibold">Progression</span> após este exercício.
+							</div>
+
+						{:else if selectedNode.type === 'exercise_timed'}
+							{@render exerciseSelector('Timed Exercise', 'exercise_name', 'exercise_slug', true)}
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Duration (seconds)</span>
+								<input type="number" bind:value={selectedNode.data.duration} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
 							</div>
 							<div>
-								<span class="text-on-surface-variant block mb-1 font-medium">Rest Seconds</span>
-								<input type="number" bind:value={selectedNode.data.rest_seconds} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
+								<span class="text-on-surface-variant block mb-1 font-medium">Notes</span>
+								<textarea rows="3" bind:value={selectedNode.data.notes} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary"></textarea>
+							</div>
+
+						{:else if selectedNode.type === 'rest'}
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Rest Duration (seconds)</span>
+								<input
+									type="number"
+									value={selectedNode.data.duration_seconds ?? selectedNode.data.duration ?? selectedNode.data.rest_seconds ?? 90}
+									oninput={(e) => {
+										const sec = Number((e.currentTarget as HTMLInputElement).value) || 0;
+										selectedNode.data.duration_seconds = sec;
+										selectedNode.data.duration = sec;
+										selectedNode.data.rest_seconds = sec;
+									}}
+									class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-bold"
+								/>
 							</div>
 
 						{:else if selectedNode.type === 'superset'}
 							<div>
-								<span class="text-on-surface-variant block mb-1 font-medium">Exercise A</span>
-								<input type="text" bind:value={selectedNode.data.exercise_a_name} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
+								<span class="text-on-surface-variant block mb-1 font-medium">Superset Title</span>
+								<input type="text" bind:value={selectedNode.data.name} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-bold" />
 							</div>
-							<div>
-								<span class="text-on-surface-variant block mb-1 font-medium">Exercise B</span>
-								<input type="text" bind:value={selectedNode.data.exercise_b_name} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
+							<div class="grid grid-cols-2 gap-2">
+								<div>
+									<span class="text-on-surface-variant block mb-1 font-medium">Sets</span>
+									<input type="number" bind:value={selectedNode.data.sets} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
+								</div>
+								<div>
+									<span class="text-on-surface-variant block mb-1 font-medium">Rest (sec)</span>
+									<input type="number" bind:value={selectedNode.data.rest_seconds} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
+								</div>
+							</div>
+							<div class="p-2.5 rounded-xl bg-surface-container border border-outline-variant/20 space-y-2">
+								<div class="text-[10px] font-bold uppercase tracking-wider text-primary">Exercise A</div>
+								{@render exerciseSelector('Select A', 'exercise_a_name', 'exercise_a_slug', false)}
+								<div class="grid grid-cols-2 gap-1.5">
+									<input type="text" bind:value={selectedNode.data.reps_a} placeholder="5-8" title="Reps A" class="w-full bg-surface-container-high border border-outline-variant/30 rounded-lg px-2 py-1 text-on-surface" />
+									<input type="number" step="0.5" bind:value={selectedNode.data.start_load_a} placeholder="kg" title="Load A" class="w-full bg-surface-container-high border border-outline-variant/30 rounded-lg px-2 py-1 text-primary font-bold" />
+								</div>
+							</div>
+							<div class="p-2.5 rounded-xl bg-surface-container border border-outline-variant/20 space-y-2">
+								<div class="text-[10px] font-bold uppercase tracking-wider text-secondary">Exercise B</div>
+								{@render exerciseSelector('Select B', 'exercise_b_name', 'exercise_b_slug', false)}
+								<div class="grid grid-cols-2 gap-1.5">
+									<input type="text" bind:value={selectedNode.data.reps_b} placeholder="5-8" title="Reps B" class="w-full bg-surface-container-high border border-outline-variant/30 rounded-lg px-2 py-1 text-on-surface" />
+									<input type="number" step="0.5" bind:value={selectedNode.data.start_load_b} placeholder="kg" title="Load B" class="w-full bg-surface-container-high border border-outline-variant/30 rounded-lg px-2 py-1 text-primary font-bold" />
+								</div>
+							</div>
+							<div class="p-2.5 rounded-xl bg-surface-container border border-outline-variant/20 text-[11px] text-on-surface-variant">
+								Progressão e limites de carga são configurados conectando nós de <span class="text-amber-300 font-semibold">Flow Control</span> e <span class="text-emerald-300 font-semibold">Progression</span> após o superset.
 							</div>
 
 						{:else if selectedNode.type === 'ifCondition'}
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Condition Label</span>
+								<input type="text" bind:value={selectedNode.data.name} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" placeholder="Deadlift >= 72kg?" />
+							</div>
 							<div>
 								<span class="text-on-surface-variant block mb-1 font-medium">Left Operand</span>
 								<input type="text" bind:value={selectedNode.data.left_operand} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-mono" placeholder="signal.rpe" />
@@ -1518,14 +1911,86 @@
 								<input type="text" bind:value={selectedNode.data.right_operand} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-mono" placeholder="8.5" />
 							</div>
 
+						{:else if selectedNode.type === 'ifFailed'}
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Question Label</span>
+								<input type="text" bind:value={selectedNode.data.name} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" placeholder="Hit target reps?" />
+							</div>
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Exercise Name (optional)</span>
+								<input type="text" list="graph-exercise-names" bind:value={selectedNode.data.exercise_name} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" placeholder="Deadlift" />
+							</div>
+
+						{:else if selectedNode.type === 'switchCase'}
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Label</span>
+								<input type="text" bind:value={selectedNode.data.name} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
+							</div>
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Variable Key</span>
+								<input type="text" bind:value={selectedNode.data.variable_key} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-mono" placeholder="stage" />
+							</div>
+
+						{:else if selectedNode.type === 'milestone'}
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Milestone Title</span>
+								<input type="text" bind:value={selectedNode.data.title} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-bold" />
+							</div>
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Description</span>
+								<textarea rows="3" bind:value={selectedNode.data.description} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary"></textarea>
+							</div>
+
+						{:else if selectedNode.type === 'merge'}
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Merge Label</span>
+								<input type="text" bind:value={selectedNode.data.name} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" placeholder="Continue" />
+							</div>
+
 						{:else if selectedNode.type === 'adjustWeight'}
 							<div>
 								<span class="text-on-surface-variant block mb-1 font-medium">Target Exercise Name</span>
-								<input type="text" bind:value={selectedNode.data.exercise_name} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-bold" />
+								<input type="text" list="graph-exercise-names" bind:value={selectedNode.data.exercise_name} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-bold" />
+							</div>
+							<div class="grid grid-cols-2 gap-2">
+								<div>
+									<span class="text-on-surface-variant block mb-1 font-medium">Weight Delta (kg)</span>
+									<input type="number" step="0.5" bind:value={selectedNode.data.delta} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-emerald-300 font-bold focus:border-primary" />
+								</div>
+								<div>
+									<span class="text-on-surface-variant block mb-1 font-medium">Equipment Cap (kg)</span>
+									<input type="number" step="0.5" bind:value={selectedNode.data.equipment_cap} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-amber-300 font-bold focus:border-primary" placeholder="72" />
+								</div>
+							</div>
+
+						{:else if selectedNode.type === 'adjustTM'}
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Lift Name</span>
+								<input type="text" list="graph-exercise-names" bind:value={selectedNode.data.lift_name} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-bold" />
 							</div>
 							<div>
-								<span class="text-on-surface-variant block mb-1 font-medium">Weight Delta (kg)</span>
+								<span class="text-on-surface-variant block mb-1 font-medium">TM Delta (kg)</span>
 								<input type="number" step="0.5" bind:value={selectedNode.data.delta} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-emerald-300 font-bold focus:border-primary" />
+							</div>
+
+						{:else if selectedNode.type === 'changeStage'}
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Exercise Name</span>
+								<input type="text" list="graph-exercise-names" bind:value={selectedNode.data.exercise_name} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-bold" />
+							</div>
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">New Stage</span>
+								<input type="text" bind:value={selectedNode.data.new_stage} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-mono" placeholder="stage_2" />
+							</div>
+							<div class="grid grid-cols-2 gap-2">
+								<div>
+									<span class="text-on-surface-variant block mb-1 font-medium">Sets</span>
+									<input type="number" bind:value={selectedNode.data.sets} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
+								</div>
+								<div>
+									<span class="text-on-surface-variant block mb-1 font-medium">Reps</span>
+									<input type="text" bind:value={selectedNode.data.reps} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
+								</div>
 							</div>
 
 						{:else if selectedNode.type === 'waveLoad'}
@@ -1533,9 +1998,63 @@
 								<span class="text-on-surface-variant block mb-1 font-medium">Base Variable</span>
 								<input type="text" bind:value={selectedNode.data.base_variable} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-mono" placeholder="tm_bench" />
 							</div>
+							<div class="grid grid-cols-2 gap-2">
+								<div>
+									<span class="text-on-surface-variant block mb-1 font-medium">Percentage (%)</span>
+									<input type="number" step="0.5" bind:value={selectedNode.data.percentage} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-tertiary font-bold focus:border-primary" placeholder="85" />
+								</div>
+								<div>
+									<span class="text-on-surface-variant block mb-1 font-medium">Round To (kg)</span>
+									<input type="number" step="0.5" bind:value={selectedNode.data.round_to} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" placeholder="2.5" />
+								</div>
+							</div>
+
+						{:else if selectedNode.type === 'deload'}
 							<div>
-								<span class="text-on-surface-variant block mb-1 font-medium">Percentage (%)</span>
-								<input type="number" step="0.5" bind:value={selectedNode.data.percentage} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-tertiary font-bold focus:border-primary" placeholder="85" />
+								<span class="text-on-surface-variant block mb-1 font-medium">Exercise Name (or "all")</span>
+								<input type="text" list="graph-exercise-names" bind:value={selectedNode.data.exercise_name} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" placeholder="all" />
+							</div>
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Reduction (%)</span>
+								<input type="number" step="1" bind:value={selectedNode.data.reduction_percentage} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-tertiary font-bold focus:border-primary" placeholder="15" />
+							</div>
+
+						{:else if selectedNode.type === 'testMax'}
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Exercise Name</span>
+								<input type="text" list="graph-exercise-names" bind:value={selectedNode.data.exercise_name} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
+							</div>
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">1RM Formula</span>
+								<select bind:value={selectedNode.data.formula} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary">
+									<option value="epley">Epley</option>
+									<option value="brzycki">Brzycki</option>
+								</select>
+							</div>
+
+						{:else if selectedNode.type === 'dayEnd'}
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Label</span>
+								<input type="text" bind:value={selectedNode.data.label} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" placeholder="Day Complete" />
+							</div>
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Next Day ID</span>
+								<input type="text" bind:value={selectedNode.data.next_day_id} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-mono" placeholder="day_2" />
+							</div>
+
+						{:else if selectedNode.type === 'start'}
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Barbell Plate Cap (kg)</span>
+								<input
+									type="number"
+									step="0.5"
+									value={selectedNode.data.equipment_caps?.barbell ?? 72}
+									oninput={(e) => {
+										const cap = Number((e.currentTarget as HTMLInputElement).value) || 0;
+										selectedNode.data.equipment_caps = { ...(selectedNode.data.equipment_caps || {}), barbell: cap };
+									}}
+									class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-amber-300 font-bold focus:border-primary"
+								/>
 							</div>
 						{/if}
 					</div>

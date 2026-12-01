@@ -790,8 +790,22 @@ func TestRecommendedHomeGymGraph_ValidationAndBranching(t *testing.T) {
 		t.Errorf("expected Deadlift load 50.0, got %f", evalRes.NextState.ExerciseStates["Deadlift"].Load)
 	}
 
-	// 4. Evaluation on failed reps (repeat load)
-	failRes, err := EvaluateSession(graph, state, []WorkoutSessionLog{
+	// 4. Evaluation on mixed superset outcome (Ring Push-Up passes +2.5kg while Deadlift fails and repeats 45.0kg)
+	mixedState := &GraphState{
+		CurrentDayID: "day_1",
+		ExerciseStates: map[string]ExerciseState{
+			"Ring Push-Up (Controlled Depth)": {Load: 10.0},
+			"Deadlift":                        {Load: 45.0},
+		},
+	}
+	failRes, err := EvaluateSession(graph, mixedState, []WorkoutSessionLog{
+		{
+			ExerciseName:   "Ring Push-Up (Controlled Depth)",
+			ActualLoad:     10.0,
+			SetsCompleted:  3,
+			SetsPrescribed: 3,
+			Failed:         false,
+		},
 		{
 			ExerciseName:   "Deadlift",
 			ActualLoad:     45.0,
@@ -801,13 +815,236 @@ func TestRecommendedHomeGymGraph_ValidationAndBranching(t *testing.T) {
 		},
 	})
 	if err != nil {
-		t.Fatalf("EvaluateSession on failure failed: %v", err)
+		t.Fatalf("EvaluateSession on mixed superset outcome failed: %v", err)
+	}
+	if failRes.NextState.ExerciseStates["Ring Push-Up (Controlled Depth)"].Load != 12.5 {
+		t.Errorf("expected Ring Push-Up load to progress to 12.5, got %f", failRes.NextState.ExerciseStates["Ring Push-Up (Controlled Depth)"].Load)
 	}
 	if failRes.NextState.ExerciseStates["Deadlift"].Load != 45.0 {
 		t.Errorf("expected Deadlift load to repeat at 45.0, got %f", failRes.NextState.ExerciseStates["Deadlift"].Load)
 	}
+
+	// 5. Bidirectional conversion to blocks preserves all 35 blocks across all 3 days
+	blocks := ConvertGraphToBlocks(graph)
+	if len(blocks) < 35 {
+		t.Fatalf("expected at least 35 blocks from ConvertGraphToBlocks, got %d", len(blocks))
+	}
+
+	// Verify d1_super_1 keeps A/B increments distinct and does not leak Deadlift 72kg cap onto Ring Push-Up
+	for _, b := range blocks {
+		if b.NodeTypeSlug == "superset" && b.Data["node_id"] == "d1_super_1" {
+			if maxA, ok := ToFloat64(b.Data["max_load_a"]); ok && maxA > 0 {
+				t.Errorf("expected Ring Push-Up max_load_a not to inherit Deadlift cap, got %f", maxA)
+			}
+			if maxB, ok := ToFloat64(b.Data["max_load_b"]); !ok || maxB != 72.0 {
+				t.Errorf("expected Deadlift max_load_b=72.0, got %v", b.Data["max_load_b"])
+			}
+		}
+	}
+
+	// Count sections and exercises in Day 1
+	var day1Blocks []LegacyBlock
+	currentDay := 0
+	for _, b := range blocks {
+		if b.NodeTypeSlug == "section" {
+			currentDay++
+		}
+		if currentDay == 1 {
+			day1Blocks = append(day1Blocks, b)
+		}
+	}
+	if len(day1Blocks) < 11 {
+		t.Fatalf("expected at least 11 blocks in Day 1, got %d", len(day1Blocks))
+	}
 }
 
+func TestConvertGraphToBlocks_SynthesizesProgressionFromDownstreamNodes(t *testing.T) {
+	graph := &WorkflowGraph{
+		Version: "2.0",
+		Name:    "Pure Exercise Nodes Test",
+		Nodes: []Node{
+			{ID: "start", Type: NodeStart},
+			{ID: "d1", Type: NodeDayBlock, Data: map[string]any{"day_id": "day_1", "name": "Day 1"}},
+			{
+				ID:       "ex_dl",
+				Type:     NodeExerciseBlock,
+				ParentID: "d1",
+				Data: map[string]any{
+					"exercise_name": "Deadlift",
+					"sets":          3,
+					"reps":          "3-5",
+					"target_load":   50.0,
+				},
+			},
+			{ID: "chk_dl", Type: NodeIfFailed, ParentID: "d1", Data: map[string]any{"exercise_name": "Deadlift"}},
+			{ID: "adj_dl", Type: NodeAdjustWeight, ParentID: "d1", Data: map[string]any{"exercise_name": "Deadlift", "delta": 5.0, "equipment_cap": 72.0}},
+			{
+				ID:       "ex_core",
+				Type:     NodeExerciseBlock,
+				ParentID: "d1",
+				Data: map[string]any{
+					"exercise_name": "Plank",
+					"sets":          3,
+					"reps":          "60",
+					"target_load":   0.0,
+				},
+			},
+		},
+		Edges: []Edge{
+			{ID: "e0", Source: "start", Target: "d1"},
+			{ID: "e1", Source: "d1", Target: "ex_dl"},
+			{ID: "e2", Source: "ex_dl", Target: "chk_dl"},
+			{ID: "e3", Source: "chk_dl", Target: "adj_dl", SourceHandle: "success"},
+			{ID: "e4", Source: "adj_dl", Target: "ex_core"},
+		},
+	}
 
+	blocks := ConvertGraphToBlocks(graph)
+	if len(blocks) != 3 {
+		t.Fatalf("expected 3 blocks (section + 2 exercises), got %d", len(blocks))
+	}
 
+	dlBlock := blocks[1]
+	if inc, ok := ToFloat64(dlBlock.Data["increment"]); !ok || inc != 5.0 {
+		t.Errorf("expected Deadlift increment 5.0 synthesized from adjustWeight, got %v", dlBlock.Data["increment"])
+	}
+	if capVal, ok := ToFloat64(dlBlock.Data["max_load"]); !ok || capVal != 72.0 {
+		t.Errorf("expected Deadlift max_load 72.0 synthesized from adjustWeight, got %v", dlBlock.Data["max_load"])
+	}
+	prog, ok := dlBlock.Data["progression"].(map[string]any)
+	if !ok || prog["type"] != "double" {
+		t.Errorf("expected synthesized double progression map, got %v", dlBlock.Data["progression"])
+	}
 
+	coreBlock := blocks[2]
+	if _, hasProg := coreBlock.Data["progression"]; hasProg {
+		t.Errorf("expected standalone exercise with no downstream adjustWeight not to synthesize hidden progression, got %v", coreBlock.Data["progression"])
+	}
+}
+
+func TestConvertBlocksToGraph_GeneratesProgressionAndWaveNodes(t *testing.T) {
+	blocks := []LegacyBlock{
+		{
+			ID:           1,
+			NodeTypeSlug: "section",
+			Position:     0,
+			Data:         map[string]any{"kind": "day", "title": "Day 1 - Full Template Coverage"},
+		},
+		{
+			ID:           2,
+			NodeTypeSlug: "exercise",
+			Position:     1,
+			Data: map[string]any{
+				"exercise_name": "Goblet Squat",
+				"sets":          3,
+				"reps":          "8-12",
+				"load_value":    16.0,
+				"progression": map[string]any{
+					"type":      "double",
+					"increment": 2.5,
+				},
+			},
+		},
+		{
+			ID:           3,
+			NodeTypeSlug: "exercise",
+			Position:     2,
+			Data: map[string]any{
+				"exercise_name": "Barbell Squat",
+				"sets":          5,
+				"reps":          "3+",
+				"load_value":    60.0,
+				"progression": map[string]any{
+					"rule":          "gzclp_hypertrophy_t1",
+					"type":          "linear",
+					"increment":     2.5,
+					"fail_sequence": "5x3+ -> 6x2+",
+				},
+			},
+		},
+		{
+			ID:           4,
+			NodeTypeSlug: "exercise",
+			Position:     3,
+			Data: map[string]any{
+				"exercise_name": "Lat Pulldown",
+				"sets":          3,
+				"reps":          "15+",
+				"load_value":    40.0,
+				"progression": map[string]any{
+					"rule":           "gzclp_hypertrophy_t3",
+					"type":           "linear",
+					"increment":      2.5,
+					"min_amrap_reps": 20,
+				},
+			},
+		},
+		{
+			ID:           5,
+			NodeTypeSlug: "superset",
+			Position:     4,
+			Data: map[string]any{
+				"name":            "Superset: Pull-Up & Squat",
+				"exercise_a_name": "Pull-Up",
+				"exercise_b_name": "Squat",
+				"sets":            3,
+				"reps_a":          "5-8",
+				"reps_b":          "5-8",
+				"start_load_b":    40.0,
+				"increment_b":     5.0,
+			},
+		},
+		{
+			ID:           6,
+			NodeTypeSlug: "wave",
+			Position:     5,
+			Data: map[string]any{
+				"exercise_name": "Overhead Press",
+				"tm_increment":  2.5,
+			},
+		},
+	}
+
+	graph := ConvertBlocksToGraph("Full Coverage", "", blocks)
+	if err := ValidateGraph(graph); err != nil {
+		t.Fatalf("generated graph failed validation: %v", err)
+	}
+
+	typeCounts := make(map[string]int)
+	hasAmrapCondition := false
+	for _, n := range graph.Nodes {
+		typeCounts[n.Type]++
+		if n.Type == NodeIfCondition {
+			left, _ := n.Data["left_operand"].(string)
+			op, _ := n.Data["operator"].(string)
+			right, ok := ToInt(n.Data["right_operand"])
+			if left == "signal.amrap_reps" && op == ">=" && ok && right == 20 {
+				hasAmrapCondition = true
+			}
+		}
+	}
+
+	if typeCounts[NodeIfFailed] < 4 {
+		t.Errorf("expected at least 4 ifFailed nodes across double/t1/superset/wave, got %d", typeCounts[NodeIfFailed])
+	}
+	if typeCounts[NodeAdjustWeight] < 5 {
+		t.Errorf("expected adjustWeight nodes for progression blocks, got %d", typeCounts[NodeAdjustWeight])
+	}
+	if typeCounts[NodeChangeStage] < 1 {
+		t.Errorf("expected changeStage node for gzclp fail_sequence, got %d", typeCounts[NodeChangeStage])
+	}
+	if !hasAmrapCondition {
+		t.Errorf("expected ifCondition node with signal.amrap_reps >= 20 for GZCLP T3 block")
+	}
+	if typeCounts[NodeWaveLoad] < 1 || typeCounts[NodeAdjustTM] < 1 {
+		t.Errorf("expected waveLoad and adjustTM nodes for wave block, got waveLoad=%d adjustTM=%d", typeCounts[NodeWaveLoad], typeCounts[NodeAdjustTM])
+	}
+	if typeCounts[NodeMerge] < 5 {
+		t.Errorf("expected merge nodes closing progression branches, got %d", typeCounts[NodeMerge])
+	}
+
+	roundTrip := ConvertGraphToBlocks(graph)
+	if len(roundTrip) < len(blocks) {
+		t.Fatalf("expected round-trip blocks >= %d, got %d", len(blocks), len(roundTrip))
+	}
+}

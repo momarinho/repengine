@@ -33,6 +33,60 @@ func RecommendedHomeGymGraph() *WorkflowGraph {
 		edgeCount++
 	}
 
+	addProgressionChain := func(prefix, dayNodeID, checkName, mergeName, exName string, delta, mainX, y float64) (firstID, lastID string) {
+		chkID := prefix + "_check_failed"
+		succID := prefix + "_adj_success"
+		failID := prefix + "_adj_failed"
+		mergeID := prefix + "_merge"
+		g.Nodes = append(g.Nodes,
+			Node{
+				ID:       chkID,
+				Type:     NodeIfFailed,
+				ParentID: dayNodeID,
+				Position: Position{X: mainX, Y: y},
+				Data: map[string]any{
+					"name":          checkName,
+					"exercise_name": exName,
+				},
+			},
+			Node{
+				ID:       succID,
+				Type:     NodeAdjustWeight,
+				ParentID: dayNodeID,
+				Position: Position{X: mainX, Y: y + 116},
+				Data: map[string]any{
+					"exercise_name": exName,
+					"delta":         delta,
+				},
+			},
+			Node{
+				ID:       failID,
+				Type:     NodeAdjustWeight,
+				ParentID: dayNodeID,
+				Position: Position{X: mainX + 360, Y: y + 116},
+				Data: map[string]any{
+					"exercise_name": exName,
+					"delta":         0.0,
+					"notes":         "Repeat load",
+				},
+			},
+			Node{
+				ID:       mergeID,
+				Type:     NodeMerge,
+				ParentID: dayNodeID,
+				Position: Position{X: mainX, Y: y + 242},
+				Data: map[string]any{
+					"name": mergeName,
+				},
+			},
+		)
+		addEdge(chkID, succID, "success")
+		addEdge(chkID, failID, "failed")
+		addEdge(succID, mergeID, "output")
+		addEdge(failID, mergeID, "output")
+		return chkID, mergeID
+	}
+
 	// 1. Start Node
 	g.Nodes = append(g.Nodes, Node{
 		ID:   "start",
@@ -211,10 +265,52 @@ func RecommendedHomeGymGraph() *WorkflowGraph {
 			},
 		},
 		Node{
+			ID:       "d1_lunges_check_failed",
+			Type:     NodeIfFailed,
+			ParentID: "node_day_1",
+			Position: Position{X: 110, Y: 1275},
+			Data: map[string]any{
+				"name":          "Hit Lunges 3x5-8?",
+				"exercise_name": "Lunges",
+			},
+		},
+		Node{
+			ID:       "d1_lunges_adj_success",
+			Type:     NodeAdjustWeight,
+			ParentID: "node_day_1",
+			Position: Position{X: 110, Y: 1391},
+			Data: map[string]any{
+				"exercise_name": "Lunges",
+				"delta":         5.0,
+				"equipment_cap": 72.0,
+			},
+		},
+		Node{
+			ID:       "d1_lunges_adj_failed",
+			Type:     NodeAdjustWeight,
+			ParentID: "node_day_1",
+			Position: Position{X: 470, Y: 1391},
+			Data: map[string]any{
+				"exercise_name": "Lunges",
+				"delta":         0.0,
+				"equipment_cap": 72.0,
+				"notes":         "Repeat load",
+			},
+		},
+		Node{
+			ID:       "d1_lunges_merge",
+			Type:     NodeMerge,
+			ParentID: "node_day_1",
+			Position: Position{X: 110, Y: 1517},
+			Data: map[string]any{
+				"name": "Lunges Done",
+			},
+		},
+		Node{
 			ID:       "d1_rest_2",
 			Type:     NodeRest,
 			ParentID: "node_day_1",
-			Position: Position{X: 110, Y: 1275},
+			Position: Position{X: 110, Y: 1643},
 			Data: map[string]any{
 				"duration_seconds": 90,
 				"rest_seconds":     90,
@@ -342,9 +438,14 @@ func RecommendedHomeGymGraph() *WorkflowGraph {
 	)
 
 	// Day 1 Edges
+	d1RpuIn, d1RpuOut := addProgressionChain("d1_rpu", "node_day_1", "Hit Ring Push-Up 3x5-8?", "Ring Push-Up Done", "Ring Push-Up (Controlled Depth)", 2.5, 110, 500)
+	d1PuIn, d1PuOut := addProgressionChain("d1_pu", "node_day_1", "Hit Pull-Up 3x5-8?", "Pull-Up Done", "Pull-Up (Pronated Grip)", 2.5, 110, 1240)
+	d1RowIn, d1RowOut := addProgressionChain("d1_row", "node_day_1", "Hit Inverted Row 3x5-8?", "Inverted Row Done", "Inverted Row (Rings)", 2.5, 110, 1495)
+
 	addEdge("node_day_1", "d1_warmup", "output")
 	addEdge("d1_warmup", "d1_super_1", "output")
-	addEdge("d1_super_1", "d1_dl_cap_check", "output")
+	addEdge("d1_super_1", d1RpuIn, "output")
+	addEdge(d1RpuOut, "d1_dl_cap_check", "output")
 
 	// Branching from cap check
 	addEdge("d1_dl_cap_check", "d1_dl_cap_milestone", "true")
@@ -359,9 +460,18 @@ func RecommendedHomeGymGraph() *WorkflowGraph {
 
 	addEdge("d1_dl_merge", "d1_rest_1", "output")
 	addEdge("d1_rest_1", "d1_super_2", "output")
-	addEdge("d1_super_2", "d1_rest_2", "output")
+	addEdge("d1_super_2", d1PuIn, "output")
+	addEdge(d1PuOut, "d1_lunges_check_failed", "output")
+
+	addEdge("d1_lunges_check_failed", "d1_lunges_adj_success", "success")
+	addEdge("d1_lunges_check_failed", "d1_lunges_adj_failed", "failed")
+	addEdge("d1_lunges_adj_success", "d1_lunges_merge", "output")
+	addEdge("d1_lunges_adj_failed", "d1_lunges_merge", "output")
+
+	addEdge("d1_lunges_merge", "d1_rest_2", "output")
 	addEdge("d1_rest_2", "d1_super_3", "output")
-	addEdge("d1_super_3", "d1_fp_check_failed", "output")
+	addEdge("d1_super_3", d1RowIn, "output")
+	addEdge(d1RowOut, "d1_fp_check_failed", "output")
 
 	addEdge("d1_fp_check_failed", "d1_fp_adj_success", "success")
 	addEdge("d1_fp_check_failed", "d1_fp_adj_failed", "failed")
@@ -627,10 +737,52 @@ func RecommendedHomeGymGraph() *WorkflowGraph {
 			},
 		},
 		Node{
+			ID:       "d2_row_check_failed",
+			Type:     NodeIfFailed,
+			ParentID: "node_day_2",
+			Position: Position{X: 930, Y: 2388},
+			Data: map[string]any{
+				"name":          "Hit Barbell Row 3x5-8?",
+				"exercise_name": "Barbell Bent-Over Row",
+			},
+		},
+		Node{
+			ID:       "d2_row_adj_success",
+			Type:     NodeAdjustWeight,
+			ParentID: "node_day_2",
+			Position: Position{X: 930, Y: 2504},
+			Data: map[string]any{
+				"exercise_name": "Barbell Bent-Over Row",
+				"delta":         2.5,
+				"equipment_cap": 72.0,
+			},
+		},
+		Node{
+			ID:       "d2_row_adj_failed",
+			Type:     NodeAdjustWeight,
+			ParentID: "node_day_2",
+			Position: Position{X: 1290, Y: 2504},
+			Data: map[string]any{
+				"exercise_name": "Barbell Bent-Over Row",
+				"delta":         0.0,
+				"equipment_cap": 72.0,
+				"notes":         "Repeat load",
+			},
+		},
+		Node{
+			ID:       "d2_row_merge",
+			Type:     NodeMerge,
+			ParentID: "node_day_2",
+			Position: Position{X: 930, Y: 2630},
+			Data: map[string]any{
+				"name": "Barbell Row Done",
+			},
+		},
+		Node{
 			ID:       "d2_rest_4",
 			Type:     NodeRest,
 			ParentID: "node_day_2",
-			Position: Position{X: 930, Y: 2388},
+			Position: Position{X: 930, Y: 2756},
 			Data: map[string]any{
 				"duration_seconds": 90,
 				"rest_seconds":     90,
@@ -685,9 +837,13 @@ func RecommendedHomeGymGraph() *WorkflowGraph {
 	)
 
 	// Day 2 Edges
+	d2CuIn, d2CuOut := addProgressionChain("d2_cu", "node_day_2", "Hit Chin-Up 3x5-8?", "Chin-Up Done", "Chin-Up (Supinated Grip)", 2.5, 930, 500)
+	d2RpuIn, d2RpuOut := addProgressionChain("d2_rpu", "node_day_2", "Hit Ring Push-Up 3x5-8?", "Ring Push-Up Done", "Ring Push-Up (Controlled Depth)", 2.5, 930, 2750)
+
 	addEdge("node_day_2", "d2_warmup", "output")
 	addEdge("d2_warmup", "d2_super_1", "output")
-	addEdge("d2_super_1", "d2_sq_check_failed", "output")
+	addEdge("d2_super_1", d2CuIn, "output")
+	addEdge(d2CuOut, "d2_sq_check_failed", "output")
 
 	addEdge("d2_sq_check_failed", "d2_sq_adj_success", "success")
 	addEdge("d2_sq_check_failed", "d2_sq_adj_failed", "failed")
@@ -714,7 +870,15 @@ func RecommendedHomeGymGraph() *WorkflowGraph {
 
 	addEdge("d2_ht_merge", "d2_rest_3", "output")
 	addEdge("d2_rest_3", "d2_super_3", "output")
-	addEdge("d2_super_3", "d2_rest_4", "output")
+	addEdge("d2_super_3", "d2_row_check_failed", "output")
+
+	addEdge("d2_row_check_failed", "d2_row_adj_success", "success")
+	addEdge("d2_row_check_failed", "d2_row_adj_failed", "failed")
+	addEdge("d2_row_adj_success", "d2_row_merge", "output")
+	addEdge("d2_row_adj_failed", "d2_row_merge", "output")
+
+	addEdge("d2_row_merge", d2RpuIn, "output")
+	addEdge(d2RpuOut, "d2_rest_4", "output")
 	addEdge("d2_rest_4", "d2_core_1", "output")
 	addEdge("d2_core_1", "d2_core_2", "output")
 	addEdge("d2_core_2", "d2_core_3", "output")
@@ -769,10 +933,52 @@ func RecommendedHomeGymGraph() *WorkflowGraph {
 			},
 		},
 		Node{
+			ID:       "d3_sq_check_failed",
+			Type:     NodeIfFailed,
+			ParentID: "node_day_3",
+			Position: Position{X: 1750, Y: 532},
+			Data: map[string]any{
+				"name":          "Hit Squat 3x5-8 Reps?",
+				"exercise_name": "Squat",
+			},
+		},
+		Node{
+			ID:       "d3_sq_adj_success",
+			Type:     NodeAdjustWeight,
+			ParentID: "node_day_3",
+			Position: Position{X: 1750, Y: 648},
+			Data: map[string]any{
+				"exercise_name": "Squat",
+				"delta":         5.0,
+				"equipment_cap": 72.0,
+			},
+		},
+		Node{
+			ID:       "d3_sq_adj_failed",
+			Type:     NodeAdjustWeight,
+			ParentID: "node_day_3",
+			Position: Position{X: 2110, Y: 648},
+			Data: map[string]any{
+				"exercise_name": "Squat",
+				"delta":         0.0,
+				"equipment_cap": 72.0,
+				"notes":         "Repeat load",
+			},
+		},
+		Node{
+			ID:       "d3_sq_merge",
+			Type:     NodeMerge,
+			ParentID: "node_day_3",
+			Position: Position{X: 1750, Y: 774},
+			Data: map[string]any{
+				"name": "Squat Done",
+			},
+		},
+		Node{
 			ID:       "d3_rest_1",
 			Type:     NodeRest,
 			ParentID: "node_day_3",
-			Position: Position{X: 1750, Y: 532},
+			Position: Position{X: 1750, Y: 900},
 			Data: map[string]any{
 				"duration_seconds": 90,
 				"rest_seconds":     90,
@@ -869,10 +1075,52 @@ func RecommendedHomeGymGraph() *WorkflowGraph {
 			},
 		},
 		Node{
+			ID:       "d3_fp_check_failed",
+			Type:     NodeIfFailed,
+			ParentID: "node_day_3",
+			Position: Position{X: 1750, Y: 1408},
+			Data: map[string]any{
+				"name":          "Hit Floor Press 3x5-8?",
+				"exercise_name": "Barbell Floor Press",
+			},
+		},
+		Node{
+			ID:       "d3_fp_adj_success",
+			Type:     NodeAdjustWeight,
+			ParentID: "node_day_3",
+			Position: Position{X: 1750, Y: 1524},
+			Data: map[string]any{
+				"exercise_name": "Barbell Floor Press",
+				"delta":         2.5,
+				"equipment_cap": 72.0,
+			},
+		},
+		Node{
+			ID:       "d3_fp_adj_failed",
+			Type:     NodeAdjustWeight,
+			ParentID: "node_day_3",
+			Position: Position{X: 2110, Y: 1524},
+			Data: map[string]any{
+				"exercise_name": "Barbell Floor Press",
+				"delta":         0.0,
+				"equipment_cap": 72.0,
+				"notes":         "Repeat load",
+			},
+		},
+		Node{
+			ID:       "d3_fp_merge",
+			Type:     NodeMerge,
+			ParentID: "node_day_3",
+			Position: Position{X: 1750, Y: 1650},
+			Data: map[string]any{
+				"name": "Floor Press Done",
+			},
+		},
+		Node{
 			ID:       "d3_rest_3",
 			Type:     NodeRest,
 			ParentID: "node_day_3",
-			Position: Position{X: 1750, Y: 1408},
+			Position: Position{X: 1750, Y: 1776},
 			Data: map[string]any{
 				"duration_seconds": 90,
 				"rest_seconds":     90,
@@ -927,11 +1175,24 @@ func RecommendedHomeGymGraph() *WorkflowGraph {
 	)
 
 	// Day 3 Edges
+	d3PuIn, d3PuOut := addProgressionChain("d3_pu", "node_day_3", "Hit Pull-Up 3x5-8?", "Pull-Up Done", "Pull-Up (Pronated Grip)", 2.5, 1750, 500)
+	d3RpuIn, d3RpuOut := addProgressionChain("d3_rpu", "node_day_3", "Hit Ring Push-Up 3x5-8?", "Ring Push-Up Done", "Ring Push-Up (Controlled Depth)", 2.5, 1750, 950)
+	d3RowIn, d3RowOut := addProgressionChain("d3_row", "node_day_3", "Hit Inverted Row 3x5-8?", "Inverted Row Done", "Inverted Row (Rings)", 2.5, 1750, 1400)
+
 	addEdge("node_day_3", "d3_warmup", "output")
 	addEdge("d3_warmup", "d3_super_1", "output")
-	addEdge("d3_super_1", "d3_rest_1", "output")
+	addEdge("d3_super_1", d3PuIn, "output")
+	addEdge(d3PuOut, "d3_sq_check_failed", "output")
+
+	addEdge("d3_sq_check_failed", "d3_sq_adj_success", "success")
+	addEdge("d3_sq_check_failed", "d3_sq_adj_failed", "failed")
+	addEdge("d3_sq_adj_success", "d3_sq_merge", "output")
+	addEdge("d3_sq_adj_failed", "d3_sq_merge", "output")
+
+	addEdge("d3_sq_merge", "d3_rest_1", "output")
 	addEdge("d3_rest_1", "d3_super_2", "output")
-	addEdge("d3_super_2", "d3_rdl_check_failed", "output")
+	addEdge("d3_super_2", d3RpuIn, "output")
+	addEdge(d3RpuOut, "d3_rdl_check_failed", "output")
 
 	addEdge("d3_rdl_check_failed", "d3_rdl_adj_success", "success")
 	addEdge("d3_rdl_check_failed", "d3_rdl_adj_failed", "failed")
@@ -940,7 +1201,15 @@ func RecommendedHomeGymGraph() *WorkflowGraph {
 
 	addEdge("d3_rdl_merge", "d3_rest_2", "output")
 	addEdge("d3_rest_2", "d3_super_3", "output")
-	addEdge("d3_super_3", "d3_rest_3", "output")
+	addEdge("d3_super_3", d3RowIn, "output")
+	addEdge(d3RowOut, "d3_fp_check_failed", "output")
+
+	addEdge("d3_fp_check_failed", "d3_fp_adj_success", "success")
+	addEdge("d3_fp_check_failed", "d3_fp_adj_failed", "failed")
+	addEdge("d3_fp_adj_success", "d3_fp_merge", "output")
+	addEdge("d3_fp_adj_failed", "d3_fp_merge", "output")
+
+	addEdge("d3_fp_merge", "d3_rest_3", "output")
 	addEdge("d3_rest_3", "d3_core_1", "output")
 	addEdge("d3_core_1", "d3_core_2", "output")
 	addEdge("d3_core_2", "d3_core_3", "output")

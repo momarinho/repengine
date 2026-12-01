@@ -64,9 +64,9 @@ test('autoLayoutGraph cleanly handles unassigned/disjoint nodes without leaving 
 	assert.ok(rest3.position.y > sup2.position.y);
 	assert.ok(end1.position.y > rest3.position.y);
 
-	// Start node must be above Day 1
-	assert.equal(start.position.y, 35);
-	assert.ok(start.position.y < d1.position.y);
+	// Start node must sit completely above Day 1 without overlapping it
+	assert.ok(start.position.y >= 20);
+	assert.ok(start.position.y + 122 < d1.position.y);
 });
 
 test('autoLayoutGraph positions side branches horizontally and aligns sibling branches', () => {
@@ -176,4 +176,76 @@ test('autoLayoutGraph restores collapsed multi-day graph into distinct day colum
 	assert.ok(d2.position.x > d1.position.x);
 	assert.ok(d3.position.x > d2.position.x);
 });
+
+function wrapDeepProxy<T extends object>(obj: T): T {
+	return new Proxy(obj, {
+		get(target, prop, receiver) {
+			const val = Reflect.get(target, prop, receiver);
+			if (val !== null && typeof val === 'object') {
+				return wrapDeepProxy(val);
+			}
+			return val;
+		}
+	});
+}
+
+test('autoLayoutGraph handles Svelte-like Proxy objects without DataCloneError and preserves non-overlapping heights', () => {
+	const rawGraph: WorkflowGraph = {
+		version: '2.0',
+		name: 'Proxy Test',
+		nodes: [
+			{ id: 'start', type: 'start', position: { x: 0, y: 0 }, data: {} },
+			{ id: 'd1', type: 'dayBlock', position: { x: 80, y: 200 }, data: { day_id: 'day_1', name: 'Day 1' } },
+			{ id: 'rest_1', type: 'rest', parentId: 'd1', position: { x: 110, y: 250 }, data: { rest_seconds: 90 } },
+			{ id: 'ex_1', type: 'exerciseBlock', parentId: 'd1', position: { x: 110, y: 300 }, data: { exercise_name: 'Deadlift', max_load: 72 } },
+			{ id: 'cond_1', type: 'ifFailed', parentId: 'd1', position: { x: 110, y: 400 }, data: {} },
+			{ id: 'adj_ok', type: 'adjustWeight', parentId: 'd1', position: { x: 110, y: 500 }, data: { delta: 5 } },
+			{ id: 'adj_fail', type: 'adjustWeight', parentId: 'd1', position: { x: 500, y: 500 }, data: { delta: 0 } },
+			{ id: 'merge_1', type: 'merge', parentId: 'd1', position: { x: 110, y: 600 }, data: {} }
+		],
+		edges: [
+			{ id: 'e0', source: 'start', target: 'd1' },
+			{ id: 'e1', source: 'd1', target: 'rest_1' },
+			{ id: 'e2', source: 'rest_1', target: 'ex_1' },
+			{ id: 'e3', source: 'ex_1', target: 'cond_1' },
+			{ id: 'e4', source: 'cond_1', target: 'adj_ok', sourceHandle: 'success' },
+			{ id: 'e5', source: 'cond_1', target: 'adj_fail', sourceHandle: 'failed' },
+			{ id: 'e6', source: 'adj_ok', target: 'merge_1' },
+			{ id: 'e7', source: 'adj_fail', target: 'merge_1' }
+		]
+	};
+
+	const proxied = wrapDeepProxy(rawGraph);
+	const measured = new Map<string, number>([
+		['rest_1', 108],
+		['ex_1', 162],
+		['cond_1', 96],
+		['adj_ok', 110],
+		['adj_fail', 110]
+	]);
+
+	const laidOut = autoLayoutGraph(proxied, { nodeHeights: measured });
+
+	const start = laidOut.nodes.find((n) => n.id === 'start')!;
+	const d1 = laidOut.nodes.find((n) => n.id === 'd1')!;
+	const rest1 = laidOut.nodes.find((n) => n.id === 'rest_1')!;
+	const ex1 = laidOut.nodes.find((n) => n.id === 'ex_1')!;
+	const adjOk = laidOut.nodes.find((n) => n.id === 'adj_ok')!;
+	const adjFail = laidOut.nodes.find((n) => n.id === 'adj_fail')!;
+	const merge1 = laidOut.nodes.find((n) => n.id === 'merge_1')!;
+
+	// Start must sit completely above d1 without overlap
+	assert.ok(start.position.y + 122 < d1.position.y);
+
+	// Real measured height (108) + spacing must be respected between rest_1 and ex_1
+	assert.ok(ex1.position.y >= rest1.position.y + 108 + 44);
+
+	// Side branch must sit to the right on the same Y row as main branch
+	assert.ok(adjFail.position.x > adjOk.position.x);
+	assert.equal(adjFail.position.y, adjOk.position.y);
+
+	// Merge must sit below both adjOk and adjFail
+	assert.ok(merge1.position.y >= adjOk.position.y + 110 + 44);
+});
+
 

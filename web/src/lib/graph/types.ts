@@ -174,15 +174,12 @@ export const NODE_CATALOG: NodeMeta[] = [
 		icon: 'dumbbell',
 		defaultData: {
 			exercise_name: '',
+			exercise_slug: '',
 			sets: 3,
 			reps: '8-12',
-			min_reps: 8,
-			max_reps: 12,
 			target_load: 0,
 			load_unit: 'kg',
-			rest_seconds: 90,
-			max_load: 0,
-			increment: 2.5
+			rest_seconds: 90
 		}
 	},
 	{
@@ -193,7 +190,9 @@ export const NODE_CATALOG: NodeMeta[] = [
 		icon: 'link',
 		defaultData: {
 			exercise_a_name: '',
+			exercise_a_slug: '',
 			exercise_b_name: '',
+			exercise_b_slug: '',
 			sets: 3,
 			reps_a: '8-12',
 			reps_b: '8-12',
@@ -201,10 +200,6 @@ export const NODE_CATALOG: NodeMeta[] = [
 			start_load_b: 0,
 			load_unit_a: 'kg',
 			load_unit_b: 'kg',
-			increment_a: 2.5,
-			increment_b: 2.5,
-			max_load_a: 0,
-			max_load_b: 0,
 			rest_seconds: 90
 		}
 	},
