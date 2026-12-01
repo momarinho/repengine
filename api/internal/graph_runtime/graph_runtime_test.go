@@ -992,7 +992,9 @@ func TestConvertBlocksToGraph_GeneratesProgressionAndWaveNodes(t *testing.T) {
 			Data: map[string]any{
 				"name":            "Superset: Pull-Up & Squat",
 				"exercise_a_name": "Pull-Up",
+				"exercise_a_slug": "pull_up",
 				"exercise_b_name": "Squat",
+				"exercise_b_slug": "barbell_squat",
 				"sets":            3,
 				"reps_a":          "5-8",
 				"reps_b":          "5-8",
@@ -1052,5 +1054,15 @@ func TestConvertBlocksToGraph_GeneratesProgressionAndWaveNodes(t *testing.T) {
 	roundTrip := ConvertGraphToBlocks(graph)
 	if len(roundTrip) < len(blocks) {
 		t.Fatalf("expected round-trip blocks >= %d, got %d", len(blocks), len(roundTrip))
+	}
+
+	foundSupersetSlugs := false
+	for _, b := range roundTrip {
+		if b.NodeTypeSlug == "superset" && b.Data["exercise_a_slug"] == "pull_up" && b.Data["exercise_b_slug"] == "barbell_squat" {
+			foundSupersetSlugs = true
+		}
+	}
+	if !foundSupersetSlugs {
+		t.Errorf("expected exercise_a_slug and exercise_b_slug to survive ConvertBlocksToGraph -> ConvertGraphToBlocks round-trip")
 	}
 }

@@ -1,4 +1,19 @@
 import type { DraftBlock, Workflow, WorkflowBlockApi } from './types';
+import { findCatalogExerciseByName, findCatalogExerciseBySlug } from '../graph/exercises';
+
+function resolveCatalogSlug(name: unknown, explicitSlug: unknown): string | undefined {
+	if (typeof explicitSlug === 'string' && explicitSlug.trim()) {
+		const clean = explicitSlug.trim();
+		if (clean === 'custom' || findCatalogExerciseBySlug(clean)) {
+			return clean;
+		}
+	}
+	if (typeof name === 'string' && name.trim()) {
+		const matched = findCatalogExerciseByName(name.trim());
+		if (matched) return matched.slug;
+	}
+	return undefined;
+}
 
 export type CanonicalProgressionJson = {
 	type: 'none' | 'linear' | 'double' | 'rpe' | 'wave';
@@ -320,11 +335,18 @@ export function parseAndValidateRoutineJson(jsonInput: string): ParseRoutineResu
 
 			let cleanData: Record<string, any> = {};
 
+			const exSlug = resolveCatalogSlug(
+				exerciseName,
+				rawBlock.exercise_slug ?? rawBlockData?.exercise_slug
+			);
+
 			if (slug === 'linear_progression') {
 				exerciseCount++;
 				const increment = Number(prog?.increment ?? rawBlock.increment ?? rawBlockData?.increment ?? 2.5);
 				const rule = String(prog?.rule ?? rawBlock.progression_rule ?? rawBlockData?.progression_rule ?? 'add_each_session');
 				const deloadPercent = (prog?.deload_percent ?? rawBlock.deload_percent ?? rawBlockData?.deload_percent);
+				const failSequence = prog?.fail_sequence ?? rawBlock.fail_sequence ?? rawBlockData?.fail_sequence;
+				const minAmrap = prog?.min_amrap_reps ?? rawBlock.min_amrap_reps ?? rawBlockData?.min_amrap_reps;
 
 				cleanData = {
 					exercise_name: exerciseName,
@@ -337,6 +359,13 @@ export function parseAndValidateRoutineJson(jsonInput: string): ParseRoutineResu
 					rest_seconds: restSeconds,
 					notes
 				};
+				if (exSlug) cleanData.exercise_slug = exSlug;
+				if (typeof failSequence === 'string' && failSequence.trim()) {
+					cleanData.fail_sequence = failSequence.trim();
+				}
+				if (typeof minAmrap === 'number' && minAmrap > 0) {
+					cleanData.min_amrap_reps = minAmrap;
+				}
 				if (deloadPercent !== undefined && deloadPercent !== null) {
 					cleanData.deload_percent = Number(deloadPercent);
 				}
@@ -355,6 +384,7 @@ export function parseAndValidateRoutineJson(jsonInput: string): ParseRoutineResu
 					rest_seconds: restSeconds,
 					notes
 				};
+				if (exSlug) cleanData.exercise_slug = exSlug;
 				if (maxLoad !== null && !isNaN(maxLoad)) {
 					cleanData.max_load = maxLoad;
 					cleanData.on_max_load = onMaxLoad || 'expand_reps';
@@ -381,8 +411,13 @@ export function parseAndValidateRoutineJson(jsonInput: string): ParseRoutineResu
 					exercise_name: exerciseName,
 					duration
 				};
+				if (exSlug) cleanData.exercise_slug = exSlug;
 			} else if (slug === 'superset') {
 				exerciseCount += 2;
+				const exAName = String(rawBlock.exercise_a_name ?? rawBlockData?.exercise_a_name ?? '');
+				const exBName = String(rawBlock.exercise_b_name ?? rawBlockData?.exercise_b_name ?? '');
+				const exASlug = resolveCatalogSlug(exAName, rawBlock.exercise_a_slug ?? rawBlockData?.exercise_a_slug);
+				const exBSlug = resolveCatalogSlug(exBName, rawBlock.exercise_b_slug ?? rawBlockData?.exercise_b_slug);
 				const startLoadA =
 					rawBlock.start_load_a ??
 					rawBlock.load_value_a ??
@@ -446,8 +481,8 @@ export function parseAndValidateRoutineJson(jsonInput: string): ParseRoutineResu
 							: undefined;
 
 				cleanData = {
-					exercise_a_name: rawBlock.exercise_a_name ?? rawBlockData?.exercise_a_name ?? '',
-					exercise_b_name: rawBlock.exercise_b_name ?? rawBlockData?.exercise_b_name ?? '',
+					exercise_a_name: exAName,
+					exercise_b_name: exBName,
 					sets: Number(rawBlock.sets || rawBlockData?.sets || 3),
 					reps_a: repsAStr,
 					reps_b: repsBStr,
@@ -468,6 +503,8 @@ export function parseAndValidateRoutineJson(jsonInput: string): ParseRoutineResu
 					rest_seconds: Number(rawBlock.rest_seconds ?? rawBlockData?.rest_seconds ?? 120),
 					notes: String(rawBlock.notes ?? rawBlockData?.notes ?? '')
 				};
+				if (exASlug) cleanData.exercise_a_slug = exASlug;
+				if (exBSlug) cleanData.exercise_b_slug = exBSlug;
 				if (maxLoadA !== null && !isNaN(maxLoadA)) {
 					cleanData.max_load_a = maxLoadA;
 					cleanData.on_max_load_a = onMaxLoadA || 'expand_reps';
@@ -477,7 +514,11 @@ export function parseAndValidateRoutineJson(jsonInput: string): ParseRoutineResu
 					cleanData.on_max_load_b = onMaxLoadB || 'expand_reps';
 				}
 			} else {
+				if (slug === 'wave') exerciseCount++;
 				cleanData = { ...(rawBlockData || rawBlock) };
+				if (exSlug && slug !== 'rest' && slug !== 'section') {
+					cleanData.exercise_slug = exSlug;
+				}
 				delete cleanData.type;
 				delete cleanData.node_type_slug;
 				delete cleanData.target_load;
@@ -521,17 +562,19 @@ export function parseAndValidateRoutineJson(jsonInput: string): ParseRoutineResu
  */
 export function generateAiPromptTemplate(): string {
 	return `You are an elite strength & conditioning coach and sports scientist.
-Generate a structured workout routine strictly matching the RepEngine JSON schema below.
+Generate a structured workout routine strictly matching the RepEngine JSON schema below (compatible with Graph Studio v2 progression & flow-control compilation).
 
 MANDATORY RULES:
 1. Return ONLY the raw valid JSON code block (no markdown explanations before or after).
 2. Organize the routine into days/sections using the "sections" array.
-3. For each exercise, provide "sets", "reps", "target_load" (if applicable), "rest_seconds", and "progression".
-4. "progression.type" can be:
-   - "linear": adds weight each session (e.g. +2.5 kg).
+3. Use standardized English exercise names and include "exercise_slug" (or "exercise_a_slug" / "exercise_b_slug" for supersets) when matching standard movements (e.g. "barbell_squat", "barbell_deadlift", "barbell_bench_press", "barbell_overhead_press", "barbell_bent_over_row", "pull_up", "ring_push_up", "inverted_row", "plank").
+4. For each exercise, provide clean prescription ("sets", "reps", "target_load", "rest_seconds") AND a "progression" rule so RepEngine compiles explicit progression nodes in the graph:
+   - "linear": adds weight each session (e.g. +2.5 kg), optionally with "max_load", "fail_sequence" (GZCLP), or "min_amrap_reps" (GZCLP T3).
    - "double": keeps weight fixed and progresses reps from min_reps to max_reps before increasing weight.
    - "rpe": autoregulated target effort based on RPE or RIR.
-   - "none": fixed load without automatic progression.
+   - "none": fixed load without automatic progression (mobility/cardio).
+5. For "superset", populate exercise_a_name/slug, reps_a, start_load_a, increment_a, and exercise_b_name/slug, reps_b, start_load_b, increment_b (plus optional max_load_a / max_load_b).
+6. For 5/3/1 periodized lifts, use "type": "wave" with week_1..week_3 reps/intensity and tm_increment.
 
 VALID SCHEMA EXAMPLE:
 {
@@ -546,7 +589,8 @@ VALID SCHEMA EXAMPLE:
       "blocks": [
         {
           "type": "exercise",
-          "exercise_name": "Barbell Bench Press",
+          "exercise_name": "Bench Press",
+          "exercise_slug": "barbell_bench_press",
           "sets": 3,
           "reps": "5",
           "target_load": 80,
@@ -560,19 +604,19 @@ VALID SCHEMA EXAMPLE:
           }
         },
         {
-          "type": "exercise",
-          "exercise_name": "Dumbbell Overhead Press",
+          "type": "superset",
+          "exercise_a_name": "Pull-Up (Pronated Grip)",
+          "exercise_a_slug": "pull_up",
+          "exercise_b_name": "Overhead Press (OHP)",
+          "exercise_b_slug": "barbell_overhead_press",
           "sets": 3,
-          "reps": "8-12",
-          "target_load": 24,
-          "load_unit": "kg",
-          "rest_seconds": 120,
-          "progression": {
-            "type": "double",
-            "min_reps": 8,
-            "max_reps": 12,
-            "increment": 2
-          }
+          "reps_a": "5-8",
+          "reps_b": "6-8",
+          "start_load_a": 0,
+          "start_load_b": 40,
+          "increment_a": 2.5,
+          "increment_b": 2.5,
+          "rest_seconds": 90
         },
         {
           "type": "rest",
@@ -587,7 +631,7 @@ Desired parameters for my routine:
 - Goal: [Hypertrophy / Strength / Calisthenics / Powerbuilding]
 - Weekly Split: [e.g. Upper / Lower 4 days, PPL 6 days, Full Body 3 days]
 - Experience Level: [Beginner / Intermediate / Advanced]
-- Equipment Available: [Commercial gym / Barbell & Dumbbells / Bodyweight only]
-- Constraints / Injuries: [e.g. Avoid barbell back squats due to lower back discomfort]
+- Equipment Available: [Commercial gym / Barbell & Dumbbells / Home Gym Barbell + Rings]
+- Constraints / Injuries: [e.g. Barbell cap 72kg, avoid heavy behind-neck pressing]
 `;
 }

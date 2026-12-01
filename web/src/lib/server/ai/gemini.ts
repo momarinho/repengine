@@ -1,4 +1,5 @@
 import type { AiGenerateInput, AiModelOption, AiParseInput } from './types';
+import { enrichAiRoutineWithCatalog, GRAPH_V2_AI_GUIDELINES } from './catalogPrompt';
 
 // Strict schema for Google Gemini Structured Output
 const ROUTINE_SCHEMA = {
@@ -22,21 +23,47 @@ const ROUTINE_SCHEMA = {
 							properties: {
 								node_type_slug: {
 									type: 'STRING',
-									enum: ['exercise', 'superset', 'exercise_timed', 'rest']
+									enum: ['exercise', 'superset', 'exercise_timed', 'wave', 'rest']
 								},
 								exercise_name: { type: 'STRING' },
+								exercise_slug: { type: 'STRING' },
 								sets: { type: 'INTEGER' },
 								reps: { type: 'STRING' },
 								load_value: { type: 'NUMBER' },
 								load_unit: { type: 'STRING', enum: ['kg', 'lbs'] },
 								rest_seconds: { type: 'INTEGER' },
 								notes: { type: 'STRING' },
+								progression: {
+									type: 'OBJECT',
+									properties: {
+										type: { type: 'STRING', enum: ['linear', 'double', 'rpe', 'none'] },
+										increment: { type: 'NUMBER' },
+										min_reps: { type: 'INTEGER' },
+										max_reps: { type: 'INTEGER' },
+										max_load: { type: 'NUMBER' },
+										fail_sequence: { type: 'STRING' },
+										min_amrap_reps: { type: 'INTEGER' }
+									}
+								},
 								exercise_a_name: { type: 'STRING' },
+								exercise_a_slug: { type: 'STRING' },
 								exercise_b_name: { type: 'STRING' },
+								exercise_b_slug: { type: 'STRING' },
 								reps_a: { type: 'STRING' },
 								reps_b: { type: 'STRING' },
 								start_load_a: { type: 'NUMBER' },
 								start_load_b: { type: 'NUMBER' },
+								increment_a: { type: 'NUMBER' },
+								increment_b: { type: 'NUMBER' },
+								max_load_a: { type: 'NUMBER' },
+								max_load_b: { type: 'NUMBER' },
+								week_1_reps: { type: 'STRING' },
+								week_1_intensity: { type: 'STRING' },
+								week_2_reps: { type: 'STRING' },
+								week_2_intensity: { type: 'STRING' },
+								week_3_reps: { type: 'STRING' },
+								week_3_intensity: { type: 'STRING' },
+								tm_increment: { type: 'NUMBER' },
 								duration: { type: 'INTEGER' }
 							},
 							required: ['node_type_slug']
@@ -79,17 +106,21 @@ Your mission is to extract or convert the provided routine information (whether 
 Key rules:
 1. Identify routine days (e.g. Day 1, Workout A, Push Day, etc.) and map them to "sections".
 2. For each exercise:
-   - If conventional exercise, use node_type_slug: "exercise" with "sets", "reps", "load_value" (if load is specified, otherwise 0) and "rest_seconds" (default 90 if omitted).
-   - If superset (two exercises paired back-to-back), use node_type_slug: "superset" populating exercise_a_name and exercise_b_name.
+   - If conventional exercise, use node_type_slug: "exercise" with "sets", "reps", "load_value" (if specified, otherwise 0), "rest_seconds" (default 90 if omitted), and appropriate "progression" rules (or { "type": "none" } for static mobility/cardio).
+   - If superset (two exercises paired back-to-back), use node_type_slug: "superset" populating exercise_a_name, exercise_a_slug, increment_a, exercise_b_name, exercise_b_slug, increment_b.
+   - If 5/3/1 periodized wave lift, use node_type_slug: "wave" with week_1..week_3 reps/intensity and tm_increment.
    - If cardio or timed plank/hold, use node_type_slug: "exercise_timed" with "duration" in seconds.
-3. Standardize exercise names into clean, recognized English terms.
+3. Standardize exercise names and slugs in English using the catalog below whenever possible.
 4. Return strictly the JSON object matching the provided schema.
+
+${GRAPH_V2_AI_GUIDELINES}
 ${input.text?.trim() ? `\nUser provided text:\n${input.text.trim()}` : ''}
 `;
 
 	parts.push({ text: promptText });
 
-	return callGemini(effectiveApiKey, parts, ROUTINE_SCHEMA, input.model);
+	const raw = await callGemini(effectiveApiKey, parts, ROUTINE_SCHEMA, input.model);
+	return enrichAiRoutineWithCatalog(raw);
 }
 
 export async function generateRoutineWithGemini(input: AiGenerateInput): Promise<any> {
@@ -112,11 +143,15 @@ You are an elite strength and conditioning coach and sports scientist. Create a 
 
 Rules:
 1. Structure the routine into organized days (sections).
-2. For each exercise, specify sets, reps, estimated starting load in kg (load_value), and rest in seconds (rest_seconds).
-3. Use clean, standardized English exercise names.
+2. For each exercise, specify sets, reps, estimated starting load in kg (load_value), rest in seconds (rest_seconds), and explicit progression rules so Graph Studio generates progression and flow-control nodes automatically.
+3. Respect any equipment cap mentioned in Constraints/Available equipment using max_load / max_load_a / max_load_b (e.g., max_load: 72 if home barbell cap is 72kg).
+4. Use clean English exercise names matched to the catalog slugs below.
+
+${GRAPH_V2_AI_GUIDELINES}
 `;
 
-	return callGemini(effectiveApiKey, [{ text: prompt }], ROUTINE_SCHEMA, input.model);
+	const raw = await callGemini(effectiveApiKey, [{ text: prompt }], ROUTINE_SCHEMA, input.model);
+	return enrichAiRoutineWithCatalog(raw);
 }
 
 const DEFAULT_CANDIDATE_MODELS = [

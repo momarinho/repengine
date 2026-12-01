@@ -11,6 +11,9 @@ export const POST: RequestHandler = async ({ request }) => {
 		request.headers.get('x-openai-api-key') ||
 		undefined;
 
+	const clientProvider = (request.headers.get('x-ai-provider') || undefined) as 'gemini' | 'openai' | undefined;
+	const clientModel = request.headers.get('x-ai-model') || undefined;
+
 	let body: any = {};
 	try {
 		body = await request.json();
@@ -26,10 +29,12 @@ export const POST: RequestHandler = async ({ request }) => {
 			level: body.level,
 			equipment: body.equipment,
 			constraints: body.constraints,
-			apiKey: clientApiKey || body.api_key
+			apiKey: clientApiKey || body.api_key,
+			provider: clientProvider || body.provider,
+			model: clientModel || body.model
 		});
 
-		// Defensive conversion into blocks
+		// Defensive conversion into blocks (preserving Graph v2 progression & catalog slugs)
 		const parsed = parseAndValidateRoutineJson(JSON.stringify(result));
 		const blocks =
 			parsed.success && parsed.draftBlocks ? toWorkflowPayload(parsed.draftBlocks) : [];
@@ -40,14 +45,36 @@ export const POST: RequestHandler = async ({ request }) => {
 			days: (result.sections || result.days || []).map((s: any, idx: number) => ({
 				day_name: s.title || s.day_name || `Day ${idx + 1}`,
 				exercises: (s.blocks || s.exercises || [])
-					.filter((b: any) => b.node_type_slug === 'exercise' || b.exercise_name || b.name)
-					.map((b: any) => ({
-						name: b.exercise_name || b.name || 'Exercise',
-						sets: b.sets || 3,
-						reps: String(b.reps || '8-10'),
-						target_load: Number(b.load_value || b.target_load || 0),
-						rest_seconds: Number(b.rest_seconds || 90)
-					}))
+					.filter((b: any) =>
+						b.node_type_slug === 'exercise' ||
+						b.node_type_slug === 'superset' ||
+						b.node_type_slug === 'wave' ||
+						b.exercise_name ||
+						b.name
+					)
+					.map((b: any) => {
+						if (b.node_type_slug === 'superset') {
+							return {
+								name: `${b.exercise_a_name || 'Exercise A'} + ${b.exercise_b_name || 'Exercise B'}`,
+								sets: b.sets || 3,
+								reps: `${b.reps_a || '5-8'} / ${b.reps_b || '5-8'}`,
+								target_load: Number(b.start_load_b || b.start_load_a || 0),
+								rest_seconds: Number(b.rest_seconds || 90),
+								progression: `A +${b.increment_a ?? 2.5}kg / B +${b.increment_b ?? 2.5}kg`
+							};
+						}
+						return {
+							name: b.exercise_name || b.name || 'Exercise',
+							exercise_slug: b.exercise_slug,
+							sets: b.sets || 3,
+							reps: String(b.reps || b.week_1_reps || '8-10'),
+							target_load: Number(b.load_value || b.target_load || 0),
+							rest_seconds: Number(b.rest_seconds || 90),
+							progression: b.progression?.type
+								? `${b.progression.type}${b.progression.increment ? ` (+${b.progression.increment}kg)` : ''}`
+								: undefined
+						};
+					})
 			})),
 			blocks
 		});
