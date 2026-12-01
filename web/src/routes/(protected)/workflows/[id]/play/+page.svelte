@@ -14,6 +14,12 @@
 		getLastCompletedSessionForSection,
 		getSectionProgressionSummaries
 	} from '$lib/player/cycle';
+	import {
+		applyGraphHydration,
+		extractDayIDsFromRoutine,
+		type GraphStateResponse,
+		type ResolvedWorkoutDay
+	} from '$lib/player/graphHydration';
 
 	type SessionActivityKind = 'set' | 'round' | 'block' | 'timer';
 
@@ -1251,11 +1257,34 @@
 
 	async function refreshProgressionStates(): Promise<void> {
 		if (!routine) return;
-		const response = await fetch(`/api/workflows/${routine.id}/progression-states`);
-		if (!response.ok) return;
-		const states = await parseApiResponse<ProgressionState[]>(response);
-		if (!states) return;
-		progressionStates = states;
+		const dayIDs = extractDayIDsFromRoutine(routine);
+		const [progRes, stateRes, ...dayResponses] = await Promise.all([
+			fetch(`/api/workflows/${routine.id}/progression-states`),
+			fetch(`/api/workflows/${routine.id}/graph/state`),
+			...dayIDs.map((dayId) =>
+				fetch(`/api/workflows/${routine.id}/graph/resolve-day?day_id=${encodeURIComponent(dayId)}`)
+			)
+		]);
+
+		const legacyStates = progRes.ok ? await parseApiResponse<ProgressionState[]>(progRes) : progressionStates;
+		const graphState = stateRes.ok ? await parseApiResponse<GraphStateResponse>(stateRes) : null;
+		const resolvedDays: ResolvedWorkoutDay[] = [];
+		for (const res of dayResponses) {
+			if (res.ok) {
+				const parsed = await parseApiResponse<ResolvedWorkoutDay>(res);
+				if (parsed && Array.isArray(parsed.items)) {
+					resolvedDays.push(parsed);
+				}
+			}
+		}
+
+		const hydrated = applyGraphHydration(
+			routine,
+			legacyStates ?? progressionStates,
+			resolvedDays,
+			graphState
+		);
+		progressionStates = hydrated.progressionStates;
 	}
 
 	async function restorePersistedSession(sessionID: number): Promise<void> {
