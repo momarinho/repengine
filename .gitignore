@@ -51,4 +51,5 @@ backups/
 
 # Prototype repo (reference clone)
 rep_engine_proto/
+repengine_proto/
 
