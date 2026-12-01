@@ -20,6 +20,18 @@ export type WorkoutSetLog = {
 	created_at: string;
 };
 
+export type GraphEvaluationTransition = {
+	node_id: string;
+	node_type: string;
+	action: string;
+	rationale: string;
+};
+
+export type GraphEvaluationSummary = {
+	milestones?: string[];
+	transitions?: GraphEvaluationTransition[];
+};
+
 export type WorkoutSession = {
 	id: number;
 	workflow_id: number;
@@ -32,6 +44,8 @@ export type WorkoutSession = {
 	notes: string;
 	log_count: number;
 	logs?: WorkoutSetLog[];
+	graph_evaluation?: GraphEvaluationSummary;
+	graph_evaluation_error?: string;
 };
 
 export type PaginatedWorkoutSessions = {

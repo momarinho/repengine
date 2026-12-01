@@ -87,6 +87,9 @@ jobs:
       - name: Run Svelte checks
         run: npm run check
 
+      - name: Run unit tests
+        run: npx --yes tsx --test src/lib/server/ai/catalogPrompt.test.ts src/lib/server/ai/gemini.test.ts src/lib/server/ai/types.test.ts src/lib/editor/routineJson.test.ts src/lib/graph/autoLayout.test.ts src/lib/graph/exercises.test.ts src/lib/graph/converter.test.ts src/lib/player/graphHydration.test.ts src/lib/player/normalize.test.ts
+
   web-build:
     name: Web Build
     runs-on: ubuntu-latest
