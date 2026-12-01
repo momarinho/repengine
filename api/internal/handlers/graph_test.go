@@ -231,6 +231,9 @@ func TestCompleteWorkoutSession_ReturnsGraphEvaluationAndHandlesErrors(t *testin
 	hOk := NewApp(Dependencies{
 		WorkoutSessions: &fakeWorkoutSessionService{
 			completeFunc: func(ctx context.Context, in workoutsessionsvc.CompleteSessionInput) (workoutsessionsvc.WorkoutSession, error) {
+				if !in.SkipProgression {
+					t.Fatalf("expected SkipProgression=true when Graph Engine is active")
+				}
 				return workoutsessionsvc.WorkoutSession{
 					ID:           10,
 					WorkflowID:   4,

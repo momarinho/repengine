@@ -227,10 +227,11 @@ func (a *App) CompleteWorkoutSession(c *fiber.Ctx) error {
 	}
 
 	out, serviceErr := a.workoutSessions.CompleteSession(ctx, workoutsessionsvc.CompleteSessionInput{
-		UserID:    userID,
-		SessionID: sessionID,
-		Notes:     req.Notes,
-		IsDeload:  req.IsDeload,
+		UserID:          userID,
+		SessionID:       sessionID,
+		Notes:           req.Notes,
+		IsDeload:        req.IsDeload,
+		SkipProgression: a.graph != nil,
 	})
 	if serviceErr != nil {
 		return apperrors.WriteAppError(c, serviceErr)
@@ -324,6 +325,7 @@ func (a *App) UpdateWorkoutSetLog(c *fiber.Ctx) error {
 		Completed:           req.Completed,
 		Notes:               req.Notes,
 		ClientID:            req.ClientID,
+		SkipProgression:     a.graph != nil,
 	})
 	if serviceErr != nil {
 		return apperrors.WriteAppError(c, serviceErr)

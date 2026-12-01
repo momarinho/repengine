@@ -10,6 +10,12 @@
 		getSectionProgressionSummaries
 	} from '$lib/player/cycle';
 	import { normalizePlayerRoutine } from '$lib/player/normalize';
+	import {
+		applyGraphHydration,
+		extractDayIDsFromRoutine,
+		type GraphStateResponse,
+		type ResolvedWorkoutDay
+	} from '$lib/player/graphHydration';
 	import type { PlayerRoutine, PlayerSection } from '$lib/player/types';
 	import type { PaginatedWorkoutSessions, WorkoutSession } from '$lib/workout-sessions/types';
 	import type { ProgressionState } from '$lib/progression-states/types';
@@ -63,10 +69,11 @@
 		error = null;
 
 		try {
-			const [workflowRes, sessionsRes, progressionRes] = await Promise.all([
+			const [workflowRes, sessionsRes, progressionRes, graphStateRes] = await Promise.all([
 				fetch(`/api/workflows/${id}`),
 				fetch(`/api/workflows/${id}/sessions?limit=30`),
-				fetch(`/api/workflows/${id}/progression-states`)
+				fetch(`/api/workflows/${id}/progression-states`),
+				fetch(`/api/workflows/${id}/graph/state`)
 			]);
 
 			if (!workflowRes.ok) {
@@ -75,7 +82,7 @@
 
 			const rawWorkflow = (await workflowRes.json()) as Workflow;
 			const normalizedWf = normalizeWorkflow(rawWorkflow);
-			const normalizedRoutine = normalizePlayerRoutine(normalizedWf);
+			const baseRoutine = normalizePlayerRoutine(normalizedWf);
 
 			let sessionList: WorkoutSession[] = [];
 			if (sessionsRes.ok) {
@@ -83,23 +90,48 @@
 				sessionList = sessionPayload?.data ?? [];
 			}
 
+			let legacyStates: ProgressionState[] = [];
 			if (progressionRes.ok) {
-				progressionStates = ((await progressionRes.json()) as ProgressionState[]) ?? [];
+				legacyStates = ((await progressionRes.json()) as ProgressionState[]) ?? [];
 			}
 
-			if (!normalizedRoutine) {
+			const graphState = graphStateRes.ok
+				? ((await graphStateRes.json()) as GraphStateResponse)
+				: null;
+
+			if (!baseRoutine) {
 				throw new Error('This routine has no playable exercises.');
 			}
 
 			// If the routine has 0 or only 1 section, jump directly to player
-			if (normalizedRoutine.sections.length <= 1) {
-				const targetSection = normalizedRoutine.sections[0];
+			if (baseRoutine.sections.length <= 1) {
+				const targetSection = baseRoutine.sections[0];
 				const targetUrl = targetSection
 					? `/workflows/${id}/play?section=${encodeURIComponent(targetSection.id)}`
 					: `/workflows/${id}/play`;
 				void goto(targetUrl);
 				return;
 			}
+
+			const dayIDs = extractDayIDsFromRoutine(baseRoutine);
+			const resolvedResponses = await Promise.all(
+				dayIDs.map((dayId) =>
+					fetch(`/api/workflows/${id}/graph/resolve-day?day_id=${encodeURIComponent(dayId)}`)
+				)
+			);
+			const resolvedDays: ResolvedWorkoutDay[] = [];
+			for (const res of resolvedResponses) {
+				if (res.ok) {
+					const parsed = (await res.json()) as ResolvedWorkoutDay;
+					if (parsed && Array.isArray(parsed.items)) {
+						resolvedDays.push(parsed);
+					}
+				}
+			}
+
+			const hydrated = applyGraphHydration(baseRoutine, legacyStates, resolvedDays, graphState);
+			const normalizedRoutine = hydrated.routine ?? baseRoutine;
+			progressionStates = hydrated.progressionStates;
 
 			routine = normalizedRoutine;
 			sessions = sessionList;
