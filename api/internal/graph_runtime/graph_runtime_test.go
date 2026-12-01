@@ -823,6 +823,12 @@ func TestRecommendedHomeGymGraph_ValidationAndBranching(t *testing.T) {
 	if failRes.NextState.ExerciseStates["Deadlift"].Load != 45.0 {
 		t.Errorf("expected Deadlift load to repeat at 45.0, got %f", failRes.NextState.ExerciseStates["Deadlift"].Load)
 	}
+	if _, mutated := failRes.NextState.ExerciseStates["Barbell Floor Press"]; mutated {
+		t.Errorf("expected unlogged Barbell Floor Press not to be created/mutated in ExerciseStates, got %+v", failRes.NextState.ExerciseStates["Barbell Floor Press"])
+	}
+	if _, mutated := failRes.NextState.ExerciseStates["Lunges"]; mutated {
+		t.Errorf("expected unlogged Lunges not to be created/mutated in ExerciseStates, got %+v", failRes.NextState.ExerciseStates["Lunges"])
+	}
 
 	// 5. Bidirectional conversion to blocks preserves all 35 blocks across all 3 days
 	blocks := ConvertGraphToBlocks(graph)

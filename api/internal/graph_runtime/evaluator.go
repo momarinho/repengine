@@ -96,6 +96,20 @@ func EvaluateSession(graph *WorkflowGraph, state *GraphState, logs []WorkoutSess
 		ExerciseName string
 	}
 
+	isExerciseLogged := func(exName string, ctx EvalContext) bool {
+		clean := strings.ToLower(strings.TrimSpace(exName))
+		if clean != "" {
+			if _, ok := logsByName[clean]; ok {
+				return true
+			}
+			if ctx.ActiveSignal != nil && strings.EqualFold(strings.TrimSpace(ctx.ActiveSignal.ExerciseName), clean) {
+				return true
+			}
+			return false
+		}
+		return ctx.ActiveSignal != nil
+	}
+
 	queue := []struct {
 		NodeID string
 		Ctx    EvalContext
@@ -237,17 +251,42 @@ func EvaluateSession(graph *WorkflowGraph, state *GraphState, logs []WorkoutSess
 			}
 
 		case NodeIfFailed:
-			isFailed := false
 			targetEx := ToString(node.Data["exercise_name"])
+			var matchingLog *WorkoutSessionLog
 			if targetEx != "" {
-				if l, ok := logsByName[strings.ToLower(strings.TrimSpace(targetEx))]; ok {
-					isFailed = l.Failed
-				} else if ctx.ActiveSignal != nil && ctx.ActiveSignal.Failed {
-					isFailed = true
-				}
-			} else if ctx.ActiveSignal != nil && ctx.ActiveSignal.Failed {
-				isFailed = true
+				matchingLog = logsByName[strings.ToLower(strings.TrimSpace(targetEx))]
 			}
+			if matchingLog == nil && ctx.ActiveSignal != nil {
+				if targetEx == "" || strings.EqualFold(strings.TrimSpace(ctx.ActiveSignal.ExerciseName), strings.TrimSpace(targetEx)) {
+					matchingLog = ctx.ActiveSignal
+				}
+			}
+
+			if matchingLog == nil {
+				// Exercise was not logged in this session: follow the repeat/neutral edge without falsely triggering progression.
+				routed := false
+				for _, edge := range outgoingEdges[currentID] {
+					handle := strings.ToLower(edge.SourceHandle)
+					if handle == "failed" || handle == "false" || handle == "" || handle == "output" {
+						queue = append(queue, struct {
+							NodeID string
+							Ctx    EvalContext
+						}{NodeID: edge.Target, Ctx: ctx})
+						routed = true
+					}
+				}
+				if !routed {
+					for _, edge := range outgoingEdges[currentID] {
+						queue = append(queue, struct {
+							NodeID string
+							Ctx    EvalContext
+						}{NodeID: edge.Target, Ctx: ctx})
+					}
+				}
+				break
+			}
+
+			isFailed := matchingLog.Failed
 			for _, edge := range outgoingEdges[currentID] {
 				handle := strings.ToLower(edge.SourceHandle)
 				if (isFailed && (handle == "failed" || handle == "true")) ||
@@ -305,6 +344,21 @@ func EvaluateSession(graph *WorkflowGraph, state *GraphState, logs []WorkoutSess
 			exName := ToString(node.Data["exercise_name"])
 			if exName == "" {
 				exName = ctx.ExerciseName
+			}
+			if !isExerciseLogged(exName, ctx) {
+				result.Transitions = append(result.Transitions, TransitionRecord{
+					NodeID:    node.ID,
+					NodeType:  node.Type,
+					Action:    "skipUnlogged",
+					Rationale: fmt.Sprintf("Skipped weight adjustment for %s (not logged in session)", exName),
+				})
+				for _, edge := range outgoingEdges[currentID] {
+					queue = append(queue, struct {
+						NodeID string
+						Ctx    EvalContext
+					}{NodeID: edge.Target, Ctx: ctx})
+				}
+				break
 			}
 			delta, _ := ToFloat64(node.Data["delta"])
 			capLoad, _ := ToFloat64(node.Data["equipment_cap"])
@@ -375,6 +429,15 @@ func EvaluateSession(graph *WorkflowGraph, state *GraphState, logs []WorkoutSess
 			exName := ToString(node.Data["exercise_name"])
 			if exName == "" {
 				exName = ctx.ExerciseName
+			}
+			if !isExerciseLogged(exName, ctx) {
+				for _, edge := range outgoingEdges[currentID] {
+					queue = append(queue, struct {
+						NodeID string
+						Ctx    EvalContext
+					}{NodeID: edge.Target, Ctx: ctx})
+				}
+				break
 			}
 			newStage := ToString(node.Data["new_stage"])
 			exState := nextState.ExerciseStates[exName]
