@@ -1,11 +1,15 @@
 package handlers
 
 import (
+	"context"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/gofiber/fiber/v2"
 	apperrors "github.com/momarinho/rep_engine/internal/errors"
+	graphruntime "github.com/momarinho/rep_engine/internal/graph_runtime"
+	workflowsvc "github.com/momarinho/rep_engine/internal/workflows"
 	workoutsessionsvc "github.com/momarinho/rep_engine/internal/workout_sessions"
 )
 
@@ -225,6 +229,10 @@ func (a *App) CompleteWorkoutSession(c *fiber.Ctx) error {
 		return apperrors.WriteAppError(c, serviceErr)
 	}
 
+	if a.graph != nil && out.WorkflowID > 0 {
+		a.evaluateGraphSessionIfPresent(ctx, userID, out)
+	}
+
 	return c.JSON(out)
 }
 
@@ -332,4 +340,262 @@ func (a *App) GetWorkoutAnalytics(c *fiber.Ctx) error {
 	}
 
 	return c.JSON(out)
+}
+
+func splitSupersetPair(val string) (string, string) {
+	clean := strings.TrimSpace(val)
+	for _, sep := range []string{"/", "|"} {
+		if strings.Contains(clean, sep) {
+			parts := strings.SplitN(clean, sep, 2)
+			return strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+		}
+	}
+	return clean, clean
+}
+
+func (a *App) evaluateGraphSessionIfPresent(ctx context.Context, userID int, session workoutsessionsvc.WorkoutSession) {
+	graph, err := a.graph.GetWorkflowGraph(ctx, userID, session.WorkflowID)
+	if err != nil || graph == nil || len(graph.Nodes) == 0 {
+		return
+	}
+
+	nodeParent := make(map[string]string, len(graph.Nodes))
+	dayIDByNodeID := make(map[string]string)
+	playedDayID := ""
+	for _, n := range graph.Nodes {
+		if n.ParentID != "" {
+			nodeParent[n.ID] = n.ParentID
+		}
+		if n.Type == graphruntime.NodeDayBlock {
+			dID := graphruntime.ToString(n.Data["day_id"])
+			if dID == "" {
+				dID = n.ID
+			}
+			dayIDByNodeID[n.ID] = dID
+			dayName := graphruntime.ToString(n.Data["name"])
+			if session.SectionTitle != "" && strings.EqualFold(strings.TrimSpace(dayName), strings.TrimSpace(session.SectionTitle)) {
+				playedDayID = dID
+			}
+		}
+	}
+
+	var blocks []workflowsvc.WorkflowBlock
+	if a.workflows != nil {
+		wf, err := a.workflows.GetWorkflow(ctx, workflowsvc.GetWorkflowInput{
+			WorkflowID: session.WorkflowID,
+			UserID:     userID,
+		})
+		if err == nil {
+			blocks = wf.Blocks
+		}
+	}
+
+	logsByBlock := make(map[int][]workoutsessionsvc.WorkoutSetLog)
+	for _, log := range session.Logs {
+		if log.WorkflowBlockID != nil {
+			logsByBlock[*log.WorkflowBlockID] = append(logsByBlock[*log.WorkflowBlockID], log)
+		}
+	}
+
+	var graphLogs []graphruntime.WorkoutSessionLog
+	for _, b := range blocks {
+		blockLogs := logsByBlock[b.ID]
+		if len(blockLogs) == 0 {
+			continue
+		}
+
+		nodeID := graphruntime.ToString(b.Data["node_id"])
+		if playedDayID == "" && nodeID != "" {
+			if pID, ok := nodeParent[nodeID]; ok {
+				if dID, ok := dayIDByNodeID[pID]; ok {
+					playedDayID = dID
+				}
+			}
+		}
+
+		targetSets, _ := graphruntime.ToInt(b.Data["sets"])
+		if targetSets == 0 {
+			targetSets = len(blockLogs)
+		}
+
+		completedCount := 0
+		baseFailed := false
+		var totalLoad, totalRPE, totalRIR float64
+		loadCount, rpeCount, rirCount := 0, 0, 0
+		lastSetReps := 0
+
+		for _, l := range blockLogs {
+			if l.Completed {
+				completedCount++
+			} else {
+				baseFailed = true
+			}
+			if loadVal, ok := graphruntime.ToFloat64(l.ActualLoad); ok && loadVal > 0 {
+				totalLoad += loadVal
+				loadCount++
+			}
+			if rpeVal, ok := graphruntime.ToFloat64(l.ActualRPE); ok && rpeVal > 0 {
+				totalRPE += rpeVal
+				rpeCount++
+			}
+			if rirVal, ok := graphruntime.ToFloat64(l.ActualRIR); ok && rirVal >= 0 {
+				totalRIR += rirVal
+				rirCount++
+			}
+			if r, ok := graphruntime.ToInt(l.ActualReps); ok && r > 0 {
+				lastSetReps = r
+			}
+		}
+
+		if completedCount < targetSets {
+			baseFailed = true
+		}
+
+		var avgLoad, avgRPE, avgRIR float64
+		if loadCount > 0 {
+			avgLoad = totalLoad / float64(loadCount)
+		} else if v, ok := graphruntime.ToFloat64(b.Data["target_load"]); ok && v > 0 {
+			avgLoad = v
+		} else {
+			avgLoad, _ = graphruntime.ToFloat64(b.Data["load"])
+		}
+		if rpeCount > 0 {
+			avgRPE = totalRPE / float64(rpeCount)
+		}
+		if rirCount > 0 {
+			avgRIR = totalRIR / float64(rirCount)
+		}
+
+		switch b.NodeTypeSlug {
+		case "exercise", "linear_progression":
+			exName := graphruntime.ToString(b.Data["exercise_name"])
+			minReps, _ := graphruntime.ToInt(b.Data["min_reps"])
+			maxReps, _ := graphruntime.ToInt(b.Data["max_reps"])
+			failed := baseFailed
+			for _, l := range blockLogs {
+				if reps, ok := graphruntime.ToInt(l.ActualReps); ok && minReps > 0 && reps < minReps {
+					failed = true
+				}
+			}
+			if exName != "" {
+				graphLogs = append(graphLogs, graphruntime.WorkoutSessionLog{
+					ExerciseNodeID: nodeID,
+					ExerciseName:   exName,
+					SetsCompleted:  completedCount,
+					SetsPrescribed: targetSets,
+					ActualLoad:     avgLoad,
+					MinReps:        minReps,
+					MaxReps:        maxReps,
+					AMRAPReps:      lastSetReps,
+					RPE:            avgRPE,
+					RIR:            avgRIR,
+					Failed:         failed,
+				})
+			}
+
+		case "superset":
+			exAName := graphruntime.ToString(b.Data["exercise_a_name"])
+			exBName := graphruntime.ToString(b.Data["exercise_b_name"])
+			minRepsA, _ := graphruntime.ToInt(b.Data["min_reps_a"])
+			maxRepsA, _ := graphruntime.ToInt(b.Data["max_reps_a"])
+			minRepsB, _ := graphruntime.ToInt(b.Data["min_reps_b"])
+			maxRepsB, _ := graphruntime.ToInt(b.Data["max_reps_b"])
+
+			loadA, _ := graphruntime.ToFloat64(b.Data["start_load_a"])
+			if loadA == 0 {
+				loadA, _ = graphruntime.ToFloat64(b.Data["target_load_a"])
+			}
+			loadB, _ := graphruntime.ToFloat64(b.Data["start_load_b"])
+			if loadB == 0 {
+				loadB, _ = graphruntime.ToFloat64(b.Data["target_load_b"])
+			}
+
+			failedA, failedB := baseFailed, baseFailed
+			var sumLoadA, sumLoadB float64
+			cntLoadA, cntLoadB := 0, 0
+			lastRepsA, lastRepsB := 0, 0
+			for _, l := range blockLogs {
+				rA, rB := splitSupersetPair(l.ActualReps)
+				ldA, ldB := splitSupersetPair(l.ActualLoad)
+				if v, ok := graphruntime.ToInt(rA); ok && v > 0 {
+					lastRepsA = v
+					if minRepsA > 0 && v < minRepsA {
+						failedA = true
+					}
+				}
+				if v, ok := graphruntime.ToInt(rB); ok && v > 0 {
+					lastRepsB = v
+					if minRepsB > 0 && v < minRepsB {
+						failedB = true
+					}
+				}
+				if v, ok := graphruntime.ToFloat64(ldA); ok && v > 0 {
+					sumLoadA += v
+					cntLoadA++
+				}
+				if v, ok := graphruntime.ToFloat64(ldB); ok && v > 0 {
+					sumLoadB += v
+					cntLoadB++
+				}
+			}
+			if cntLoadA > 0 {
+				loadA = sumLoadA / float64(cntLoadA)
+			}
+			if cntLoadB > 0 {
+				loadB = sumLoadB / float64(cntLoadB)
+			}
+
+			if exAName != "" {
+				graphLogs = append(graphLogs, graphruntime.WorkoutSessionLog{
+					ExerciseNodeID: nodeID,
+					ExerciseName:   exAName,
+					SetsCompleted:  completedCount,
+					SetsPrescribed: targetSets,
+					ActualLoad:     loadA,
+					MinReps:        minRepsA,
+					MaxReps:        maxRepsA,
+					AMRAPReps:      lastRepsA,
+					RPE:            avgRPE,
+					RIR:            avgRIR,
+					Failed:         failedA,
+				})
+			}
+			if exBName != "" {
+				graphLogs = append(graphLogs, graphruntime.WorkoutSessionLog{
+					ExerciseNodeID: nodeID,
+					ExerciseName:   exBName,
+					SetsCompleted:  completedCount,
+					SetsPrescribed: targetSets,
+					ActualLoad:     loadB,
+					MinReps:        minRepsB,
+					MaxReps:        maxRepsB,
+					AMRAPReps:      lastRepsB,
+					RPE:            avgRPE,
+					RIR:            avgRIR,
+					Failed:         failedB,
+				})
+			}
+
+		case "exercise_timed":
+			exName := graphruntime.ToString(b.Data["exercise_name"])
+			if exName != "" {
+				graphLogs = append(graphLogs, graphruntime.WorkoutSessionLog{
+					ExerciseNodeID: nodeID,
+					ExerciseName:   exName,
+					SetsCompleted:  1,
+					SetsPrescribed: 1,
+					Failed:         false,
+				})
+			}
+		}
+	}
+
+	if playedDayID != "" {
+		if st, err := a.graph.GetGraphState(ctx, userID, session.WorkflowID); err == nil && st != nil && st.CurrentDayID != playedDayID {
+			st.CurrentDayID = playedDayID
+			_ = a.graph.SaveGraphState(ctx, userID, session.WorkflowID, st)
+		}
+	}
+
+	_, _ = a.graph.EvaluateSession(ctx, userID, session.WorkflowID, graphLogs)
 }

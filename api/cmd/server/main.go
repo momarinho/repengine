@@ -23,6 +23,7 @@ import (
 	trainingmaxessvc "github.com/momarinho/rep_engine/internal/training_maxes"
 	workflowsvc "github.com/momarinho/rep_engine/internal/workflows"
 	workoutsessionsvc "github.com/momarinho/rep_engine/internal/workout_sessions"
+	graphruntime "github.com/momarinho/rep_engine/internal/graph_runtime"
 )
 
 // version and buildTime are overridden at build time via -ldflags:
@@ -90,6 +91,8 @@ func main() {
 	workoutSessionRepo := workoutsessionsvc.NewRepository(db.Pool)
 	workoutSessionService := workoutsessionsvc.NewService(workoutSessionRepo, progressionStateService)
 
+	graphService := graphruntime.NewService(db.Pool)
+
 	h := handlers.NewApp(handlers.Dependencies{
 		Auth:            authService,
 		Workflows:       workflowService,
@@ -97,6 +100,7 @@ func main() {
 		Progression:     progressionStateService,
 		TrainingMaxes:   trainingMaxesService,
 		WorkoutSessions: workoutSessionService,
+		Graph:           graphService,
 		NodeTypes:       nodeTypesCache,
 	})
 	requireAuth := middleware.RequireAuth(authService)
@@ -186,6 +190,12 @@ func main() {
 	workflows.Post("/:id/sessions", h.StartWorkoutSession)
 	workflows.Get("/:id/progression-states", h.ListProgressionStates)
 	workflows.Get("/:id/analytics", h.GetWorkoutAnalytics)
+	workflows.Get("/:id/graph", h.GetWorkflowGraph)
+	workflows.Put("/:id/graph", h.SaveWorkflowGraph)
+	workflows.Get("/:id/graph/state", h.GetGraphState)
+	workflows.Put("/:id/graph/state", h.SaveGraphState)
+	workflows.Get("/:id/graph/resolve-day", h.ResolveGraphDay)
+	workflows.Post("/:id/graph/evaluate-session", h.EvaluateGraphSession)
 
 	templates := app.Group("/templates", requireAuth)
 	templates.Get("/", h.ListTemplates)

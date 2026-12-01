@@ -48,3 +48,7 @@ backups/
 # IDE
 .idea/
 .vscode/
+
+# Prototype repo (reference clone)
+rep_engine_proto/
+

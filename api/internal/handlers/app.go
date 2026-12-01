@@ -9,6 +9,7 @@ import (
 	trainingmaxesvc "github.com/momarinho/rep_engine/internal/training_maxes"
 	workflowsvc "github.com/momarinho/rep_engine/internal/workflows"
 	workoutsessionsvc "github.com/momarinho/rep_engine/internal/workout_sessions"
+	graphruntime "github.com/momarinho/rep_engine/internal/graph_runtime"
 )
 
 type authService interface {
@@ -61,6 +62,15 @@ type workoutSessionService interface {
 	GetAnalytics(ctx context.Context, in workoutsessionsvc.GetAnalyticsInput) (workoutsessionsvc.WorkoutAnalytics, error)
 }
 
+type graphService interface {
+	GetWorkflowGraph(ctx context.Context, userID, workflowID int) (*graphruntime.WorkflowGraph, error)
+	SaveWorkflowGraph(ctx context.Context, userID, workflowID int, graph *graphruntime.WorkflowGraph) error
+	GetGraphState(ctx context.Context, userID, workflowID int) (*graphruntime.GraphState, error)
+	SaveGraphState(ctx context.Context, userID, workflowID int, state *graphruntime.GraphState) error
+	ResolveDay(ctx context.Context, userID, workflowID int, dayID string) (*graphruntime.ResolvedWorkoutDay, error)
+	EvaluateSession(ctx context.Context, userID, workflowID int, logs []graphruntime.WorkoutSessionLog) (*graphruntime.EvaluationResult, error)
+}
+
 type Dependencies struct {
 	Auth            authService
 	Workflows       workflowService
@@ -68,6 +78,7 @@ type Dependencies struct {
 	Progression     progressionStateService
 	TrainingMaxes   trainingMaxService
 	WorkoutSessions workoutSessionService
+	Graph           graphService
 	NodeTypes       map[string]NodeType
 }
 
@@ -78,6 +89,7 @@ type App struct {
 	progression     progressionStateService
 	trainingMaxes   trainingMaxService
 	workoutSessions workoutSessionService
+	graph           graphService
 	nodeTypes       map[string]NodeType
 }
 
@@ -94,6 +106,7 @@ func NewApp(deps Dependencies) *App {
 		progression:     deps.Progression,
 		trainingMaxes:   deps.TrainingMaxes,
 		workoutSessions: deps.WorkoutSessions,
+		graph:           deps.Graph,
 		nodeTypes:       nodeTypes,
 	}
 }

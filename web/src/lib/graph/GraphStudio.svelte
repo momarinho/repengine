@@ -1,0 +1,2276 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import {
+		type WorkflowGraph,
+		type GraphNode,
+		type GraphEdge,
+		type ResolvedWorkoutDay,
+		type EvaluationResult,
+		NODE_CATALOG
+	} from './types';
+	import { autoLayoutGraph, clonePlain, getEstimatedNodeHeight } from './autoLayout';
+	import {
+		EXERCISE_CATALOG,
+		EXERCISE_CATEGORIES,
+		CUSTOM_EXERCISE_VALUE,
+		findCatalogExerciseBySlug,
+		resolveExerciseSelectValue
+	} from './exercises';
+
+	interface Props {
+		workflowId: number;
+		initialGraph: WorkflowGraph;
+		onSaveSuccess?: () => void;
+	}
+
+	let { workflowId, initialGraph, onSaveSuccess }: Props = $props();
+
+	// Reactive graph state (use clonePlain so Svelte 5 Proxies never cause DataCloneError)
+	let graph = $state<WorkflowGraph>(clonePlain(initialGraph));
+	let measuredHeights = $state<Record<string, number>>({});
+	let selectedNodeIds = $state<Set<string>>(new Set());
+	const nodeById = $derived(new Map(graph.nodes.map((n) => [n.id, n])));
+	const dayBlockNodes = $derived(graph.nodes.filter((n) => n.type === 'dayBlock'));
+	const standardNodes = $derived(graph.nodes.filter((n) => n.type !== 'dayBlock'));
+	const selectedNodeId = $derived(selectedNodeIds.size === 1 ? Array.from(selectedNodeIds)[0] : null);
+	const selectedNode = $derived(selectedNodeId ? nodeById.get(selectedNodeId) || null : null);
+	const exerciseNameSuggestions = $derived.by(() => {
+		const seen = new Set<string>();
+		for (const n of standardNodes) {
+			for (const k of ['exercise_name', 'exercise_a_name', 'exercise_b_name']) {
+				const v = typeof n.data?.[k] === 'string' ? n.data[k].trim() : '';
+				if (v) seen.add(v);
+			}
+		}
+		for (const item of EXERCISE_CATALOG) {
+			seen.add(item.name);
+		}
+		return Array.from(seen);
+	});
+
+	let activeTab = $state<'studio' | 'simulator'>('studio');
+	let isSaving = $state(false);
+	let saveMessage = $state<string | null>(null);
+
+	// Canvas Pan & Zoom
+	let panX = $state(60);
+	let panY = $state(60);
+	let zoom = $state(0.9);
+	let isPanning = $state(false);
+	let startPanMouseX = 0;
+	let startPanMouseY = 0;
+
+	// Canvas DOM Element
+	let canvasElement = $state<HTMLElement | null>(null);
+
+	// Marquee / Box Selection
+	let isBoxSelecting = $state(false);
+	let boxStartGraphX = $state(0);
+	let boxStartGraphY = $state(0);
+	let boxCurrentGraphX = $state(0);
+	let boxCurrentGraphY = $state(0);
+	let boxSelectionInitialSet = new Set<string>();
+
+	// Keyboard hand tool state (Spacebar pan)
+	let isSpacePressed = $state(false);
+
+	// Clipboard for Copy / Paste / Duplicate
+	let clipboardNodes = $state<GraphNode[]>([]);
+
+	// Shortcuts Modal state
+	let showShortcutsModal = $state(false);
+
+	// Dragging nodes (supports moving multiple selected nodes or parent dayBlock with children)
+	let draggingNodeId = $state<string | null>(null);
+	let dragStartMouseX = 0;
+	let dragStartMouseY = 0;
+	let dragStartNodePositions = new Map<string, { x: number; y: number }>();
+
+	// Edge connection in progress
+	let connectingSourceNodeId = $state<string | null>(null);
+	let connectingSourceHandle = $state<string | null>(null);
+	let connectMouseX = $state(0);
+	let connectMouseY = $state(0);
+
+	// Simulator state
+	let simDayId = $state('day_1');
+	let simResolvedDay = $state<ResolvedWorkoutDay | null>(null);
+	let simIsLoading = $state(false);
+	let simFailed = $state(false);
+	let simRPE = $state(8.0);
+	let simAMRAP = $state(5);
+	let simEvalResult = $state<EvaluationResult | null>(null);
+
+	function getNodeWidth(node: GraphNode): number {
+		switch (node.type) {
+			case 'dayBlock':
+				return Number(node.data?.width) || 380;
+			case 'start':
+				return 200;
+			default:
+				return 320;
+		}
+	}
+
+	function getNodeHeight(node: GraphNode): number {
+		if (node.type === 'dayBlock') {
+			return Number(node.data?.height) || 500;
+		}
+		const measured = measuredHeights[node.id];
+		if (measured !== undefined && measured > 20) {
+			return measured;
+		}
+		return getEstimatedNodeHeight(node);
+	}
+
+	function measureCanvasHeightsMap(): Map<string, number> {
+		const map = new Map<string, number>();
+		if (!canvasElement) return map;
+		for (const el of canvasElement.querySelectorAll<HTMLElement>('[data-node-id]')) {
+			const id = el.dataset.nodeId;
+			if (id && el.offsetHeight > 0) {
+				map.set(id, el.offsetHeight);
+			}
+		}
+		for (const el of canvasElement.querySelectorAll<HTMLElement>('[data-day-header]')) {
+			const id = el.dataset.dayHeader;
+			if (id && el.offsetHeight > 0) {
+				map.set(`${id}__header`, el.offsetHeight);
+			}
+		}
+		return map;
+	}
+
+	function refreshMeasuredHeights() {
+		const map = measureCanvasHeightsMap();
+		if (map.size === 0) return;
+		let changed = false;
+		const next: Record<string, number> = { ...measuredHeights };
+		for (const [k, v] of map.entries()) {
+			if (next[k] !== v) {
+				next[k] = v;
+				changed = true;
+			}
+		}
+		if (changed) {
+			measuredHeights = next;
+		}
+	}
+
+	function getNodeVisual(type: string): {
+		stripe: string;
+		icon: string;
+		badgeBg: string;
+		badgeText: string;
+	} {
+		switch (type) {
+			case 'start':
+				return { stripe: 'bg-primary', icon: 'play_arrow', badgeBg: 'bg-primary/15', badgeText: 'text-primary' };
+			case 'dayBlock':
+				return { stripe: 'bg-secondary', icon: 'calendar_today', badgeBg: 'bg-secondary/15', badgeText: 'text-secondary' };
+			case 'exerciseBlock':
+			case 'exercise':
+				return { stripe: 'bg-primary', icon: 'fitness_center', badgeBg: 'bg-primary/10', badgeText: 'text-primary' };
+			case 'superset':
+				return { stripe: 'bg-primary-container', icon: 'sync_alt', badgeBg: 'bg-primary-container/20', badgeText: 'text-primary' };
+			case 'dayEnd':
+				return { stripe: 'bg-emerald-400', icon: 'flag', badgeBg: 'bg-emerald-500/15', badgeText: 'text-emerald-300' };
+			case 'ifCondition':
+			case 'switchCase':
+				return { stripe: 'bg-amber-400', icon: 'call_split', badgeBg: 'bg-amber-500/15', badgeText: 'text-amber-300' };
+			case 'ifFailed':
+				return { stripe: 'bg-error', icon: 'warning', badgeBg: 'bg-error/15', badgeText: 'text-error' };
+			case 'waveLoad':
+				return { stripe: 'bg-tertiary', icon: 'ssid_chart', badgeBg: 'bg-tertiary/15', badgeText: 'text-tertiary' };
+			case 'adjustWeight':
+			case 'adjustTM':
+				return { stripe: 'bg-emerald-400', icon: 'trending_up', badgeBg: 'bg-emerald-500/15', badgeText: 'text-emerald-300' };
+			case 'changeStage':
+				return { stripe: 'bg-secondary', icon: 'layers', badgeBg: 'bg-secondary/15', badgeText: 'text-secondary' };
+			case 'warmupSets':
+				return { stripe: 'bg-amber-500', icon: 'local_fire_department', badgeBg: 'bg-amber-500/15', badgeText: 'text-amber-300' };
+			case 'deload':
+				return { stripe: 'bg-tertiary', icon: 'battery_low', badgeBg: 'bg-tertiary/15', badgeText: 'text-tertiary' };
+			case 'testMax':
+				return { stripe: 'bg-error', icon: 'speed', badgeBg: 'bg-error/15', badgeText: 'text-error' };
+			default:
+				return { stripe: 'bg-outline', icon: 'widgets', badgeBg: 'bg-surface-container-highest', badgeText: 'text-on-surface-variant' };
+		}
+	}
+
+	function getEdgeBranchLabel(handle?: string): string | undefined {
+		const h = (handle || '').toLowerCase();
+		if (h === 'true') return 'TRUE';
+		if (h === 'false') return 'FALSE';
+		if (h === 'success') return 'PASS';
+		if (h === 'failed') return 'FAIL';
+		return undefined;
+	}
+
+	function computeEdgeGeometry(
+		srcNode: GraphNode,
+		tgtNode: GraphNode,
+		edge: GraphEdge
+	): { d: string; label?: string; labelX?: number; labelY?: number } {
+		const srcW = getNodeWidth(srcNode);
+		const srcH = getNodeHeight(srcNode);
+		const tgtW = getNodeWidth(tgtNode);
+		const tgtH = getNodeHeight(tgtNode);
+
+		const srcCenterX = srcNode.position.x + srcW / 2;
+		const tgtCenterX = tgtNode.position.x + tgtW / 2;
+		const branchLabel = getEdgeBranchLabel(edge.sourceHandle);
+
+		// 1. Edge originating from dayBlock container header to its first child
+		if (srcNode.type === 'dayBlock') {
+			const headerH = measuredHeights[`${srcNode.id}__header`] ?? 112;
+			const x1 = srcCenterX;
+			const y1 = srcNode.position.y + headerH;
+			const x2 = tgtCenterX;
+			const y2 = tgtNode.position.y;
+			if (Math.abs(x1 - x2) < 8) {
+				return { d: `M ${x1} ${y1} L ${x2} ${y2}` };
+			}
+			const dy = Math.max(20, Math.abs(y2 - y1) / 2);
+			return { d: `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}` };
+		}
+
+		// 2. Edge targeting dayBlock (e.g. from start or previous dayEnd)
+		if (tgtNode.type === 'dayBlock') {
+			// Upward cross-day edge (e.g. Day 1 dayEnd -> Day 2 header):
+			// Route cleanly up through the vertical gutter between Day containers
+			if (srcNode.position.y > tgtNode.position.y && tgtNode.position.x > srcNode.position.x) {
+				const srcDay = srcNode.parentId ? nodeById.get(srcNode.parentId) || null : null;
+				const srcDayRight = srcDay
+					? srcDay.position.x + getNodeWidth(srcDay)
+					: srcNode.position.x + srcW;
+				const gutterX = Math.max(srcNode.position.x + srcW + 24, (srcDayRight + tgtNode.position.x) / 2);
+
+				const x1 = srcNode.position.x + srcW;
+				const y1 = srcNode.position.y + srcH / 2;
+				const x2 = tgtNode.position.x;
+				const y2 = tgtNode.position.y + 48;
+				const r = 18;
+				return {
+					d: `M ${x1} ${y1} L ${gutterX - r} ${y1} Q ${gutterX} ${y1} ${gutterX} ${y1 - r} L ${gutterX} ${y2 + r} Q ${gutterX} ${y2} ${gutterX + r} ${y2} L ${x2} ${y2}`
+				};
+			}
+
+			// Downward flow (e.g. Start -> Day 1)
+			const x1 = srcCenterX;
+			const y1 = srcNode.position.y + srcH;
+			const x2 = tgtCenterX;
+			const y2 = tgtNode.position.y;
+			if (Math.abs(x1 - x2) < 8 && y2 > y1) {
+				return { d: `M ${x1} ${y1} L ${x2} ${y2}` };
+			}
+			const dy = Math.max(30, Math.abs(y2 - y1) / 2);
+			return { d: `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}` };
+		}
+
+		// 3. Side branch to the right (based on geometry, NOT guessed handle name)
+		if (tgtCenterX > srcCenterX + 40) {
+			const h = (edge.sourceHandle || '').toLowerCase();
+			let portOffsetY = srcH / 2;
+			if (srcNode.type === 'ifFailed' || srcNode.type === 'ifCondition') {
+				portOffsetY = h === 'success' || h === 'true' ? 24 : 48;
+			}
+			const x1 = srcNode.position.x + srcW;
+			const y1 = srcNode.position.y + portOffsetY;
+
+			// If target sits below our exit port, curve smoothly into its top input port
+			if (tgtNode.position.y >= y1 + 12) {
+				const x2 = tgtCenterX;
+				const y2 = tgtNode.position.y;
+
+				// Check if another node (e.g. a sibling on Track 1 row 1) sits horizontally across y1
+				const hasBlockingSideNode = standardNodes.some(
+					(n) =>
+						n.id !== srcNode.id &&
+						n.id !== tgtNode.id &&
+						n.position.x < x2 + 20 &&
+						n.position.x + getNodeWidth(n) > x1 &&
+						n.position.y - 10 <= y1 &&
+						n.position.y + getNodeHeight(n) + 10 >= y1
+				);
+
+				if (hasBlockingSideNode) {
+					// Drop down inside the 50px vertical corridor between columns until clearing the blocker
+					const corridorX = x1 + 25;
+					const approachY = Math.max(y1 + 24, y2 - 18);
+					return {
+						d: `M ${x1} ${y1} L ${corridorX - 10} ${y1} Q ${corridorX} ${y1} ${corridorX} ${y1 + 10} L ${corridorX} ${approachY - 10} Q ${corridorX} ${approachY} ${corridorX + 12} ${approachY} C ${x2 - 30} ${approachY}, ${x2} ${y2 - 24}, ${x2} ${y2}`,
+						label: branchLabel,
+						labelX: corridorX,
+						labelY: (y1 + approachY) / 2
+					};
+				}
+
+				const ctrlX = Math.max(x1 + 40, x2);
+				return {
+					d: `M ${x1} ${y1} C ${ctrlX} ${y1}, ${x2} ${y2 - 36}, ${x2} ${y2}`,
+					label: branchLabel,
+					labelX: x1 + (x2 - x1) * 0.45,
+					labelY: y1
+				};
+			}
+
+			// If target is on the same horizontal row, enter its left middle edge
+			const x2 = tgtNode.position.x;
+			const y2 = tgtNode.position.y + tgtH / 2;
+			const dx = Math.max(24, Math.abs(x2 - x1) / 2);
+			return {
+				d: `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`,
+				label: branchLabel,
+				labelX: (x1 + x2) / 2,
+				labelY: (y1 + y2) / 2
+			};
+		}
+
+		// 4. Converging branch back to the left (e.g. Track 1 -> Track 0 merge)
+		if (tgtCenterX < srcCenterX - 40) {
+			const x1 = srcCenterX;
+			const y1 = srcNode.position.y + srcH;
+			const x2 = tgtCenterX;
+			const y2 = tgtNode.position.y;
+
+			// Check if another node occupies Track 1 vertically between srcNode and tgtNode
+			const hasBlockingSibling = standardNodes.some(
+				(n) =>
+					n.id !== srcNode.id &&
+					n.id !== tgtNode.id &&
+					Math.abs(n.position.x - srcNode.position.x) < srcW * 0.6 &&
+					n.position.y >= y1 - 10 &&
+					n.position.y < y2
+			);
+
+			if (hasBlockingSibling) {
+				// Route cleanly along the vertical gutter between Track 0 and Track 1 so wire is never occluded
+				const gutterX = srcNode.position.x - 24;
+				const dropY = y1 + 16;
+				const arriveY = Math.max(dropY + 20, y2 - 20);
+				return {
+					d: `M ${x1} ${y1} L ${x1} ${dropY} Q ${x1} ${dropY + 12} ${gutterX + 12} ${dropY + 12} L ${gutterX + 12} ${dropY + 12} Q ${gutterX} ${dropY + 12} ${gutterX} ${dropY + 24} L ${gutterX} ${arriveY - 12} Q ${gutterX} ${arriveY} ${gutterX - 12} ${arriveY} C ${x2 + 40} ${arriveY}, ${x2} ${y2 - 20}, ${x2} ${y2}`
+				};
+			}
+
+			const dy = Math.max(30, Math.abs(y2 - y1) / 2);
+			return { d: `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}` };
+		}
+
+		// 5. Vertical flow within the same column: Target is below source and aligned
+		const isSameColumn = Math.abs(srcCenterX - tgtCenterX) < 15;
+		if (isSameColumn && tgtNode.position.y > srcNode.position.y) {
+			const x1 = srcCenterX;
+			const y1 = srcNode.position.y + srcH;
+			const x2 = tgtCenterX;
+			const y2 = tgtNode.position.y;
+			return {
+				d: `M ${x1} ${y1} L ${x2} ${y2}`,
+				label: branchLabel,
+				labelX: x1,
+				labelY: (y1 + y2) / 2
+			};
+		}
+
+		// 6. General downstream curve
+		if (tgtNode.position.y >= srcNode.position.y + srcH) {
+			const x1 = srcCenterX;
+			const y1 = srcNode.position.y + srcH;
+			const x2 = tgtCenterX;
+			const y2 = tgtNode.position.y;
+			const dy = Math.max(30, Math.abs(y2 - y1) / 2);
+			return {
+				d: `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}`,
+				label: branchLabel,
+				labelX: (x1 + x2) / 2,
+				labelY: (y1 + y2) / 2
+			};
+		}
+
+		// 7. Upward / loopback fallback
+		const x1 = srcNode.position.x + srcW;
+		const y1 = srcNode.position.y + srcH / 2;
+		const x2 = tgtNode.position.x;
+		const y2 = tgtNode.position.y + tgtH / 2;
+		const dx = Math.max(50, Math.abs(x2 - x1) / 2);
+		return { d: `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}` };
+	}
+
+	const renderedEdges = $derived.by(() => {
+		const map = nodeById;
+		const items: Array<{
+			id: string;
+			d: string;
+			strokeColor: string;
+			markerId: string;
+			isFailedBranch: boolean;
+			label?: string;
+			labelX?: number;
+			labelY?: number;
+		}> = [];
+		for (const edge of graph.edges) {
+			const srcNode = map.get(edge.source);
+			const tgtNode = map.get(edge.target);
+			if (!srcNode || !tgtNode) continue;
+			const geom = computeEdgeGeometry(srcNode, tgtNode, edge);
+			const handle = (edge.sourceHandle || '').toLowerCase();
+			const isFailedBranch = handle === 'failed' || handle === 'false';
+			const isSuccessBranch = handle === 'success' || handle === 'true';
+			items.push({
+				id: edge.id,
+				d: geom.d,
+				isFailedBranch,
+				strokeColor: isFailedBranch ? '#ffb4ab' : isSuccessBranch ? '#6dd58c' : '#e2b6ff',
+				markerId: isFailedBranch
+					? 'url(#edge-arrow-failed)'
+					: isSuccessBranch
+						? 'url(#edge-arrow-success)'
+						: 'url(#edge-arrow)',
+				label: geom.label,
+				labelX: geom.labelX,
+				labelY: geom.labelY
+			});
+		}
+		return items;
+	});
+
+	function fitView(padding = 60) {
+		if (graph.nodes.length === 0) return;
+
+		let minX = Infinity;
+		let minY = Infinity;
+		let maxX = -Infinity;
+		let maxY = -Infinity;
+
+		for (const n of graph.nodes) {
+			const w = getNodeWidth(n);
+			const h = getNodeHeight(n);
+			minX = Math.min(minX, n.position.x);
+			minY = Math.min(minY, n.position.y);
+			maxX = Math.max(maxX, n.position.x + w);
+			maxY = Math.max(maxY, n.position.y + h);
+		}
+
+		const canvasWidth = canvasElement ? canvasElement.clientWidth : 1200;
+		const canvasHeight = canvasElement ? canvasElement.clientHeight : 800;
+
+		const graphWidth = maxX - minX;
+		const graphHeight = maxY - minY;
+
+		const scaleX = (canvasWidth - padding * 2) / Math.max(graphWidth, 100);
+		const scaleY = (canvasHeight - padding * 2) / Math.max(graphHeight, 100);
+		const targetZoom = Math.max(0.35, Math.min(1.0, Math.min(scaleX, scaleY)));
+
+		zoom = Math.round(targetZoom * 100) / 100;
+		panX = Math.round((canvasWidth - graphWidth * zoom) / 2 - minX * zoom);
+
+		// Keep top of tall multi-day workflows visible instead of pushing headers off-screen
+		const scaledHeight = graphHeight * zoom;
+		if (scaledHeight > canvasHeight - padding * 2) {
+			panY = Math.round(padding - minY * zoom);
+		} else {
+			panY = Math.round((canvasHeight - scaledHeight) / 2 - minY * zoom);
+		}
+	}
+
+	function zoomAtCenter(targetZoom: number) {
+		const newZoom = Math.max(0.25, Math.min(2.5, Math.round(targetZoom * 100) / 100));
+		if (!canvasElement) {
+			zoom = newZoom;
+			return;
+		}
+		const rect = canvasElement.getBoundingClientRect();
+		const cx = rect.width / 2;
+		const cy = rect.height / 2;
+
+		const graphX = (cx - panX) / zoom;
+		const graphY = (cy - panY) / zoom;
+
+		zoom = newZoom;
+		panX = Math.round(cx - graphX * zoom);
+		panY = Math.round(cy - graphY * zoom);
+	}
+
+	function zoomInKeyboard() {
+		zoomAtCenter(zoom + 0.15);
+	}
+
+	function zoomOutKeyboard() {
+		zoomAtCenter(zoom - 0.15);
+	}
+
+	function handleAutoLayout() {
+		layoutFullGraph();
+	}
+
+	function layoutFullGraph() {
+		const nodeHeights = measureCanvasHeightsMap();
+		const snapshot = $state.snapshot(graph) as WorkflowGraph;
+		const newGraph = autoLayoutGraph(snapshot, { nodeHeights });
+
+		graph = clonePlain(newGraph);
+		selectedNodeIds = new Set();
+		saveMessage = 'Layout organizado com sucesso!';
+		setTimeout(() => (saveMessage = null), 3000);
+
+		requestAnimationFrame(() => {
+			refreshMeasuredHeights();
+			fitView();
+		});
+	}
+
+	function handleWheel(e: WheelEvent) {
+		e.preventDefault();
+		if (!canvasElement) return;
+
+		const rect = canvasElement.getBoundingClientRect();
+		const mouseX = e.clientX - rect.left;
+		const mouseY = e.clientY - rect.top;
+
+		// Mouse wheel zoom centered on cursor if ctrlKey, metaKey, or standard vertical wheel
+		const isZoom = e.ctrlKey || e.metaKey || (!isSpacePressed && Math.abs(e.deltaY) > 30);
+		if (isZoom) {
+			const graphX = (mouseX - panX) / zoom;
+			const graphY = (mouseY - panY) / zoom;
+
+			const zoomFactor = e.deltaY < 0 ? 1.1 : 0.9;
+			const newZoom = Math.min(2.5, Math.max(0.25, Math.round(zoom * zoomFactor * 100) / 100));
+
+			zoom = newZoom;
+			panX = Math.round(mouseX - graphX * zoom);
+			panY = Math.round(mouseY - graphY * zoom);
+		} else {
+			panX -= e.deltaX;
+			panY -= e.deltaY;
+		}
+	}
+
+	function copySelectedNodes() {
+		if (selectedNodeIds.size === 0) return;
+		const snapshotNodes = $state.snapshot(graph.nodes) as GraphNode[];
+		clipboardNodes = snapshotNodes
+			.filter((n) => selectedNodeIds.has(n.id) && n.type !== 'start')
+			.map((n) => clonePlain(n));
+	}
+
+	function pasteNodes() {
+		if (clipboardNodes.length === 0) return;
+		const newIds = new Set<string>();
+		const snapshotClipboard = $state.snapshot(clipboardNodes) as GraphNode[];
+
+		const pasted = snapshotClipboard.map((n) => {
+			const newId = `node_${n.type}_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+			newIds.add(newId);
+			return {
+				...clonePlain(n),
+				id: newId,
+				position: {
+					x: n.position.x + 40,
+					y: n.position.y + 40
+				}
+			};
+		});
+
+		graph.nodes.push(...pasted);
+		selectedNodeIds = newIds;
+	}
+
+	function duplicateSelectedNodes() {
+		if (selectedNodeIds.size === 0) return;
+		copySelectedNodes();
+		pasteNodes();
+	}
+
+	function deleteSelectedNodes() {
+		if (selectedNodeIds.size === 0) return;
+		const toDelete = new Set(selectedNodeIds);
+
+		graph.nodes = graph.nodes.filter((n) => !toDelete.has(n.id));
+		graph.edges = graph.edges.filter((e) => !toDelete.has(e.source) && !toDelete.has(e.target));
+		selectedNodeIds = new Set();
+	}
+
+	function handleKeyDown(e: KeyboardEvent) {
+		const target = e.target as HTMLElement;
+		const isInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
+
+		// Spacebar for hand tool pan
+		if (e.code === 'Space' && !isInput) {
+			isSpacePressed = true;
+		}
+
+		if (isInput) return;
+
+		const isCmd = e.ctrlKey || e.metaKey;
+
+		// Zoom shortcuts
+		if (isCmd && (e.key === '=' || e.key === '+')) {
+			e.preventDefault();
+			zoomInKeyboard();
+			return;
+		}
+		if (isCmd && (e.key === '-' || e.key === '_')) {
+			e.preventDefault();
+			zoomOutKeyboard();
+			return;
+		}
+		if (isCmd && e.key === '0') {
+			e.preventDefault();
+			fitView();
+			return;
+		}
+		if (isCmd && e.key === '1') {
+			e.preventDefault();
+			zoomAtCenter(1.0);
+			return;
+		}
+		if (e.key === '+' || e.key === '=') {
+			e.preventDefault();
+			zoomInKeyboard();
+			return;
+		}
+		if (e.key === '-' || e.key === '_') {
+			e.preventDefault();
+			zoomOutKeyboard();
+			return;
+		}
+
+		// Action shortcuts
+		if (isCmd && (e.key === 's' || e.key === 'S')) {
+			e.preventDefault();
+			saveGraph();
+			return;
+		}
+		if (isCmd && (e.key === 'a' || e.key === 'A')) {
+			e.preventDefault();
+			selectedNodeIds = new Set(graph.nodes.map((n) => n.id));
+			return;
+		}
+		if (isCmd && (e.key === 'd' || e.key === 'D')) {
+			e.preventDefault();
+			duplicateSelectedNodes();
+			return;
+		}
+		if (isCmd && (e.key === 'c' || e.key === 'C')) {
+			e.preventDefault();
+			copySelectedNodes();
+			return;
+		}
+		if (isCmd && (e.key === 'v' || e.key === 'V')) {
+			e.preventDefault();
+			pasteNodes();
+			return;
+		}
+		if (e.shiftKey && (e.key === 'L' || e.key === 'l')) {
+			e.preventDefault();
+			handleAutoLayout();
+			return;
+		}
+		if (e.key === '?' || (e.shiftKey && e.key === '/')) {
+			e.preventDefault();
+			showShortcutsModal = !showShortcutsModal;
+			return;
+		}
+		if (e.key === 'Delete' || e.key === 'Backspace') {
+			e.preventDefault();
+			deleteSelectedNodes();
+			return;
+		}
+		if (e.key === 'Escape') {
+			e.preventDefault();
+			selectedNodeIds = new Set();
+			showShortcutsModal = false;
+			return;
+		}
+	}
+
+	function handleKeyUp(e: KeyboardEvent) {
+		if (e.code === 'Space') {
+			isSpacePressed = false;
+		}
+	}
+
+	onMount(() => {
+		// Detect if graph is in legacy flat single-line layout and auto-organize
+		const snapshot = $state.snapshot(graph) as WorkflowGraph;
+		const needsAutoLayout =
+			snapshot.nodes.length > 3 &&
+			(snapshot.nodes.some((n) => (n.type === 'exerciseBlock' || n.type === 'superset') && !n.parentId) ||
+				snapshot.nodes
+					.filter((n) => n.type !== 'start')
+					.every((n, _, arr) => Math.abs(n.position.y - arr[0].position.y) < 40));
+
+		if (needsAutoLayout) {
+			graph = clonePlain(autoLayoutGraph(snapshot));
+		}
+
+		requestAnimationFrame(() => {
+			refreshMeasuredHeights();
+			fitView();
+		});
+		window.addEventListener('keydown', handleKeyDown);
+		window.addEventListener('keyup', handleKeyUp);
+		return () => {
+			window.removeEventListener('keydown', handleKeyDown);
+			window.removeEventListener('keyup', handleKeyUp);
+		};
+	});
+
+	function handleCanvasMouseDown(e: MouseEvent) {
+		const target = e.target as HTMLElement;
+		if (target.closest('input') || target.closest('button') || target.closest('select')) return;
+
+		// Middle-click or spacebar drag -> Panning
+		if (e.button === 1 || isSpacePressed) {
+			isPanning = true;
+			startPanMouseX = e.clientX - panX;
+			startPanMouseY = e.clientY - panY;
+			return;
+		}
+
+		// Left click on empty canvas (not on node card or day header) -> Marquee box selection
+		if (!target.closest('.node-card') && !target.closest('.day-header')) {
+			if (!canvasElement) return;
+			const rect = canvasElement.getBoundingClientRect();
+			const graphX = (e.clientX - rect.left - panX) / zoom;
+			const graphY = (e.clientY - rect.top - panY) / zoom;
+
+			isBoxSelecting = true;
+			boxStartGraphX = graphX;
+			boxStartGraphY = graphY;
+			boxCurrentGraphX = graphX;
+			boxCurrentGraphY = graphY;
+			boxSelectionInitialSet = e.shiftKey ? new Set(selectedNodeIds) : new Set();
+
+			if (!e.shiftKey) {
+				selectedNodeIds = new Set();
+			}
+		}
+	}
+
+	let pendingMoveClientX = 0;
+	let pendingMoveClientY = 0;
+	let moveRafId: number | null = null;
+	let lastDragDx = NaN;
+	let lastDragDy = NaN;
+
+	function flushMouseMove() {
+		moveRafId = null;
+		const clientX = pendingMoveClientX;
+		const clientY = pendingMoveClientY;
+
+		if (isPanning) {
+			panX = clientX - startPanMouseX;
+			panY = clientY - startPanMouseY;
+		} else if (isBoxSelecting) {
+			if (!canvasElement) return;
+			const rect = canvasElement.getBoundingClientRect();
+			boxCurrentGraphX = (clientX - rect.left - panX) / zoom;
+			boxCurrentGraphY = (clientY - rect.top - panY) / zoom;
+
+			const minX = Math.min(boxStartGraphX, boxCurrentGraphX);
+			const maxX = Math.max(boxStartGraphX, boxCurrentGraphX);
+			const minY = Math.min(boxStartGraphY, boxCurrentGraphY);
+			const maxY = Math.max(boxStartGraphY, boxCurrentGraphY);
+
+			const newSet = new Set(boxSelectionInitialSet);
+			for (const node of graph.nodes) {
+				const w = getNodeWidth(node);
+				const h = getNodeHeight(node);
+				const nodeRight = node.position.x + w;
+				const nodeBottom = node.position.y + h;
+
+				if (node.position.x < maxX && nodeRight > minX && node.position.y < maxY && nodeBottom > minY) {
+					newSet.add(node.id);
+				}
+			}
+
+			// Avoid reactive Set churn when hovered selection set didn't change
+			let same = newSet.size === selectedNodeIds.size;
+			if (same) {
+				for (const id of newSet) {
+					if (!selectedNodeIds.has(id)) {
+						same = false;
+						break;
+					}
+				}
+			}
+			if (!same) {
+				selectedNodeIds = newSet;
+			}
+		} else if (draggingNodeId) {
+			const dx = (clientX - dragStartMouseX) / zoom;
+			const dy = (clientY - dragStartMouseY) / zoom;
+			const roundedDx = Math.round(dx / 10) * 10;
+			const roundedDy = Math.round(dy / 10) * 10;
+
+			if (roundedDx === lastDragDx && roundedDy === lastDragDy) {
+				return;
+			}
+			lastDragDx = roundedDx;
+			lastDragDy = roundedDy;
+
+			const map = nodeById;
+			for (const [nid, startPos] of dragStartNodePositions.entries()) {
+				const n = map.get(nid);
+				if (n) {
+					n.position.x = startPos.x + roundedDx;
+					n.position.y = startPos.y + roundedDy;
+				}
+			}
+		} else if (connectingSourceNodeId) {
+			if (!canvasElement) return;
+			const rect = canvasElement.getBoundingClientRect();
+			connectMouseX = (clientX - rect.left - panX) / zoom;
+			connectMouseY = (clientY - rect.top - panY) / zoom;
+		}
+	}
+
+	function handleCanvasMouseMove(e: MouseEvent) {
+		if (!isPanning && !isBoxSelecting && !draggingNodeId && !connectingSourceNodeId) return;
+		pendingMoveClientX = e.clientX;
+		pendingMoveClientY = e.clientY;
+		if (moveRafId === null) {
+			moveRafId = requestAnimationFrame(flushMouseMove);
+		}
+	}
+
+	function handleCanvasMouseUp() {
+		if (moveRafId !== null) {
+			cancelAnimationFrame(moveRafId);
+			moveRafId = null;
+		}
+		lastDragDx = NaN;
+		lastDragDy = NaN;
+		isPanning = false;
+		isBoxSelecting = false;
+		draggingNodeId = null;
+		connectingSourceNodeId = null;
+		connectingSourceHandle = null;
+	}
+
+	function startNodeDrag(e: MouseEvent, nodeId: string) {
+		e.stopPropagation();
+		if (isSpacePressed || e.button === 1) return;
+
+		// Shift or Ctrl toggles selection
+		if (e.shiftKey || e.ctrlKey || e.metaKey) {
+			const next = new Set(selectedNodeIds);
+			if (next.has(nodeId)) {
+				next.delete(nodeId);
+			} else {
+				next.add(nodeId);
+			}
+			selectedNodeIds = next;
+		} else {
+			if (!selectedNodeIds.has(nodeId)) {
+				selectedNodeIds = new Set([nodeId]);
+			}
+		}
+
+		draggingNodeId = nodeId;
+		dragStartMouseX = e.clientX;
+		dragStartMouseY = e.clientY;
+
+		dragStartNodePositions.clear();
+		for (const sid of selectedNodeIds) {
+			const n = graph.nodes.find((item) => item.id === sid);
+			if (n) {
+				dragStartNodePositions.set(n.id, { x: n.position.x, y: n.position.y });
+				// If dragging a dayBlock, also move its child nodes
+				if (n.type === 'dayBlock') {
+					for (const child of graph.nodes) {
+						if (child.parentId === n.id || child.parentId === n.data?.day_id) {
+							dragStartNodePositions.set(child.id, { x: child.position.x, y: child.position.y });
+						}
+					}
+				}
+			}
+		}
+	}
+
+	function startConnection(e: MouseEvent, nodeId: string, handleName: string = 'output') {
+		e.stopPropagation();
+		if (!canvasElement) return;
+		const rect = canvasElement.getBoundingClientRect();
+		connectingSourceNodeId = nodeId;
+		connectingSourceHandle = handleName;
+		connectMouseX = (e.clientX - rect.left - panX) / zoom;
+		connectMouseY = (e.clientY - rect.top - panY) / zoom;
+	}
+
+	function completeConnection(e: MouseEvent, targetNodeId: string) {
+		e.stopPropagation();
+		if (!connectingSourceNodeId || connectingSourceNodeId === targetNodeId) return;
+
+		const exists = graph.edges.some(
+			(edge) =>
+				edge.source === connectingSourceNodeId &&
+				edge.target === targetNodeId &&
+				edge.sourceHandle === (connectingSourceHandle || 'output')
+		);
+
+		if (!exists) {
+			graph.edges.push({
+				id: `edge_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+				source: connectingSourceNodeId,
+				target: targetNodeId,
+				sourceHandle: connectingSourceHandle || 'output',
+				targetHandle: 'input'
+			});
+		}
+
+		connectingSourceNodeId = null;
+		connectingSourceHandle = null;
+	}
+
+	function deleteEdge(edgeId: string, e: MouseEvent) {
+		e.stopPropagation();
+		graph.edges = graph.edges.filter((ed) => ed.id !== edgeId);
+	}
+
+	function addNodeFromPalette(meta: (typeof NODE_CATALOG)[0]) {
+		const newId = `node_${meta.type}_${Date.now()}`;
+		const data = clonePlain(meta.defaultData);
+
+		if (meta.type === 'dayBlock') {
+			const dayCount = graph.nodes.filter((n) => n.type === 'dayBlock').length;
+			data.day_id = `day_${dayCount + 1}`;
+			data.name = `Dia ${dayCount + 1}`;
+			data.width = 380;
+			data.height = 480;
+		}
+
+		const newNode: GraphNode = {
+			id: newId,
+			type: meta.type,
+			position: {
+				x: Math.round((-panX + 320) / zoom / 20) * 20,
+				y: Math.round((-panY + 200) / zoom / 20) * 20
+			},
+			data
+		};
+		graph.nodes.push(newNode);
+		selectedNodeIds = new Set([newId]);
+		requestAnimationFrame(() => refreshMeasuredHeights());
+	}
+
+	function addNodeToDay(dayId: string) {
+		const day = graph.nodes.find((n) => n.id === dayId);
+		if (!day) return;
+
+		const children = graph.nodes.filter((n) => n.parentId === dayId);
+		const lastChild = children[children.length - 1];
+
+		const newId = `node_ex_${Date.now()}`;
+		const childX = day.position.x + 30;
+		const headerH = measuredHeights[`${dayId}__header`] ?? 112;
+		const childY = lastChild ? lastChild.position.y + getNodeHeight(lastChild) + 44 : day.position.y + headerH + 40;
+
+		const newExercise: GraphNode = {
+			id: newId,
+			type: 'exerciseBlock',
+			parentId: dayId,
+			position: { x: childX, y: childY },
+			data: {
+				exercise_name: '',
+				sets: 3,
+				reps: '8-12',
+				target_load: 0,
+				load_unit: 'kg',
+				rest_seconds: 90
+			}
+		};
+
+		graph.nodes.push(newExercise);
+
+		if (lastChild) {
+			graph.edges.push({
+				id: `e_${Date.now()}`,
+				source: lastChild.id,
+				target: newId,
+				sourceHandle: 'output',
+				targetHandle: 'input'
+			});
+		} else {
+			graph.edges.push({
+				id: `e_${Date.now()}`,
+				source: day.id,
+				target: newId,
+				sourceHandle: 'output',
+				targetHandle: 'input'
+			});
+		}
+
+		day.data.height = Math.max(Number(day.data.height) || 480, childY - day.position.y + 125 + 30);
+		selectedNodeIds = new Set([newId]);
+	}
+
+	async function saveGraph() {
+		isSaving = true;
+		saveMessage = null;
+		try {
+			const res = await fetch(`/api/workflows/${workflowId}/graph`, {
+				method: 'PUT',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify(graph)
+			});
+			if (res.ok) {
+				saveMessage = 'Rotina salva com sucesso!';
+				onSaveSuccess?.();
+				setTimeout(() => (saveMessage = null), 4000);
+			} else {
+				const err = await res.json().catch(() => ({}));
+				saveMessage = err.message || 'Failed to save graph.';
+			}
+		} catch (e: any) {
+			saveMessage = e?.message || 'Network error.';
+		} finally {
+			isSaving = false;
+		}
+	}
+
+	// Simulator actions
+	async function runSimResolveDay() {
+		simIsLoading = true;
+		simEvalResult = null;
+		try {
+			const res = await fetch(`/api/workflows/${workflowId}/graph/resolve-day?day_id=${simDayId}`);
+			if (res.ok) {
+				simResolvedDay = await res.json();
+			} else {
+				const err = await res.json();
+				alert(err.message || 'Error resolving workout day');
+			}
+		} finally {
+			simIsLoading = false;
+		}
+	}
+
+	async function runSimEvaluate() {
+		if (!simResolvedDay) return;
+		simIsLoading = true;
+		try {
+			const logs = simResolvedDay.items
+				.filter((it) => it.type === 'exercise' || it.type === 'superset')
+				.map((it) => ({
+					exercise_name: it.exercise_name || it.exercise_a_name || 'Exercise',
+					exercise_node_id: it.node_id,
+					actual_load: it.target_load || it.target_load_a || 60,
+					sets_completed: simFailed ? Math.max(1, (it.sets || 3) - 1) : (it.sets || 3),
+					failed: simFailed,
+					rpe: simRPE,
+					amrap_reps: simAMRAP
+				}));
+
+			const res = await fetch(`/api/workflows/${workflowId}/graph/evaluate-session`, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ logs })
+			});
+
+			if (res.ok) {
+				simEvalResult = await res.json();
+			} else {
+				const err = await res.json();
+				alert(err.message || 'Failed to evaluate workout session');
+			}
+		} finally {
+			simIsLoading = false;
+		}
+	}
+</script>
+
+<div class="flex flex-col h-[calc(100vh-70px)] bg-surface text-on-surface select-none font-body">
+	<!-- Studio Sub-Header Bar styled with RepEngine Theme -->
+	<header class="flex items-center justify-between px-6 py-3 bg-surface-container-low border-b border-outline-variant/20 z-20">
+		<div class="flex items-center space-x-3">
+			<!-- Back to Dashboard -->
+			<a
+				href="/dashboard"
+				class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-outline-variant/20 bg-surface-container text-xs font-semibold text-on-surface hover:bg-surface-container-high transition-colors"
+				title="Voltar ao Painel"
+			>
+				<span class="material-symbols-outlined text-base">arrow_back</span>
+				<span class="hidden sm:inline">Painel</span>
+			</a>
+
+			<div class="h-5 w-px bg-outline-variant/30"></div>
+
+			<h2 class="font-headline font-bold text-base text-on-surface tracking-tight">
+				{graph.name}
+			</h2>
+
+			<span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
+				Graph Studio
+			</span>
+
+			{#if saveMessage}
+				<span class="text-xs font-semibold px-3 py-1 rounded-xl bg-tertiary/15 text-tertiary border border-tertiary/30 animate-fade-in flex items-center gap-1.5">
+					<span class="material-symbols-outlined text-sm">check_circle</span>
+					{saveMessage}
+				</span>
+			{/if}
+		</div>
+
+		<div class="flex items-center space-x-3">
+			<!-- AUTO LAYOUT BUTTON -->
+			<button
+				class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-tertiary/30 bg-tertiary/10 text-xs font-bold text-tertiary hover:bg-tertiary/20 hover:border-tertiary/50 transition-all shadow-sm"
+				onclick={handleAutoLayout}
+				title="Auto Layout (Shift+L)"
+			>
+				<span class="material-symbols-outlined text-base">auto_fix_high</span>
+				<span>Auto Layout</span>
+			</button>
+
+			<!-- SHORTCUTS MODAL BUTTON -->
+			<button
+				class="flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-outline-variant/25 bg-surface-container hover:bg-surface-container-high text-xs text-on-surface-variant hover:text-on-surface transition-colors"
+				onclick={() => (showShortcutsModal = true)}
+				title="Atalhos do Teclado (?)"
+			>
+				<span class="material-symbols-outlined text-base">keyboard</span>
+			</button>
+
+			<div class="h-5 w-px bg-outline-variant/30"></div>
+
+			<div class="inline-flex rounded-xl bg-surface-container p-1 border border-outline-variant/20">
+				<button
+					class="px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 {activeTab === 'studio' ? 'bg-surface-container-highest text-on-surface shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}"
+					onclick={() => (activeTab = 'studio')}
+				>
+					<span class="material-symbols-outlined text-base">hub</span>
+					Canvas
+				</button>
+				<button
+					class="px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 {activeTab === 'simulator' ? 'bg-surface-container-highest text-on-surface shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}"
+					onclick={() => {
+						activeTab = 'simulator';
+						runSimResolveDay();
+					}}
+				>
+					<span class="material-symbols-outlined text-base">play_circle</span>
+					Simulator
+				</button>
+			</div>
+
+			<button
+				class="btn-primary-gradient inline-flex h-9 items-center gap-1.5 rounded-xl px-4 text-xs font-bold text-on-primary-fixed shadow-md hover:brightness-110 active:scale-95 transition-all disabled:opacity-50"
+				onclick={saveGraph}
+				disabled={isSaving}
+			>
+				<span class="material-symbols-outlined text-base">save</span>
+				{isSaving ? 'Syncing...' : 'Save & Sync'}
+			</button>
+		</div>
+	</header>
+
+	{#if activeTab === 'studio'}
+		<div class="flex flex-1 overflow-hidden relative">
+			<!-- Left Node Palette with RepEngine Material 3 styling -->
+			<aside class="w-72 bg-surface-container-low border-r border-outline-variant/20 flex flex-col z-10 overflow-y-auto">
+				<div class="p-4 border-b border-outline-variant/20">
+					<h3 class="font-headline text-xs font-bold text-on-surface-variant uppercase tracking-wider">Node Palette</h3>
+					<p class="text-[11px] text-on-surface-variant/70 mt-0.5">Click to add node to canvas</p>
+				</div>
+
+				<div class="p-3 space-y-4">
+					<div>
+						<h4 class="text-[10px] font-bold text-secondary uppercase tracking-wider px-2 mb-2 flex items-center gap-1">
+							<span class="material-symbols-outlined text-sm">calendar_today</span>
+							Structure & Days
+						</h4>
+						<div class="space-y-1.5">
+							{#each NODE_CATALOG.filter((n) => n.category === 'structural') as item}
+								{@const visual = getNodeVisual(item.type)}
+								<button
+									class="w-full text-left px-3 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high border border-outline-variant/20 hover:border-secondary/40 transition-all flex items-start gap-2.5 group"
+									onclick={() => addNodeFromPalette(item)}
+								>
+									<span class="material-symbols-outlined text-base text-secondary mt-0.5 group-hover:scale-110 transition-transform">
+										{visual.icon}
+									</span>
+									<div class="min-w-0 flex-1">
+										<div class="text-xs font-bold text-on-surface group-hover:text-secondary transition-colors">{item.label}</div>
+										<div class="text-[10px] text-on-surface-variant truncate">{item.description}</div>
+									</div>
+								</button>
+							{/each}
+						</div>
+					</div>
+
+					<div>
+						<h4 class="text-[10px] font-bold text-amber-300 uppercase tracking-wider px-2 mb-2 flex items-center gap-1">
+							<span class="material-symbols-outlined text-sm">alt_route</span>
+							Flow Control
+						</h4>
+						<div class="space-y-1.5">
+							{#each NODE_CATALOG.filter((n) => n.category === 'flow') as item}
+								{@const visual = getNodeVisual(item.type)}
+								<button
+									class="w-full text-left px-3 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high border border-outline-variant/20 hover:border-amber-400/40 transition-all flex items-start gap-2.5 group"
+									onclick={() => addNodeFromPalette(item)}
+								>
+									<span class="material-symbols-outlined text-base text-amber-300 mt-0.5 group-hover:scale-110 transition-transform">
+										{visual.icon}
+									</span>
+									<div class="min-w-0 flex-1">
+										<div class="text-xs font-bold text-on-surface group-hover:text-amber-300 transition-colors">{item.label}</div>
+										<div class="text-[10px] text-on-surface-variant truncate">{item.description}</div>
+									</div>
+								</button>
+							{/each}
+						</div>
+					</div>
+
+					<div>
+						<h4 class="text-[10px] font-bold text-tertiary uppercase tracking-wider px-2 mb-2 flex items-center gap-1">
+							<span class="material-symbols-outlined text-sm">trending_up</span>
+							Progression & Autoreg
+						</h4>
+						<div class="space-y-1.5">
+							{#each NODE_CATALOG.filter((n) => n.category === 'progression') as item}
+								{@const visual = getNodeVisual(item.type)}
+								<button
+									class="w-full text-left px-3 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high border border-outline-variant/20 hover:border-tertiary/40 transition-all flex items-start gap-2.5 group"
+									onclick={() => addNodeFromPalette(item)}
+								>
+									<span class="material-symbols-outlined text-base text-tertiary mt-0.5 group-hover:scale-110 transition-transform">
+										{visual.icon}
+									</span>
+									<div class="min-w-0 flex-1">
+										<div class="text-xs font-bold text-on-surface group-hover:text-tertiary transition-colors">{item.label}</div>
+										<div class="text-[10px] text-on-surface-variant truncate">{item.description}</div>
+									</div>
+								</button>
+							{/each}
+						</div>
+					</div>
+				</div>
+			</aside>
+
+			<!-- Canvas Workspace with RepEngine Surface Pattern -->
+			<!-- svelte-ignore a11y_no_static_element_interactions -->
+			<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+			<main
+				bind:this={canvasElement}
+				class="flex-1 h-full bg-background relative overflow-hidden {isSpacePressed ? 'cursor-grab active:cursor-grabbing' : isPanning ? 'cursor-grabbing' : 'cursor-default'}"
+				onmousedown={handleCanvasMouseDown}
+				onmousemove={handleCanvasMouseMove}
+				onmouseup={handleCanvasMouseUp}
+				onwheel={handleWheel}
+			>
+				<!-- Subtle dotted grid matching Prototype -->
+				<svg class="absolute inset-0 w-full h-full pointer-events-none opacity-25">
+					<defs>
+						<pattern id="rep-grid" width="28" height="28" patternUnits="userSpaceOnUse">
+							<circle cx="14" cy="14" r="1.2" fill="#554246" />
+						</pattern>
+					</defs>
+					<rect width="100%" height="100%" fill="url(#rep-grid)" />
+				</svg>
+
+				<!-- Multi-Select Floating Action Pill -->
+				{#if selectedNodeIds.size > 1}
+					<div class="absolute top-4 left-1/2 -translate-x-1/2 bg-surface-container-high/95 backdrop-blur border border-primary/40 rounded-2xl px-4 py-2 flex items-center gap-3 text-xs shadow-2xl z-30 animate-fade-in">
+						<div class="flex items-center gap-1.5 font-bold text-primary">
+							<span class="material-symbols-outlined text-base">check_box</span>
+							<span>{selectedNodeIds.size} selecionados</span>
+						</div>
+
+						<div class="h-4 w-px bg-outline-variant/30"></div>
+
+						<button
+							class="px-2.5 py-1 rounded-lg bg-surface-container hover:bg-surface-container-highest text-on-surface font-semibold flex items-center gap-1 transition-colors"
+							onclick={duplicateSelectedNodes}
+							title="Duplicar selecionados (Ctrl+D)"
+						>
+							<span class="material-symbols-outlined text-sm">content_copy</span>
+							<span>Duplicar</span>
+						</button>
+
+						<button
+							class="px-2.5 py-1 rounded-lg bg-tertiary/20 hover:bg-tertiary/30 text-tertiary font-semibold flex items-center gap-1 transition-colors"
+							onclick={handleAutoLayout}
+							title="Organizar selecionados (Shift+L)"
+						>
+							<span class="material-symbols-outlined text-sm">auto_fix_high</span>
+							<span>Organizar</span>
+						</button>
+
+						<button
+							class="px-2.5 py-1 rounded-lg bg-error/15 hover:bg-error/25 text-error font-semibold flex items-center gap-1 transition-colors"
+							onclick={deleteSelectedNodes}
+							title="Excluir selecionados (Del)"
+						>
+							<span class="material-symbols-outlined text-sm">delete</span>
+							<span>Excluir</span>
+						</button>
+
+						<button
+							class="p-1 rounded-lg hover:bg-surface-container text-on-surface-variant hover:text-on-surface transition-colors"
+							onclick={() => (selectedNodeIds = new Set())}
+							title="Limpar seleção (Esc)"
+						>
+							<span class="material-symbols-outlined text-base">close</span>
+						</button>
+					</div>
+				{/if}
+
+				<!-- Zoom & Pan Layer -->
+				<div
+					class="absolute inset-0 origin-top-left"
+					style="transform: translate3d({panX}px, {panY}px, 0) scale({zoom}); will-change: transform;"
+				>
+					<!-- 1. Day Containers Layer (Background Swimlanes) -->
+					{#each dayBlockNodes as day (day.id)}
+						{@const isSelected = selectedNodeIds.has(day.id)}
+						{@const w = getNodeWidth(day)}
+						{@const h = getNodeHeight(day)}
+						{@const rawDayOrder = day.data?.day_order || day.data?.day_id?.replace(/\D/g, '') || ''}
+						<!-- svelte-ignore a11y_click_events_have_key_events -->
+						<!-- svelte-ignore a11y_no_static_element_interactions -->
+						<div
+							class="day-container absolute rounded-3xl border-2 border-dashed transition-[border-color] cursor-move select-none {isSelected ? 'border-secondary bg-secondary/15 ring-2 ring-secondary/40' : 'border-outline-variant/30 bg-surface-container-lowest/40 hover:border-secondary/40'}"
+							style="left: {day.position.x}px; top: {day.position.y}px; width: {w}px; height: {h}px; z-index: 1;"
+							onmousedown={(e) => startNodeDrag(e, day.id)}
+						>
+							<!-- Day Header Banner matching Prototype StructureNode -->
+							<div
+								data-day-header={day.id}
+								class="day-header flex items-center justify-between gap-3 p-4 border-b border-outline-variant/20 bg-surface-container-low/95 rounded-t-3xl"
+							>
+								<div class="flex items-center gap-3 min-w-0">
+									<div class="p-2 rounded-2xl bg-secondary/15 text-secondary border border-secondary/25 shadow-sm flex items-center justify-center shrink-0">
+										<span class="material-symbols-outlined text-xl">calendar_today</span>
+									</div>
+									<div class="min-w-0">
+										<div class="text-[10px] font-bold text-secondary uppercase tracking-widest leading-none mb-1">
+											Workout Day
+										</div>
+										<div class="flex items-center gap-2">
+											<h3 class="text-sm font-bold text-on-surface truncate">
+												{day.data?.name || day.data?.label || 'Workout Day'}
+											</h3>
+											{#if rawDayOrder}
+												<span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-secondary/20 text-secondary border border-secondary/30 shrink-0">
+													DAY {rawDayOrder}
+												</span>
+											{/if}
+										</div>
+										{#if day.data?.subtitle}
+											<div class="text-[11px] text-on-surface-variant/80 truncate mt-0.5">
+												{day.data.subtitle}
+											</div>
+										{/if}
+									</div>
+								</div>
+
+								<button
+									class="w-7 h-7 rounded-xl bg-surface-container border border-outline-variant/30 text-on-surface-variant hover:text-secondary hover:border-secondary/40 transition-all flex items-center justify-center shrink-0"
+									title="Add exercise to this day"
+									onclick={(e) => {
+										e.stopPropagation();
+										addNodeToDay(day.id);
+									}}
+								>
+									<span class="material-symbols-outlined text-base">add</span>
+								</button>
+							</div>
+						</div>
+					{/each}
+
+					<!-- 2. Edges SVG & Marquee Selection Layer -->
+					<svg class="absolute top-0 left-0 w-px h-px pointer-events-none overflow-visible" style="z-index: 5;">
+						<defs>
+							<marker id="edge-arrow" viewBox="0 0 10 10" refX="13" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+								<path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#e2b6ff" />
+							</marker>
+							<marker id="edge-arrow-success" viewBox="0 0 10 10" refX="13" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+								<path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#6dd58c" />
+							</marker>
+							<marker id="edge-arrow-failed" viewBox="0 0 10 10" refX="13" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+								<path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#ffb4ab" />
+							</marker>
+						</defs>
+
+						{#each renderedEdges as edge (edge.id)}
+							<!-- svelte-ignore a11y_click_events_have_key_events -->
+							<g class="pointer-events-auto cursor-pointer group" onclick={(e) => deleteEdge(edge.id, e)}>
+								<path d={edge.d} fill="none" stroke="transparent" stroke-width="14" />
+								<path
+									d={edge.d}
+									fill="none"
+									stroke={edge.strokeColor}
+									stroke-width="2.5"
+									stroke-linecap="round"
+									marker-end={edge.markerId}
+									class="group-hover:stroke-error group-hover:stroke-[3.5] opacity-95"
+								/>
+								{#if edge.label && edge.labelX !== undefined && edge.labelY !== undefined}
+									<g transform="translate({edge.labelX}, {edge.labelY})">
+										<rect
+											x="-20"
+											y="-9"
+											width="40"
+											height="18"
+											rx="6"
+											fill={edge.isFailedBranch ? '#410e0b' : '#1b2e27'}
+											stroke={edge.isFailedBranch ? '#ffb4ab' : '#6dd58c'}
+											stroke-width="1"
+										/>
+										<text
+											x="0"
+											y="3.5"
+											text-anchor="middle"
+											font-size="9"
+											font-weight="800"
+											fill={edge.isFailedBranch ? '#ffb4ab' : '#6dd58c'}
+										>
+											{edge.label}
+										</text>
+									</g>
+								{/if}
+							</g>
+						{/each}
+
+						<!-- Pending connection preview wire -->
+						{#if connectingSourceNodeId}
+							{@const srcNode = nodeById.get(connectingSourceNodeId)}
+							{#if srcNode}
+								{@const srcW = getNodeWidth(srcNode)}
+								{@const srcH = getNodeHeight(srcNode)}
+								{@const isSide = connectingSourceHandle === 'failed' || connectingSourceHandle === 'false' || connectingSourceHandle === 'right'}
+								{@const x1 = isSide ? srcNode.position.x + srcW : srcNode.position.x + srcW / 2}
+								{@const y1 = isSide ? srcNode.position.y + srcH / 2 : srcNode.position.y + srcH}
+								<path
+									d="M {x1} {y1} C {x1} {y1 + 40}, {connectMouseX} {connectMouseY - 40}, {connectMouseX} {connectMouseY}"
+									fill="none"
+									stroke="#ffb1c3"
+									stroke-width="2.5"
+									stroke-dasharray="5"
+								/>
+							{/if}
+						{/if}
+
+						<!-- Active Marquee / Box Selection Rectangle -->
+						{#if isBoxSelecting}
+							{@const rx = Math.min(boxStartGraphX, boxCurrentGraphX)}
+							{@const ry = Math.min(boxStartGraphY, boxCurrentGraphY)}
+							{@const rw = Math.abs(boxCurrentGraphX - boxStartGraphX)}
+							{@const rh = Math.abs(boxCurrentGraphY - boxStartGraphY)}
+							<rect
+								x={rx}
+								y={ry}
+								width={rw}
+								height={rh}
+								fill="rgba(255, 177, 195, 0.12)"
+								stroke="#ffb1c3"
+								stroke-width="1.5"
+								stroke-dasharray="4"
+								rx="6"
+							/>
+						{/if}
+					</svg>
+
+					<!-- 3. Standard Nodes Layer (Foreground Cards) -->
+					{#each standardNodes as node (node.id)}
+						{@const visual = getNodeVisual(node.type)}
+						{@const isSelected = selectedNodeIds.has(node.id)}
+						{@const w = getNodeWidth(node)}
+						<!-- svelte-ignore a11y_click_events_have_key_events -->
+						<!-- svelte-ignore a11y_no_static_element_interactions -->
+						<div
+							data-node-id={node.id}
+							class="node-card absolute rounded-2xl bg-surface-container border {isSelected ? 'border-primary shadow-md ring-2 ring-primary/50 ring-offset-2 ring-offset-background' : 'border-outline-variant/30 shadow-sm hover:border-outline-variant/60'} cursor-move transition-[border-color] select-none {isPanning ? 'pointer-events-none' : ''}"
+							style="left: {node.position.x}px; top: {node.position.y}px; width: {w}px; z-index: 10;"
+							onmousedown={(e) => startNodeDrag(e, node.id)}
+						>
+							<!-- Top Accent Color Stripe -->
+							<div class="h-1.5 rounded-t-2xl w-full {visual.stripe}"></div>
+
+							<!-- Top Handle (Input / Target) -->
+							{#if node.type !== 'start'}
+								<button
+									class="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-secondary hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
+									title="Input port (connect from above)"
+									onclick={(e) => completeConnection(e, node.id)}
+								>
+									<span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+								</button>
+							{/if}
+
+							<!-- Bottom Handle (Output / Source) -->
+							{#if node.type !== 'dayEnd'}
+								<button
+									class="absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-primary hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
+									title="Output port (connect down)"
+									onclick={(e) => startConnection(e, node.id, 'output')}
+								>
+									<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+								</button>
+							{/if}
+
+							<!-- Side Output Handles for Logic Nodes -->
+							{#if node.type === 'ifFailed'}
+								<button
+									class="absolute -right-2 top-4 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-emerald-400 hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
+									title="Success branch"
+									onclick={(e) => startConnection(e, node.id, 'success')}
+								>
+									<span class="w-1 h-1 rounded-full bg-emerald-400"></span>
+								</button>
+								<button
+									class="absolute -right-2 top-10 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-error hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
+									title="Failed branch"
+									onclick={(e) => startConnection(e, node.id, 'failed')}
+								>
+									<span class="w-1 h-1 rounded-full bg-error"></span>
+								</button>
+							{:else if node.type === 'ifCondition'}
+								<button
+									class="absolute -right-2 top-4 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-emerald-400 hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
+									title="True branch"
+									onclick={(e) => startConnection(e, node.id, 'true')}
+								>
+									<span class="w-1 h-1 rounded-full bg-emerald-400"></span>
+								</button>
+								<button
+									class="absolute -right-2 top-10 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-error hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
+									title="False branch"
+									onclick={(e) => startConnection(e, node.id, 'false')}
+								>
+									<span class="w-1 h-1 rounded-full bg-error"></span>
+								</button>
+							{/if}
+
+							<!-- Card Content Body -->
+							<div class="p-3 space-y-1.5">
+								<div class="flex items-center justify-between gap-2">
+									<div class="flex items-center gap-2 min-w-0">
+										<div class="p-1.5 rounded-xl bg-surface-container-high flex items-center justify-center">
+											<span class="material-symbols-outlined text-base {visual.badgeText}">{visual.icon}</span>
+										</div>
+										<span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md {visual.badgeBg} {visual.badgeText}">
+											{node.type}
+										</span>
+										{#if node.data?.tier}
+											<span class="text-[10px] font-black px-1.5 py-0.2 rounded bg-amber-400 text-black">
+												{node.data.tier}
+											</span>
+										{/if}
+									</div>
+									<button
+										class="text-on-surface-variant hover:text-error text-xs p-1"
+										title="Delete node"
+										onclick={(e) => {
+											e.stopPropagation();
+											selectedNodeIds = new Set([node.id]);
+											deleteSelectedNodes();
+										}}
+									>
+										✕
+									</button>
+								</div>
+
+								<!-- Title / Name -->
+								{#if node.type === 'start'}
+									<div class="font-headline font-bold text-sm text-on-surface leading-snug">
+										Início do Treino
+									</div>
+								{:else if node.type === 'rest'}
+									<div class="font-headline font-bold text-sm text-on-surface leading-snug">
+										Descanso • {node.data.duration_seconds || node.data.duration || node.data.rest_seconds || 90}s
+									</div>
+								{:else if node.type === 'superset'}
+									<div class="font-headline font-bold text-sm text-on-surface leading-snug">
+										{node.data.name || 'Superset'}
+									</div>
+								{:else if node.type === 'dayEnd'}
+									<div class="font-headline font-bold text-sm text-emerald-300 leading-snug">
+										{node.data.label || 'Fim do Treino'}
+									</div>
+								{:else if node.type === 'exerciseBlock' || node.type === 'exercise' || node.type === 'exercise_timed'}
+									<div class="font-headline font-bold text-sm leading-snug break-words {node.data.exercise_name || node.data.name ? 'text-on-surface' : 'text-on-surface-variant/60 italic'}">
+										{node.data.exercise_name || node.data.name || 'Nome do Exercício'}
+									</div>
+								{:else}
+									<div class="font-headline font-bold text-sm text-on-surface leading-snug break-words">
+										{node.data.name || node.data.title || node.data.label || node.data.variable_key || node.type}
+									</div>
+								{/if}
+
+								<!-- Pills for Exercise & Superset -->
+								{#if node.type === 'exerciseBlock' || node.type === 'exercise'}
+									<div class="flex flex-wrap gap-1.5 text-xs pt-0.5">
+										<span class="rounded bg-surface-container-high px-2 py-0.5 font-semibold text-on-surface text-[11px]">
+											{node.data.sets || 3} sets
+										</span>
+										<span class="rounded bg-surface-container-high px-2 py-0.5 font-semibold text-on-surface text-[11px]">
+											{node.data.reps || '8-12'} reps
+										</span>
+										{#if node.data.target_load !== undefined}
+											<span class="rounded bg-primary/10 text-primary border border-primary/20 px-2 py-0.5 font-bold text-[11px]">
+												{node.data.target_load} {node.data.load_unit || 'kg'}
+											</span>
+										{/if}
+										{#if node.data.rest_seconds}
+											<span class="rounded bg-surface-container-high px-1.5 py-0.5 text-on-surface-variant text-[11px]">
+												{node.data.rest_seconds}s rest
+											</span>
+										{/if}
+									</div>
+								{:else if node.type === 'superset'}
+									<div class="space-y-0.5 text-xs pt-0.5">
+										<div class="text-[11px] font-medium truncate {node.data.exercise_a_name ? 'text-on-surface' : 'text-on-surface-variant/60 italic'}">
+											A: {node.data.exercise_a_name || 'Exercício A'} ({node.data.reps_a || '8-12'} reps)
+										</div>
+										<div class="text-[11px] font-medium truncate {node.data.exercise_b_name ? 'text-on-surface' : 'text-on-surface-variant/60 italic'}">
+											B: {node.data.exercise_b_name || 'Exercício B'} ({node.data.reps_b || '8-12'} reps)
+										</div>
+									</div>
+								{:else if node.type === 'start'}
+									<div class="text-[11px] text-on-surface-variant">
+										Root configuration • Barbell cap: 72kg
+									</div>
+								{:else if node.type === 'dayEnd'}
+									<div class="text-[11px] text-emerald-300 font-semibold">
+										Session Complete • Advances state
+									</div>
+								{:else if node.type === 'rest'}
+									<div class="text-[11px] text-on-surface-variant">
+										Rest {node.data.duration_seconds || node.data.rest_seconds || 90}s
+									</div>
+								{:else if node.type === 'ifCondition'}
+									<div class="rounded-lg bg-surface-container-high p-1.5 font-mono text-[11px] text-amber-300 border border-amber-500/20">
+										{node.data.left_operand} {node.data.operator} {node.data.right_operand}
+									</div>
+								{:else if node.type === 'adjustWeight'}
+									<div class="text-xs text-emerald-300 font-semibold">
+										{node.data.exercise_name || 'Exercise'}: {node.data.delta > 0 ? '+' : ''}{node.data.delta} kg
+									</div>
+								{:else if node.type === 'waveLoad'}
+									<div class="text-xs text-tertiary font-semibold">
+										{node.data.percentage}% of {node.data.base_variable}
+									</div>
+								{/if}
+							</div>
+						</div>
+					{/each}
+				</div>
+
+				<!-- Floating Navigation & Zoom Bar -->
+				<div class="absolute bottom-4 left-4 bg-surface-container-low/90 backdrop-blur border border-outline-variant/20 rounded-xl p-1.5 flex items-center space-x-2 text-xs shadow-xl z-20">
+					<button class="px-2.5 py-1 bg-surface-container hover:bg-surface-container-high rounded-lg text-on-surface font-bold" onclick={zoomOutKeyboard} title="Zoom Out (-)">-</button>
+					<span class="w-12 text-center text-on-surface font-mono">{Math.round(zoom * 100)}%</span>
+					<button class="px-2.5 py-1 bg-surface-container hover:bg-surface-container-high rounded-lg text-on-surface font-bold" onclick={zoomInKeyboard} title="Zoom In (+)">+</button>
+					<button class="px-2.5 py-1 bg-surface-container hover:bg-surface-container-high rounded-lg text-on-surface-variant text-[11px]" onclick={() => zoomAtCenter(1.0)} title="Zoom 100% (Ctrl+1)">100%</button>
+
+					<div class="h-4 w-px bg-outline-variant/30"></div>
+
+					<button
+						class="flex items-center gap-1 px-2.5 py-1 bg-surface-container hover:bg-surface-container-high rounded-lg text-on-surface text-[11px] font-semibold"
+						onclick={() => fitView()}
+						title="Fit View (Ctrl+0)"
+					>
+						<span class="material-symbols-outlined text-sm">fit_screen</span>
+						<span>Fit</span>
+					</button>
+
+					<button
+						class="flex items-center gap-1 px-2.5 py-1 bg-tertiary/15 hover:bg-tertiary/25 border border-tertiary/30 rounded-lg text-tertiary text-[11px] font-bold"
+						onclick={handleAutoLayout}
+						title="Auto Layout (Shift+L)"
+					>
+						<span class="material-symbols-outlined text-sm">auto_fix_high</span>
+						<span>Organizar</span>
+					</button>
+
+					<div class="h-4 w-px bg-outline-variant/30"></div>
+
+					<button
+						class="flex items-center gap-1 px-2 py-1 bg-surface-container hover:bg-surface-container-high rounded-lg text-on-surface-variant hover:text-on-surface text-[11px]"
+						onclick={() => (showShortcutsModal = true)}
+						title="Atalhos do Teclado (?)"
+					>
+						<span class="material-symbols-outlined text-sm">keyboard</span>
+					</button>
+				</div>
+			</main>
+
+			<!-- Right Node Properties Drawer with RepEngine Forms -->
+			{#if selectedNode}
+				<aside class="w-80 bg-surface-container-low border-l border-outline-variant/20 p-5 overflow-y-auto z-10 flex flex-col">
+					<div class="flex items-center justify-between pb-3 border-b border-outline-variant/20 mb-4">
+						<div class="flex items-center gap-2">
+							<span class="material-symbols-outlined text-primary text-lg">tune</span>
+							<h3 class="font-headline font-bold text-sm text-on-surface">Properties</h3>
+						</div>
+						<button class="text-on-surface-variant hover:text-on-surface text-base" onclick={() => (selectedNodeIds = new Set())}>✕</button>
+					</div>
+
+					<div class="space-y-4 text-xs">
+						<datalist id="graph-exercise-names">
+							{#each exerciseNameSuggestions as suggestion}
+								<option value={suggestion}></option>
+							{/each}
+						</datalist>
+
+						{#snippet exerciseSelector(label: string, nameKey: string, slugKey: string, isTimed: boolean)}
+							{@const currentName = String(selectedNode?.data?.[nameKey] ?? '')}
+							{@const currentSlug = selectedNode?.data?.[slugKey] ? String(selectedNode.data[slugKey]) : undefined}
+							{@const selectVal = resolveExerciseSelectValue(currentName, currentSlug)}
+							{@const catalogEntry = selectVal && selectVal !== CUSTOM_EXERCISE_VALUE ? findCatalogExerciseBySlug(selectVal) : undefined}
+							<div class="space-y-1.5">
+								<span class="text-on-surface-variant block font-medium">{label}</span>
+								<select
+									value={selectVal}
+									onchange={(e) => {
+										if (!selectedNode) return;
+										const val = (e.currentTarget as HTMLSelectElement).value;
+										if (val === CUSTOM_EXERCISE_VALUE) {
+											selectedNode.data[slugKey] = 'custom';
+										} else if (val === '') {
+											selectedNode.data[nameKey] = '';
+											selectedNode.data[slugKey] = '';
+										} else {
+											const picked = findCatalogExerciseBySlug(val);
+											if (picked) {
+												selectedNode.data[nameKey] = picked.name;
+												selectedNode.data[slugKey] = picked.slug;
+												if (isTimed && picked.defaultDuration && !selectedNode.data.duration) {
+													selectedNode.data.duration = picked.defaultDuration;
+												}
+											}
+										}
+									}}
+									class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-semibold"
+								>
+									<option value="">-- Select exercise --</option>
+									{#each EXERCISE_CATEGORIES as category}
+										<optgroup label={category}>
+											{#each EXERCISE_CATALOG.filter((item) => item.category === category) as item (item.slug)}
+												<option value={item.slug}>{item.name}</option>
+											{/each}
+										</optgroup>
+									{/each}
+									<option value={CUSTOM_EXERCISE_VALUE}>Custom (type name)...</option>
+								</select>
+
+								{#if selectVal === CUSTOM_EXERCISE_VALUE}
+									<input
+										type="text"
+										bind:value={selectedNode!.data[nameKey]}
+										placeholder="Custom exercise name..."
+										class="w-full bg-surface-container-high border border-primary/40 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-bold"
+									/>
+								{:else if catalogEntry}
+									<div class="flex items-center justify-between text-[10px] text-on-surface-variant/80 px-1">
+										<span class="uppercase tracking-wider">{catalogEntry.equipment}</span>
+										<span class="font-mono text-primary/80">id: {catalogEntry.slug}</span>
+									</div>
+								{/if}
+							</div>
+						{/snippet}
+
+						<div>
+							<span class="text-on-surface-variant block mb-1 font-medium">Node Type</span>
+							<input type="text" disabled value={selectedNode.type} class="w-full bg-surface-container border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface-variant font-mono" />
+						</div>
+
+						{#if selectedNode.type === 'dayBlock'}
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Day ID</span>
+								<input type="text" bind:value={selectedNode.data.day_id} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
+							</div>
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Title</span>
+								<input type="text" bind:value={selectedNode.data.name} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
+							</div>
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Subtitle</span>
+								<input type="text" bind:value={selectedNode.data.subtitle} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
+							</div>
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Estimated Duration (min)</span>
+								<input type="number" bind:value={selectedNode.data.estimated_minutes} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
+							</div>
+
+						{:else if selectedNode.type === 'exerciseBlock' || selectedNode.type === 'exercise'}
+							{@render exerciseSelector('Exercise', 'exercise_name', 'exercise_slug', false)}
+							<div class="grid grid-cols-2 gap-2">
+								<div>
+									<span class="text-on-surface-variant block mb-1 font-medium">Sets</span>
+									<input type="number" bind:value={selectedNode.data.sets} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
+								</div>
+								<div>
+									<span class="text-on-surface-variant block mb-1 font-medium">Reps (e.g. 5 or 8-12)</span>
+									<input type="text" bind:value={selectedNode.data.reps} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
+								</div>
+							</div>
+							<div class="grid grid-cols-2 gap-2">
+								<div>
+									<span class="text-on-surface-variant block mb-1 font-medium">Target Load (kg)</span>
+									<input type="number" step="0.5" bind:value={selectedNode.data.target_load} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-primary font-bold focus:border-primary" />
+								</div>
+								<div>
+									<span class="text-on-surface-variant block mb-1 font-medium">Rest Seconds</span>
+									<input type="number" bind:value={selectedNode.data.rest_seconds} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
+								</div>
+							</div>
+							<div class="p-2.5 rounded-xl bg-surface-container border border-outline-variant/20 text-[11px] text-on-surface-variant">
+								Progressão e limites de carga são configurados conectando nós de <span class="text-amber-300 font-semibold">Flow Control</span> e <span class="text-emerald-300 font-semibold">Progression</span> após este exercício.
+							</div>
+
+						{:else if selectedNode.type === 'exercise_timed'}
+							{@render exerciseSelector('Timed Exercise', 'exercise_name', 'exercise_slug', true)}
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Duration (seconds)</span>
+								<input type="number" bind:value={selectedNode.data.duration} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
+							</div>
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Notes</span>
+								<textarea rows="3" bind:value={selectedNode.data.notes} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary"></textarea>
+							</div>
+
+						{:else if selectedNode.type === 'rest'}
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Rest Duration (seconds)</span>
+								<input
+									type="number"
+									value={selectedNode.data.duration_seconds ?? selectedNode.data.duration ?? selectedNode.data.rest_seconds ?? 90}
+									oninput={(e) => {
+										const sec = Number((e.currentTarget as HTMLInputElement).value) || 0;
+										selectedNode.data.duration_seconds = sec;
+										selectedNode.data.duration = sec;
+										selectedNode.data.rest_seconds = sec;
+									}}
+									class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-bold"
+								/>
+							</div>
+
+						{:else if selectedNode.type === 'superset'}
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Superset Title</span>
+								<input type="text" bind:value={selectedNode.data.name} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-bold" />
+							</div>
+							<div class="grid grid-cols-2 gap-2">
+								<div>
+									<span class="text-on-surface-variant block mb-1 font-medium">Sets</span>
+									<input type="number" bind:value={selectedNode.data.sets} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
+								</div>
+								<div>
+									<span class="text-on-surface-variant block mb-1 font-medium">Rest (sec)</span>
+									<input type="number" bind:value={selectedNode.data.rest_seconds} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
+								</div>
+							</div>
+							<div class="p-2.5 rounded-xl bg-surface-container border border-outline-variant/20 space-y-2">
+								<div class="text-[10px] font-bold uppercase tracking-wider text-primary">Exercise A</div>
+								{@render exerciseSelector('Select A', 'exercise_a_name', 'exercise_a_slug', false)}
+								<div class="grid grid-cols-2 gap-1.5">
+									<input type="text" bind:value={selectedNode.data.reps_a} placeholder="5-8" title="Reps A" class="w-full bg-surface-container-high border border-outline-variant/30 rounded-lg px-2 py-1 text-on-surface" />
+									<input type="number" step="0.5" bind:value={selectedNode.data.start_load_a} placeholder="kg" title="Load A" class="w-full bg-surface-container-high border border-outline-variant/30 rounded-lg px-2 py-1 text-primary font-bold" />
+								</div>
+							</div>
+							<div class="p-2.5 rounded-xl bg-surface-container border border-outline-variant/20 space-y-2">
+								<div class="text-[10px] font-bold uppercase tracking-wider text-secondary">Exercise B</div>
+								{@render exerciseSelector('Select B', 'exercise_b_name', 'exercise_b_slug', false)}
+								<div class="grid grid-cols-2 gap-1.5">
+									<input type="text" bind:value={selectedNode.data.reps_b} placeholder="5-8" title="Reps B" class="w-full bg-surface-container-high border border-outline-variant/30 rounded-lg px-2 py-1 text-on-surface" />
+									<input type="number" step="0.5" bind:value={selectedNode.data.start_load_b} placeholder="kg" title="Load B" class="w-full bg-surface-container-high border border-outline-variant/30 rounded-lg px-2 py-1 text-primary font-bold" />
+								</div>
+							</div>
+							<div class="p-2.5 rounded-xl bg-surface-container border border-outline-variant/20 text-[11px] text-on-surface-variant">
+								Progressão e limites de carga são configurados conectando nós de <span class="text-amber-300 font-semibold">Flow Control</span> e <span class="text-emerald-300 font-semibold">Progression</span> após o superset.
+							</div>
+
+						{:else if selectedNode.type === 'ifCondition'}
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Condition Label</span>
+								<input type="text" bind:value={selectedNode.data.name} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" placeholder="Deadlift >= 72kg?" />
+							</div>
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Left Operand</span>
+								<input type="text" bind:value={selectedNode.data.left_operand} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-mono" placeholder="signal.rpe" />
+							</div>
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Operator</span>
+								<select bind:value={selectedNode.data.operator} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary">
+									<option value="==">== (Equal)</option>
+									<option value="!=">!= (Not Equal)</option>
+									<option value=">">&gt; (Greater than)</option>
+									<option value=">=">&gt;= (Greater or Equal)</option>
+									<option value="<">&lt; (Less than)</option>
+									<option value="<=">&lt;= (Less or Equal)</option>
+								</select>
+							</div>
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Right Operand</span>
+								<input type="text" bind:value={selectedNode.data.right_operand} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-mono" placeholder="8.5" />
+							</div>
+
+						{:else if selectedNode.type === 'ifFailed'}
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Question Label</span>
+								<input type="text" bind:value={selectedNode.data.name} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" placeholder="Hit target reps?" />
+							</div>
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Exercise Name (optional)</span>
+								<input type="text" list="graph-exercise-names" bind:value={selectedNode.data.exercise_name} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" placeholder="Deadlift" />
+							</div>
+
+						{:else if selectedNode.type === 'switchCase'}
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Label</span>
+								<input type="text" bind:value={selectedNode.data.name} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
+							</div>
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Variable Key</span>
+								<input type="text" bind:value={selectedNode.data.variable_key} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-mono" placeholder="stage" />
+							</div>
+
+						{:else if selectedNode.type === 'milestone'}
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Milestone Title</span>
+								<input type="text" bind:value={selectedNode.data.title} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-bold" />
+							</div>
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Description</span>
+								<textarea rows="3" bind:value={selectedNode.data.description} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary"></textarea>
+							</div>
+
+						{:else if selectedNode.type === 'merge'}
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Merge Label</span>
+								<input type="text" bind:value={selectedNode.data.name} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" placeholder="Continue" />
+							</div>
+
+						{:else if selectedNode.type === 'adjustWeight'}
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Target Exercise Name</span>
+								<input type="text" list="graph-exercise-names" bind:value={selectedNode.data.exercise_name} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-bold" />
+							</div>
+							<div class="grid grid-cols-2 gap-2">
+								<div>
+									<span class="text-on-surface-variant block mb-1 font-medium">Weight Delta (kg)</span>
+									<input type="number" step="0.5" bind:value={selectedNode.data.delta} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-emerald-300 font-bold focus:border-primary" />
+								</div>
+								<div>
+									<span class="text-on-surface-variant block mb-1 font-medium">Equipment Cap (kg)</span>
+									<input type="number" step="0.5" bind:value={selectedNode.data.equipment_cap} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-amber-300 font-bold focus:border-primary" placeholder="72" />
+								</div>
+							</div>
+
+						{:else if selectedNode.type === 'adjustTM'}
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Lift Name</span>
+								<input type="text" list="graph-exercise-names" bind:value={selectedNode.data.lift_name} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-bold" />
+							</div>
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">TM Delta (kg)</span>
+								<input type="number" step="0.5" bind:value={selectedNode.data.delta} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-emerald-300 font-bold focus:border-primary" />
+							</div>
+
+						{:else if selectedNode.type === 'changeStage'}
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Exercise Name</span>
+								<input type="text" list="graph-exercise-names" bind:value={selectedNode.data.exercise_name} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-bold" />
+							</div>
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">New Stage</span>
+								<input type="text" bind:value={selectedNode.data.new_stage} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-mono" placeholder="stage_2" />
+							</div>
+							<div class="grid grid-cols-2 gap-2">
+								<div>
+									<span class="text-on-surface-variant block mb-1 font-medium">Sets</span>
+									<input type="number" bind:value={selectedNode.data.sets} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
+								</div>
+								<div>
+									<span class="text-on-surface-variant block mb-1 font-medium">Reps</span>
+									<input type="text" bind:value={selectedNode.data.reps} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
+								</div>
+							</div>
+
+						{:else if selectedNode.type === 'waveLoad'}
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Base Variable</span>
+								<input type="text" bind:value={selectedNode.data.base_variable} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-mono" placeholder="tm_bench" />
+							</div>
+							<div class="grid grid-cols-2 gap-2">
+								<div>
+									<span class="text-on-surface-variant block mb-1 font-medium">Percentage (%)</span>
+									<input type="number" step="0.5" bind:value={selectedNode.data.percentage} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-tertiary font-bold focus:border-primary" placeholder="85" />
+								</div>
+								<div>
+									<span class="text-on-surface-variant block mb-1 font-medium">Round To (kg)</span>
+									<input type="number" step="0.5" bind:value={selectedNode.data.round_to} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" placeholder="2.5" />
+								</div>
+							</div>
+
+						{:else if selectedNode.type === 'deload'}
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Exercise Name (or "all")</span>
+								<input type="text" list="graph-exercise-names" bind:value={selectedNode.data.exercise_name} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" placeholder="all" />
+							</div>
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Reduction (%)</span>
+								<input type="number" step="1" bind:value={selectedNode.data.reduction_percentage} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-tertiary font-bold focus:border-primary" placeholder="15" />
+							</div>
+
+						{:else if selectedNode.type === 'testMax'}
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Exercise Name</span>
+								<input type="text" list="graph-exercise-names" bind:value={selectedNode.data.exercise_name} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
+							</div>
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">1RM Formula</span>
+								<select bind:value={selectedNode.data.formula} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary">
+									<option value="epley">Epley</option>
+									<option value="brzycki">Brzycki</option>
+								</select>
+							</div>
+
+						{:else if selectedNode.type === 'dayEnd'}
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Label</span>
+								<input type="text" bind:value={selectedNode.data.label} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" placeholder="Day Complete" />
+							</div>
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Next Day ID</span>
+								<input type="text" bind:value={selectedNode.data.next_day_id} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-mono" placeholder="day_2" />
+							</div>
+
+						{:else if selectedNode.type === 'start'}
+							<div>
+								<span class="text-on-surface-variant block mb-1 font-medium">Barbell Plate Cap (kg)</span>
+								<input
+									type="number"
+									step="0.5"
+									value={selectedNode.data.equipment_caps?.barbell ?? 72}
+									oninput={(e) => {
+										const cap = Number((e.currentTarget as HTMLInputElement).value) || 0;
+										selectedNode.data.equipment_caps = { ...(selectedNode.data.equipment_caps || {}), barbell: cap };
+									}}
+									class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-amber-300 font-bold focus:border-primary"
+								/>
+							</div>
+						{/if}
+					</div>
+				</aside>
+			{/if}
+		</div>
+	{:else}
+		<!-- Simulator Tab -->
+		<div class="flex-1 p-6 overflow-y-auto max-w-5xl mx-auto w-full space-y-6">
+			<div class="bg-surface-container-low rounded-3xl p-6 border border-outline-variant/20 shadow-md">
+				<div class="flex items-center justify-between mb-4">
+					<div>
+						<h3 class="font-headline font-bold text-lg text-on-surface">Execution Simulator</h3>
+						<p class="text-xs text-on-surface-variant">Simulate workout day linearized player resolution and post-session state changes</p>
+					</div>
+
+					<div class="flex items-center gap-3">
+						<select bind:value={simDayId} class="bg-surface-container border border-outline-variant/30 rounded-xl px-3 py-1.5 text-xs text-on-surface focus:border-primary">
+							{#each graph.nodes.filter((n) => n.type === 'dayBlock') as d}
+								<option value={d.data?.day_id || d.id}>{d.data?.name || d.id}</option>
+							{/each}
+						</select>
+
+						<button
+							class="px-4 py-2 rounded-xl bg-primary text-on-primary font-bold text-xs hover:brightness-110 active:scale-95 transition-all flex items-center gap-1.5 shadow"
+							onclick={runSimResolveDay}
+							disabled={simIsLoading}
+						>
+							<span class="material-symbols-outlined text-base">refresh</span>
+							Resolve Day
+						</button>
+					</div>
+				</div>
+
+				{#if simResolvedDay}
+					<div class="mt-4 p-4 rounded-2xl bg-surface-container border border-outline-variant/20 space-y-3">
+						<div class="flex items-center justify-between border-b border-outline-variant/20 pb-2">
+							<span class="text-xs font-bold text-primary uppercase tracking-wider">{simResolvedDay.day_name}</span>
+							<span class="text-[11px] text-on-surface-variant">{simResolvedDay.items?.length || 0} items resolved</span>
+						</div>
+
+						<div class="space-y-2">
+							{#each simResolvedDay.items as item, idx}
+								<div class="p-3 rounded-xl bg-surface-container-high border border-outline-variant/15 flex items-center justify-between text-xs">
+									<div class="flex items-center gap-2.5">
+										<span class="w-5 h-5 rounded-full bg-surface-container-highest text-on-surface-variant flex items-center justify-center text-[10px] font-bold">
+											{idx + 1}
+										</span>
+										<div>
+											<div class="font-bold text-on-surface">
+												{item.exercise_name || item.exercise_a_name || 'Exercise'}
+												{#if item.type === 'superset'}
+													<span class="text-primary font-normal"> + {item.exercise_b_name} (Superset)</span>
+												{/if}
+											</div>
+											<div class="text-[11px] text-on-surface-variant font-mono">
+												{item.sets} sets × {(item as any).reps || item.target_reps || item.reps_a || '5'} reps
+											</div>
+										</div>
+									</div>
+
+									<div class="text-right">
+										<div class="font-bold text-primary font-mono">{item.target_load || item.target_load_a || 0} kg</div>
+										{#if item.warmup_sets && item.warmup_sets.length > 0}
+											<div class="text-[10px] text-amber-300">+{item.warmup_sets.length} warmups</div>
+										{/if}
+									</div>
+								</div>
+							{/each}
+						</div>
+					</div>
+
+					<!-- Post Workout Simulation Controls -->
+					<div class="mt-6 pt-6 border-t border-outline-variant/20 space-y-4">
+						<h4 class="font-headline font-bold text-sm text-on-surface">Test Post-Workout Evaluation</h4>
+						<div class="grid grid-cols-3 gap-4">
+							<label class="flex items-center gap-2 text-xs text-on-surface p-3 bg-surface-container rounded-xl border border-outline-variant/20 cursor-pointer">
+								<input type="checkbox" bind:checked={simFailed} class="rounded text-error focus:ring-error" />
+								<span>Failed Target Sets/Reps</span>
+							</label>
+
+							<div class="p-3 bg-surface-container rounded-xl border border-outline-variant/20 space-y-1">
+								<div class="text-[10px] text-on-surface-variant font-medium">Logged RPE ({simRPE})</div>
+								<input type="range" min="6" max="10" step="0.5" bind:value={simRPE} class="w-full accent-primary" />
+							</div>
+
+							<div class="p-3 bg-surface-container rounded-xl border border-outline-variant/20 space-y-1">
+								<div class="text-[10px] text-on-surface-variant font-medium">AMRAP Reps ({simAMRAP})</div>
+								<input type="number" min="0" max="25" bind:value={simAMRAP} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-lg px-2 py-1 text-xs text-on-surface" />
+							</div>
+						</div>
+
+						<button
+							class="w-full py-2.5 rounded-xl bg-tertiary text-on-tertiary font-bold text-xs hover:brightness-110 active:scale-98 transition-all flex items-center justify-center gap-2 shadow"
+							onclick={runSimEvaluate}
+							disabled={simIsLoading}
+						>
+							<span class="material-symbols-outlined text-base">rule</span>
+							Evaluate Session & Apply Progression Rules
+						</button>
+
+						{#if simEvalResult}
+							<div class="p-4 rounded-2xl bg-surface-container border border-tertiary/30 space-y-2 animate-fade-in text-xs">
+								<div class="font-bold text-tertiary flex items-center gap-1.5">
+									<span class="material-symbols-outlined text-sm">check_circle</span>
+									State Transitions Applied:
+								</div>
+								<div class="font-mono text-[11px] bg-surface-container-highest p-3 rounded-xl overflow-x-auto text-on-surface">
+									<pre>{JSON.stringify(simEvalResult, null, 2)}</pre>
+								</div>
+							</div>
+						{/if}
+					</div>
+				{/if}
+			</div>
+		</div>
+	{/if}
+
+	<!-- Keyboard Shortcuts Help Modal -->
+	{#if showShortcutsModal}
+		<div
+			class="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+			onclick={(e) => {
+				if (e.target === e.currentTarget) showShortcutsModal = false;
+			}}
+		>
+			<div class="w-full max-w-lg bg-surface-container-low border border-outline-variant/30 rounded-3xl p-6 shadow-2xl space-y-5 animate-fade-in text-on-surface">
+				<div class="flex items-center justify-between pb-3 border-b border-outline-variant/20">
+					<div class="flex items-center gap-2.5">
+						<span class="material-symbols-outlined text-primary text-2xl">keyboard</span>
+						<div>
+							<h3 class="font-headline font-bold text-base">Atalhos do Teclado & Gestos</h3>
+							<p class="text-xs text-on-surface-variant">Produtividade e controle total do Canvas</p>
+						</div>
+					</div>
+					<button
+						class="w-8 h-8 rounded-full bg-surface-container hover:bg-surface-container-high flex items-center justify-center text-on-surface-variant hover:text-on-surface transition-colors"
+						onclick={() => (showShortcutsModal = false)}
+					>
+						✕
+					</button>
+				</div>
+
+				<div class="grid grid-cols-2 gap-4 text-xs">
+					<div class="space-y-2">
+						<h4 class="text-[11px] font-bold text-primary uppercase tracking-wider">Navegação & Zoom</h4>
+						<div class="space-y-1.5">
+							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
+								<span>Zoom In / Out</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-tertiary">+ / - ou Scroll</span>
+							</div>
+							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
+								<span>Ajustar à tela</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-tertiary">Ctrl + 0</span>
+							</div>
+							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
+								<span>Zoom 100%</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-tertiary">Ctrl + 1</span>
+							</div>
+							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
+								<span>Mover tela (Hand)</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-tertiary">Espaço + Arrastar</span>
+							</div>
+						</div>
+					</div>
+
+					<div class="space-y-2">
+						<h4 class="text-[11px] font-bold text-secondary uppercase tracking-wider">Seleção & Organização</h4>
+						<div class="space-y-1.5">
+							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
+								<span>Seleção em Caixa</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-secondary">Arrastar no fundo</span>
+							</div>
+							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
+								<span>Multi-seleção</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-secondary">Shift + Clique</span>
+							</div>
+							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
+								<span>Selecionar tudo</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-secondary">Ctrl + A</span>
+							</div>
+							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
+								<span>Auto Layout</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-secondary">Shift + L</span>
+							</div>
+						</div>
+					</div>
+
+					<div class="col-span-2 space-y-2 pt-2 border-t border-outline-variant/20">
+						<h4 class="text-[11px] font-bold text-tertiary uppercase tracking-wider">Edição</h4>
+						<div class="grid grid-cols-3 gap-2">
+							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
+								<span>Duplicar</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-on-surface">Ctrl + D</span>
+							</div>
+							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
+								<span>Copiar / Colar</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-on-surface">Ctrl+C / Ctrl+V</span>
+							</div>
+							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
+								<span>Excluir</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-error">Delete / Backspace</span>
+							</div>
+						</div>
+					</div>
+				</div>
+
+				<div class="pt-2 text-right">
+					<button
+						class="px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:brightness-110 transition-all"
+						onclick={() => (showShortcutsModal = false)}
+					>
+						Entendido
+					</button>
+				</div>
+			</div>
+		</div>
+	{/if}
+</div>
