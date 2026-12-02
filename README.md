@@ -237,6 +237,8 @@ npx playwright test
 
 ---
 
-## 📄 License
+## 📄 License & Attributions
 
 This project is open-source software licensed under the [MIT License](LICENSE).
+
+Exercise data and form illustrations by [RepDB (repdb.co)](https://repdb.co), used under the RepDB Free Tier License.

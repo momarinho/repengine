@@ -1215,5 +1215,9 @@ func RecommendedHomeGymGraph() *WorkflowGraph {
 	addEdge("d3_core_2", "d3_core_3", "output")
 	addEdge("d3_core_3", "d3_end", "output")
 
+	for i := range g.Nodes {
+		ApplyExerciseSlugsToMap(g.Nodes[i].Data, g.Nodes[i].Type)
+	}
+
 	return g
 }

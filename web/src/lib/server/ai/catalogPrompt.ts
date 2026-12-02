@@ -1,69 +1,10 @@
 import {
 	EXERCISE_CATEGORIES,
 	EXERCISE_CATALOG,
-	findCatalogExerciseByName,
+	findCatalogExerciseByNameOrAlias,
 	findCatalogExerciseBySlug,
 	type ExerciseCatalogItem
 } from '../../graph/exercises';
-
-const EXERCISE_ALIASES: Record<string, string> = {
-	'back squat': 'barbell_squat',
-	'barbell squat': 'barbell_squat',
-	'barbell back squat': 'barbell_squat',
-	'barbell front squat': 'barbell_front_squat',
-	'conventional deadlift': 'barbell_deadlift',
-	'barbell deadlift': 'barbell_deadlift',
-	'romanian deadlift': 'barbell_romanian_deadlift',
-	rdl: 'barbell_romanian_deadlift',
-	'barbell rdl': 'barbell_romanian_deadlift',
-	'hip thrust': 'barbell_hip_thrust',
-	'barbell hip thrust': 'barbell_hip_thrust',
-	'glute bridge': 'barbell_hip_thrust',
-	lunge: 'barbell_lunge',
-	'barbell lunge': 'barbell_lunge',
-	'walking lunges': 'barbell_lunge',
-	'barbell bench press': 'barbell_bench_press',
-	'flat barbell bench press': 'barbell_bench_press',
-	'floor press': 'barbell_floor_press',
-	'incline barbell bench press': 'barbell_incline_bench_press',
-	'overhead press': 'barbell_overhead_press',
-	'barbell overhead press': 'barbell_overhead_press',
-	ohp: 'barbell_overhead_press',
-	'military press': 'barbell_overhead_press',
-	'barbell row': 'barbell_bent_over_row',
-	'bent-over row': 'barbell_bent_over_row',
-	'bent over row': 'barbell_bent_over_row',
-	'ring push-up': 'ring_push_up',
-	'ring pushup': 'ring_push_up',
-	'push up': 'push_up',
-	'push-ups': 'push_up',
-	'pull-up': 'pull_up',
-	'pull up': 'pull_up',
-	'pull-ups': 'pull_up',
-	'chin-up': 'chin_up',
-	'chin up': 'chin_up',
-	'chin-ups': 'chin_up',
-	'inverted row': 'inverted_row',
-	'ring row': 'inverted_row',
-	dips: 'parallel_bar_dips',
-	'parallel dips': 'parallel_bar_dips',
-	'dumbbell lateral raise': 'dumbbell_lateral_raise',
-	'lateral raises': 'dumbbell_lateral_raise',
-	'face pulls': 'face_pull',
-	'cable face pull': 'face_pull',
-	'bicep curls': 'bicep_curl',
-	'dumbbell curl': 'bicep_curl',
-	'hammer curls': 'hammer_curl',
-	'triceps pushdown': 'tricep_pushdown',
-	'rope tricep pushdown': 'tricep_pushdown',
-	'ab wheel': 'ab_wheel_rollout',
-	'ab wheel rollout': 'ab_wheel_rollout',
-	'pallof press': 'banded_pallof_press',
-	'hanging knee raise': 'hanging_leg_raise',
-	'plank hold': 'plank',
-	'dynamic warm-up': 'dynamic_warmup_mobility',
-	'dynamic warmup': 'dynamic_warmup_mobility'
-};
 
 export function resolveCatalogExercise(
 	rawName?: unknown,
@@ -80,16 +21,9 @@ export function resolveCatalogExercise(
 	}
 
 	if (nameStr) {
-		const exact = findCatalogExerciseByName(nameStr);
-		if (exact) {
-			return { slug: exact.slug, name: exact.name, matched: exact };
-		}
-		const aliasSlug = EXERCISE_ALIASES[nameStr.toLowerCase()];
-		if (aliasSlug) {
-			const aliased = findCatalogExerciseBySlug(aliasSlug);
-			if (aliased) {
-				return { slug: aliased.slug, name: nameStr, matched: aliased };
-			}
+		const matched = findCatalogExerciseByNameOrAlias(nameStr);
+		if (matched) {
+			return { slug: matched.slug, name: nameStr, matched };
 		}
 	}
 

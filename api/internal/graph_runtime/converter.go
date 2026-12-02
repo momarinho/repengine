@@ -413,6 +413,8 @@ func ConvertBlocksToGraph(workflowName, description string, blocks []LegacyBlock
 			}
 			if exSlug := ToString(b.Data["exercise_slug"]); exSlug != "" {
 				exData["exercise_slug"] = exSlug
+			} else {
+				ApplyExerciseSlugsToMap(exData, "exercise")
 			}
 
 			exNode := Node{
@@ -508,6 +510,7 @@ func ConvertBlocksToGraph(workflowName, description string, blocks []LegacyBlock
 			if slugB := ToString(b.Data["exercise_b_slug"]); slugB != "" {
 				superData["exercise_b_slug"] = slugB
 			}
+			ApplyExerciseSlugsToMap(superData, NodeSuperset)
 
 			superNode := Node{
 				ID:       nodeID,
@@ -578,7 +581,10 @@ func ConvertBlocksToGraph(workflowName, description string, blocks []LegacyBlock
 			}
 			if exSlug := ToString(b.Data["exercise_slug"]); exSlug != "" {
 				waveExData["exercise_slug"] = exSlug
+			} else {
+				ApplyExerciseSlugsToMap(waveExData, "exercise")
 			}
+			ApplyExerciseSlugsToMap(waveData, "wave")
 
 			graph.Nodes = append(graph.Nodes, Node{
 				ID:       exID,
@@ -679,12 +685,17 @@ func ConvertBlocksToGraph(workflowName, description string, blocks []LegacyBlock
 			currentChildY += 105.0 + nodeSpacingY
 
 			nodeID := fmt.Sprintf("node_timed_%d", i+1)
+			timedData := make(map[string]any, len(b.Data)+1)
+			for k, v := range b.Data {
+				timedData[k] = v
+			}
+			ApplyExerciseSlugsToMap(timedData, "exercise_timed")
 			timedNode := Node{
 				ID:       nodeID,
 				Type:     NodeExerciseTimed,
 				ParentID: currentDayNodeID,
 				Position: Position{X: childX, Y: childY},
-				Data:     b.Data,
+				Data:     timedData,
 			}
 			graph.Nodes = append(graph.Nodes, timedNode)
 			addEdge(lastNodeID, nodeID)
@@ -821,6 +832,7 @@ func ConvertGraphToBlocks(graph *WorkflowGraph) []LegacyBlock {
 		if nodeID != "" {
 			cleanData["node_id"] = nodeID
 		}
+		ApplyExerciseSlugsToMap(cleanData, slug)
 
 		adjustments, condCaps := collectDownstreamAdjustments(nodeID)
 
