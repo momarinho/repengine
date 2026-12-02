@@ -69,8 +69,8 @@ void main() {
 
     expect(find.text('Diagnostics & Network'), findsOneWidget);
     expect(find.text('RepEngine Web Account'), findsOneWidget);
-    expect(find.text('Google Gemini AI (BYOK)'), findsOneWidget);
-    await tester.drag(find.byType(ListView).last, const Offset(0, -550));
+    expect(find.text('API Endpoint (VPS / LAN)'), findsOneWidget);
+    await tester.drag(find.byType(ListView).last, const Offset(0, -350));
     await tester.pumpAndSettle();
     expect(find.text('Simulate Gym / Offline Mode'), findsOneWidget);
     expect(find.text('Cloud Synchronization'), findsOneWidget);

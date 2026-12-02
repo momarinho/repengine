@@ -157,10 +157,16 @@ func ResolveDay(graph *WorkflowGraph, state *GraphState, dayID string) (*Resolve
 
 		case NodeExerciseTimed:
 			dur, _ := ToInt(currentNode.Data["duration"])
+			exName := ToString(currentNode.Data["exercise_name"])
+			exSlug := ToString(currentNode.Data["exercise_slug"])
+			if exSlug == "" {
+				exSlug = ResolveExerciseSlug(exName)
+			}
 			item := ResolvedWorkoutItem{
 				NodeID:       currentNode.ID,
 				Type:         "exercise_timed",
-				ExerciseName: ToString(currentNode.Data["exercise_name"]),
+				ExerciseName: exName,
+				ExerciseSlug: exSlug,
 				Duration:     dur,
 				Notes:        ToString(currentNode.Data["notes"]),
 			}
@@ -365,10 +371,16 @@ func buildResolvedExercise(node *Node, state *GraphState, equipmentCaps map[stri
 		}
 	}
 
+	exSlug := ToString(node.Data["exercise_slug"])
+	if exSlug == "" {
+		exSlug = ResolveExerciseSlug(exName)
+	}
+
 	return ResolvedWorkoutItem{
 		NodeID:         node.ID,
 		Type:           "exercise",
 		ExerciseName:   exName,
+		ExerciseSlug:   exSlug,
 		TargetLoad:     targetLoad,
 		LoadUnit:       unit,
 		Sets:           sets,
@@ -441,11 +453,22 @@ func buildResolvedSuperset(node *Node, state *GraphState, equipmentCaps map[stri
 		atCapB = true
 	}
 
+	exASlug := ToString(node.Data["exercise_a_slug"])
+	if exASlug == "" {
+		exASlug = ResolveExerciseSlug(exAName)
+	}
+	exBSlug := ToString(node.Data["exercise_b_slug"])
+	if exBSlug == "" {
+		exBSlug = ResolveExerciseSlug(exBName)
+	}
+
 	return ResolvedWorkoutItem{
 		NodeID:          node.ID,
 		Type:            "superset",
 		ExerciseAName:   exAName,
+		ExerciseASlug:   exASlug,
 		ExerciseBName:   exBName,
+		ExerciseBSlug:   exBSlug,
 		TargetLoadA:     loadA,
 		TargetLoadB:     loadB,
 		LoadUnitA:       unitA,

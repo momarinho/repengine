@@ -75,26 +75,29 @@ type WarmupSet struct {
 
 // ResolvedWorkoutItem represents a prescribed item in a resolved workout day.
 type ResolvedWorkoutItem struct {
-	NodeID        string      `json:"node_id"`
-	Type          string      `json:"type"` // "exercise", "superset", "exercise_timed", "rest"
-	ExerciseName  string      `json:"exercise_name,omitempty"`
-	TargetLoad    float64     `json:"target_load,omitempty"`
-	LoadUnit      string      `json:"load_unit,omitempty"`
-	Sets          int         `json:"sets,omitempty"`
-	TargetReps    string      `json:"target_reps,omitempty"`
-	MinReps       int         `json:"min_reps,omitempty"`
-	MaxReps       int         `json:"max_reps,omitempty"`
-	TargetRPE     float64     `json:"target_rpe,omitempty"`
-	RestSeconds   int         `json:"rest_seconds,omitempty"`
-	Notes         string      `json:"notes,omitempty"`
-	EquipmentCap  float64     `json:"equipment_cap,omitempty"`
-	AtEquipmentCap bool       `json:"at_equipment_cap,omitempty"`
-	WarmupSets    []WarmupSet `json:"warmup_sets,omitempty"`
-	Duration      int         `json:"duration,omitempty"` // For timed exercises
+	NodeID         string      `json:"node_id"`
+	Type           string      `json:"type"` // "exercise", "superset", "exercise_timed", "rest"
+	ExerciseName   string      `json:"exercise_name,omitempty"`
+	ExerciseSlug   string      `json:"exercise_slug,omitempty"`
+	TargetLoad     float64     `json:"target_load,omitempty"`
+	LoadUnit       string      `json:"load_unit,omitempty"`
+	Sets           int         `json:"sets,omitempty"`
+	TargetReps     string      `json:"target_reps,omitempty"`
+	MinReps        int         `json:"min_reps,omitempty"`
+	MaxReps        int         `json:"max_reps,omitempty"`
+	TargetRPE      float64     `json:"target_rpe,omitempty"`
+	RestSeconds    int         `json:"rest_seconds,omitempty"`
+	Notes          string      `json:"notes,omitempty"`
+	EquipmentCap   float64     `json:"equipment_cap,omitempty"`
+	AtEquipmentCap bool        `json:"at_equipment_cap,omitempty"`
+	WarmupSets     []WarmupSet `json:"warmup_sets,omitempty"`
+	Duration       int         `json:"duration,omitempty"` // For timed exercises
 
 	// Superset fields
 	ExerciseAName   string  `json:"exercise_a_name,omitempty"`
+	ExerciseASlug   string  `json:"exercise_a_slug,omitempty"`
 	ExerciseBName   string  `json:"exercise_b_name,omitempty"`
+	ExerciseBSlug   string  `json:"exercise_b_slug,omitempty"`
 	TargetLoadA     float64 `json:"target_load_a,omitempty"`
 	TargetLoadB     float64 `json:"target_load_b,omitempty"`
 	LoadUnitA       string  `json:"load_unit_a,omitempty"`

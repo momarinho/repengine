@@ -15,6 +15,7 @@ import 'widgets/abandon_workout_dialog.dart';
 import 'widgets/circular_rest_timer.dart';
 import 'widgets/debug_settings_drawer.dart';
 import 'widgets/exercise_completed_pad.dart';
+import 'widgets/exercise_demo_sheet.dart';
 import 'widgets/in_workout_edit_sheet.dart';
 import 'widgets/plate_calculator_sheet.dart';
 import 'widgets/routine_selector_view.dart';
@@ -264,11 +265,15 @@ class WorkoutExecutionScreen extends ConsumerWidget {
               sectionTitle: session.sectionTitle,
               logCount: logs.length,
               fallbackLoad: currentExercise.targetLoad,
+              fallbackLoadB: currentExercise.targetLoadB,
               fallbackReps: currentExercise.targetRepCount,
               loadIncrement: currentExercise.progressionIncrement,
               progressionType: currentExercise.progressionType,
               minReps: currentExercise.progressionMinReps,
               maxReps: currentExercise.progressionMaxReps,
+              isGraphResolved: currentExercise.isGraphResolved,
+              atEquipmentCap: currentExercise.atEquipmentCap,
+              formattedLoad: currentExercise.isSuperset ? currentExercise.formattedTargetLoad : null,
             )),
           ).value ?? ProgressionSuggestion(load: currentExercise.targetLoad, reps: currentExercise.targetRepCount);
 
@@ -432,11 +437,15 @@ class _ActiveSessionContent extends ConsumerWidget {
         sectionTitle: session.sectionTitle,
         logCount: completedSetsCount,
         fallbackLoad: currentExercise.targetLoad,
+        fallbackLoadB: currentExercise.targetLoadB,
         fallbackReps: currentExercise.targetRepCount,
         loadIncrement: currentExercise.progressionIncrement,
         progressionType: currentExercise.progressionType,
         minReps: currentExercise.progressionMinReps,
         maxReps: currentExercise.progressionMaxReps,
+        isGraphResolved: currentExercise.isGraphResolved,
+        atEquipmentCap: currentExercise.atEquipmentCap,
+        formattedLoad: currentExercise.isSuperset ? currentExercise.formattedTargetLoad : null,
       )),
     ).value;
 
@@ -667,6 +676,17 @@ class _ActiveSessionContent extends ConsumerWidget {
                           ],
                         ],
                       ),
+                    ),
+                    IconButton(
+                      key: const Key('hud_demo_btn'),
+                      icon: const Icon(Icons.menu_book_outlined, size: 19, color: AppColors.tertiary),
+                      tooltip: 'Exercise Demo & Form Cues',
+                      style: IconButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        minimumSize: const Size(28, 28),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: () => ExerciseDemoSheet.showForExercise(context, currentExercise),
                     ),
                     IconButton(
                       icon: const Icon(Icons.swap_horiz_rounded, size: 20, color: AppColors.primary),

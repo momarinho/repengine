@@ -29,7 +29,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.e);
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -45,11 +45,29 @@ class AppDatabase extends _$AppDatabase {
           await m.createTable(progressionStatesTable);
         } catch (_) {}
       }
+      if (from < 3) {
+        try {
+          await m.addColumn(routinesTable, routinesTable.resolvedDaysJson);
+        } catch (_) {}
+        try {
+          await m.addColumn(routinesTable, routinesTable.graphStateJson);
+        } catch (_) {}
+      }
     },
     beforeOpen: (details) async {
       try {
         await customStatement(
           "ALTER TABLE routines ADD COLUMN blocks_json TEXT NOT NULL DEFAULT '[]'",
+        );
+      } catch (_) {}
+      try {
+        await customStatement(
+          "ALTER TABLE routines ADD COLUMN resolved_days_json TEXT NOT NULL DEFAULT '[]'",
+        );
+      } catch (_) {}
+      try {
+        await customStatement(
+          "ALTER TABLE routines ADD COLUMN graph_state_json TEXT NOT NULL DEFAULT '{}'",
         );
       } catch (_) {}
     },

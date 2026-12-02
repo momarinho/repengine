@@ -1,26 +1,27 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
-/// Service that automatically detects the RepEngine Mobile BFF host on the local network (LAN / Wi-Fi).
+/// Service that automatically detects the RepEngine Go Core API host on the local network (LAN / Wi-Fi).
 class HostDiscoveryService {
   final http.Client _client;
 
   HostDiscoveryService({http.Client? client}) : _client = client ?? http.Client();
 
-  /// Probes well-known and local subnet addresses to discover the RepEngine Mobile BFF host.
+  /// Probes well-known and local subnet addresses to discover the RepEngine API host.
   ///
-  /// Returns the full host URL (e.g. 'http://192.168.100.2:8081') if found, or null otherwise.
-  Future<String?> discoverBffHost({
+  /// Returns the full host URL (e.g. 'http://192.168.100.2:8080') if found, or null otherwise.
+  Future<String?> discoverApiHost({
     Duration timeoutPerProbe = const Duration(milliseconds: 600),
     Duration overallTimeout = const Duration(seconds: 4),
-    int targetPort = 8081,
+    int targetPort = 8080,
   }) async {
     if (kIsWeb) {
       final webHost = 'http://localhost:$targetPort';
-      if (await _verifyBff(webHost)) return webHost;
+      if (await _verifyApi(webHost)) return webHost;
       return null;
     }
 
@@ -46,7 +47,7 @@ class HostDiscoveryService {
     ];
 
     for (final candidate in quickCandidates) {
-      if (await _verifyBff(candidate, timeout: const Duration(milliseconds: 400))) {
+      if (await _verifyApi(candidate, timeout: const Duration(milliseconds: 400))) {
         return candidate;
       }
     }
@@ -114,7 +115,7 @@ class HostDiscoveryService {
         Socket.connect(ip, targetPort, timeout: timeout).then((socket) async {
           socket.destroy();
           final hostUrl = 'http://$ip:$targetPort';
-          final isValid = await _verifyBff(hostUrl, timeout: const Duration(milliseconds: 1000));
+          final isValid = await _verifyApi(hostUrl, timeout: const Duration(milliseconds: 1000));
           if (isValid && !completer.isCompleted) {
             completer.complete(hostUrl);
           } else {
@@ -140,17 +141,19 @@ class HostDiscoveryService {
     return null;
   }
 
-  /// Validates that a host is running the RepEngine Mobile BFF by inspecting the /api/v1/health response.
-  Future<bool> _verifyBff(
+  /// Validates that a host is running the RepEngine Go Core API by inspecting the /health JSON response.
+  Future<bool> _verifyApi(
     String host, {
     Duration timeout = const Duration(milliseconds: 800),
   }) async {
     try {
-      final uri = Uri.parse('$host/api/v1/health');
+      final uri = Uri.parse('$host/health');
       final res = await _client.get(uri).timeout(timeout);
       if (res.statusCode == 200) {
-        final body = res.body;
-        if (body.contains('repengine_mobile_bff')) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map<String, dynamic> &&
+            decoded['status'] == 'ok' &&
+            decoded.containsKey('db')) {
           return true;
         }
       }

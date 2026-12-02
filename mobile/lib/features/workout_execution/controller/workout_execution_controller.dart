@@ -84,11 +84,15 @@ final progressionSuggestionProvider = FutureProvider.family<
       String? sectionTitle,
       int logCount,
       double? fallbackLoad,
+      double? fallbackLoadB,
       int? fallbackReps,
       double? loadIncrement,
       String? progressionType,
       int? minReps,
       int? maxReps,
+      bool isGraphResolved,
+      bool atEquipmentCap,
+      String? formattedLoad,
     })>(
   (ref, params) async {
     final repo = ref.watch(workoutRepositoryProvider);
@@ -97,11 +101,15 @@ final progressionSuggestionProvider = FutureProvider.family<
       sectionId: params.sectionId,
       sectionTitle: params.sectionTitle,
       fallbackLoad: params.fallbackLoad ?? 100.0,
+      fallbackLoadB: params.fallbackLoadB,
       fallbackReps: params.fallbackReps ?? 5,
       loadIncrement: params.loadIncrement ?? 2.5,
       progressionType: params.progressionType,
       minReps: params.minReps,
       maxReps: params.maxReps,
+      isGraphResolved: params.isGraphResolved,
+      atEquipmentCap: params.atEquipmentCap,
+      formattedLoad: params.formattedLoad,
     );
   },
 );

@@ -18,15 +18,28 @@ class RoutineCycleInfo {
     this.lastIndex = -1,
   });
 
-  /// Computes the next section in the routine cycle based on previous completed sessions.
-  /// Follows the same cycle detection logic as RepEngine Web Studio.
+  /// Computes the next section in the routine cycle, prioritizing Graph Engine v2
+  /// `current_day_id` when available and falling back to recent session history.
   static RoutineCycleInfo calculate({
     required List<RoutineSection> sections,
     required List<WorkoutSessionData> completedSessions,
     int? workflowId,
+    String? graphCurrentDayId,
   }) {
     if (sections.isEmpty) {
       return const RoutineCycleInfo();
+    }
+
+    if (graphCurrentDayId != null && graphCurrentDayId.trim().isNotEmpty) {
+      final needle = graphCurrentDayId.trim();
+      final graphIdx = sections.indexWhere((s) => s.id == needle);
+      if (graphIdx != -1) {
+        return RoutineCycleInfo(
+          nextSection: sections[graphIdx],
+          nextIndex: graphIdx,
+          lastIndex: (graphIdx - 1 + sections.length) % sections.length,
+        );
+      }
     }
 
     final relevantSessions = completedSessions.where((s) {

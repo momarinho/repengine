@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:repengine_core/repengine_core.dart';
 import '../../../../core/database/app_database.dart';
 
 @immutable
@@ -7,6 +8,7 @@ class RoutineExercise {
   final String blockClientId;
   final String nodeTypeSlug;
   final String name;
+  final String? exerciseSlug;
   final int sets;
   final String reps;
   final double targetLoad;
@@ -16,18 +18,27 @@ class RoutineExercise {
   final int? progressionMinReps;
   final int? progressionMaxReps;
   final String? progressionRule;
+  final double? equipmentCap;
+  final bool atEquipmentCap;
+  final List<WarmupSet> warmupSets;
+  final int? durationSeconds;
+  final double? targetRpe;
+  final String? notes;
+  final bool isGraphResolved;
 
   // Superset A & B parameters
   final String? exerciseAName;
+  final String? exerciseASlug;
   final String? exerciseBName;
+  final String? exerciseBSlug;
   final double? targetLoadA;
   final double? targetLoadB;
   final String? repsA;
   final String? repsB;
   final String? progressionTypeA;
-  final String? progressionTypeB;
   final double? progressionIncrementA;
   final double? progressionIncrementB;
+  final String? progressionTypeB;
   final int? progressionMinRepsA;
   final int? progressionMaxRepsA;
   final int? progressionMinRepsB;
@@ -37,6 +48,7 @@ class RoutineExercise {
     required this.blockClientId,
     required this.nodeTypeSlug,
     required this.name,
+    this.exerciseSlug,
     this.sets = 3,
     this.reps = '5',
     this.targetLoad = 100.0,
@@ -46,8 +58,17 @@ class RoutineExercise {
     this.progressionMinReps,
     this.progressionMaxReps,
     this.progressionRule,
+    this.equipmentCap,
+    this.atEquipmentCap = false,
+    this.warmupSets = const [],
+    this.durationSeconds,
+    this.targetRpe,
+    this.notes,
+    this.isGraphResolved = false,
     this.exerciseAName,
+    this.exerciseASlug,
     this.exerciseBName,
+    this.exerciseBSlug,
     this.targetLoadA,
     this.targetLoadB,
     this.repsA,
@@ -113,15 +134,59 @@ class ParsedRoutine {
   final String name;
   final String description;
   final List<RoutineSection> sections;
+  final GraphState? graphState;
+  final bool isGraphResolved;
 
   const ParsedRoutine({
     required this.id,
     required this.name,
     this.description = '',
     this.sections = const [],
+    this.graphState,
+    this.isGraphResolved = false,
   });
 
   static ParsedRoutine fromRoutine(Routine routine) {
+    GraphState? parsedGraphState;
+    try {
+      if (routine.graphStateJson.isNotEmpty && routine.graphStateJson != '{}') {
+        final decodedState = jsonDecode(routine.graphStateJson);
+        if (decodedState is Map<String, dynamic>) {
+          parsedGraphState = GraphState.fromJson(decodedState);
+        }
+      }
+    } catch (_) {}
+
+    // 1. Prefer Graph Engine v2 resolved days when synced from Go Core
+    try {
+      if (routine.resolvedDaysJson.isNotEmpty &&
+          routine.resolvedDaysJson != '[]') {
+        final decodedDays = jsonDecode(routine.resolvedDaysJson);
+        if (decodedDays is List<dynamic> && decodedDays.isNotEmpty) {
+          final resolvedDays = decodedDays
+              .whereType<Map<String, dynamic>>()
+              .map(ResolvedWorkoutDay.fromJson)
+              .toList();
+
+          final graphSections = resolvedDays
+              .map((day) => _sectionFromResolvedDay(day))
+              .where((sec) => sec.exercises.isNotEmpty || resolvedDays.length == 1)
+              .toList();
+
+          if (graphSections.isNotEmpty) {
+            return ParsedRoutine(
+              id: routine.id,
+              name: routine.name,
+              description: routine.description,
+              sections: graphSections,
+              graphState: parsedGraphState,
+              isGraphResolved: true,
+            );
+          }
+        }
+      }
+    } catch (_) {}
+
     List<dynamic> blockList = [];
 
     try {
@@ -140,6 +205,7 @@ class ParsedRoutine {
         description: routine.description.isNotEmpty
             ? routine.description
             : '4-day powerbuilding linear progression protocol',
+        graphState: parsedGraphState,
         sections: [
           RoutineSection(
             id: 'sec_day1',
@@ -289,9 +355,12 @@ class ParsedRoutine {
             data['label']?.toString() ??
             'Section ${parsedSections.length + 1}';
         final subtitle = data['subtitle']?.toString() ?? '';
+        final nodeId = data['node_id']?.toString().trim();
+        final sectionId =
+            (nodeId != null && nodeId.isNotEmpty) ? nodeId : blockId;
 
         currentSection = RoutineSection(
-          id: blockId,
+          id: sectionId,
           title: title,
           subtitle: subtitle,
         );
@@ -444,10 +513,18 @@ class ParsedRoutine {
           }
         }
 
+        final exSlug = data['exercise_slug']?.toString().trim();
+        final exASlug = data['exercise_a_slug']?.toString().trim();
+        final exBSlug = data['exercise_b_slug']?.toString().trim();
+        final durationSec = int.tryParse(data['duration']?.toString() ?? '');
+        final eqCap = double.tryParse(
+            data['max_load']?.toString() ?? data['equipment_cap']?.toString() ?? '');
+
         currentExercises.add(RoutineExercise(
           blockClientId: blockId,
           nodeTypeSlug: slug.isNotEmpty ? slug : (isSupersetBlock ? 'superset' : 'exercise'),
           name: exerciseName,
+          exerciseSlug: (exSlug != null && exSlug.isNotEmpty) ? exSlug : null,
           sets: sets,
           reps: reps,
           targetLoad: load,
@@ -457,8 +534,12 @@ class ParsedRoutine {
           progressionMinReps: minReps,
           progressionMaxReps: maxReps,
           progressionRule: progRule,
+          equipmentCap: eqCap,
+          durationSeconds: durationSec,
           exerciseAName: exAName,
+          exerciseASlug: (exASlug != null && exASlug.isNotEmpty) ? exASlug : null,
           exerciseBName: exBName,
+          exerciseBSlug: (exBSlug != null && exBSlug.isNotEmpty) ? exBSlug : null,
           targetLoadA: loadA,
           targetLoadB: loadB,
           repsA: repsA,
@@ -496,6 +577,134 @@ class ParsedRoutine {
       name: routine.name,
       description: routine.description,
       sections: parsedSections,
+      graphState: parsedGraphState,
+    );
+  }
+
+  static RoutineSection _sectionFromResolvedDay(ResolvedWorkoutDay day) {
+    final exercises = <RoutineExercise>[];
+
+    for (final item in day.items) {
+      if (item.type == 'rest') {
+        if (exercises.isNotEmpty && item.restSeconds != null && item.restSeconds! > 0) {
+          final prev = exercises.removeLast();
+          exercises.add(RoutineExercise(
+            blockClientId: prev.blockClientId,
+            nodeTypeSlug: prev.nodeTypeSlug,
+            name: prev.name,
+            exerciseSlug: prev.exerciseSlug,
+            sets: prev.sets,
+            reps: prev.reps,
+            targetLoad: prev.targetLoad,
+            restSeconds: item.restSeconds!,
+            progressionType: prev.progressionType,
+            progressionIncrement: prev.progressionIncrement,
+            progressionMinReps: prev.progressionMinReps,
+            progressionMaxReps: prev.progressionMaxReps,
+            progressionRule: prev.progressionRule,
+            equipmentCap: prev.equipmentCap,
+            atEquipmentCap: prev.atEquipmentCap,
+            warmupSets: prev.warmupSets,
+            durationSeconds: prev.durationSeconds,
+            targetRpe: prev.targetRpe,
+            notes: prev.notes,
+            isGraphResolved: prev.isGraphResolved,
+            exerciseAName: prev.exerciseAName,
+            exerciseASlug: prev.exerciseASlug,
+            exerciseBName: prev.exerciseBName,
+            exerciseBSlug: prev.exerciseBSlug,
+            targetLoadA: prev.targetLoadA,
+            targetLoadB: prev.targetLoadB,
+            repsA: prev.repsA,
+            repsB: prev.repsB,
+            progressionMinRepsA: prev.progressionMinRepsA,
+            progressionMaxRepsA: prev.progressionMaxRepsA,
+            progressionMinRepsB: prev.progressionMinRepsB,
+            progressionMaxRepsB: prev.progressionMaxRepsB,
+          ));
+        }
+        continue;
+      }
+
+      if (item.type == 'superset') {
+        final exA = item.exerciseAName?.trim() ?? 'Exercise A';
+        final exB = item.exerciseBName?.trim() ?? 'Exercise B';
+        final repsA = item.repsA ?? '10';
+        final repsB = item.repsB ?? '10';
+        exercises.add(RoutineExercise(
+          blockClientId: item.nodeId,
+          nodeTypeSlug: 'superset',
+          name: '$exA + $exB',
+          sets: item.sets ?? 3,
+          reps: '$repsA / $repsB',
+          targetLoad: item.targetLoadA ?? 0.0,
+          restSeconds: item.restSeconds ?? 90,
+          atEquipmentCap: item.atEquipmentCapA || item.atEquipmentCapB,
+          notes: item.notes,
+          isGraphResolved: true,
+          exerciseAName: exA,
+          exerciseASlug: item.exerciseASlug,
+          exerciseBName: exB,
+          exerciseBSlug: item.exerciseBSlug,
+          targetLoadA: item.targetLoadA ?? 0.0,
+          targetLoadB: item.targetLoadB ?? 0.0,
+          repsA: repsA,
+          repsB: repsB,
+          progressionMinRepsA: item.minRepsA,
+          progressionMaxRepsA: item.maxRepsA,
+          progressionMinRepsB: item.minRepsB,
+          progressionMaxRepsB: item.maxRepsB,
+        ));
+        continue;
+      }
+
+      if (item.type == 'exercise_timed') {
+        final dur = item.duration ?? 60;
+        exercises.add(RoutineExercise(
+          blockClientId: item.nodeId,
+          nodeTypeSlug: 'exercise_timed',
+          name: item.exerciseName?.trim().isNotEmpty == true
+              ? item.exerciseName!.trim()
+              : 'Timed Hold',
+          exerciseSlug: item.exerciseSlug,
+          sets: item.sets ?? 1,
+          reps: '${dur}s',
+          targetLoad: item.targetLoad ?? 0.0,
+          restSeconds: item.restSeconds ?? 60,
+          durationSeconds: dur,
+          notes: item.notes,
+          isGraphResolved: true,
+        ));
+        continue;
+      }
+
+      exercises.add(RoutineExercise(
+        blockClientId: item.nodeId,
+        nodeTypeSlug: 'exercise',
+        name: item.exerciseName?.trim().isNotEmpty == true
+            ? item.exerciseName!.trim()
+            : 'Exercise',
+        exerciseSlug: item.exerciseSlug,
+        sets: item.sets ?? 3,
+        reps: item.targetReps?.isNotEmpty == true ? item.targetReps! : '5',
+        targetLoad: item.targetLoad ?? 0.0,
+        restSeconds: item.restSeconds ?? 90,
+        progressionMinReps: item.minReps,
+        progressionMaxReps: item.maxReps,
+        equipmentCap: item.equipmentCap,
+        atEquipmentCap: item.atEquipmentCap,
+        warmupSets: item.warmupSets,
+        targetRpe: item.targetRpe,
+        notes: item.notes,
+        isGraphResolved: true,
+      ));
+    }
+
+    return RoutineSection(
+      id: day.dayId,
+      title: day.dayName.isNotEmpty ? day.dayName : day.dayId,
+      subtitle: day.subtitle,
+      exercises: List.unmodifiable(exercises),
     );
   }
 
@@ -509,6 +718,8 @@ class ParsedRoutine {
       isPublic: true,
       updatedAt: DateTime.now().toUtc(),
       blocksJson: '[]',
+      resolvedDaysJson: '[]',
+      graphStateJson: '{}',
     ));
   }
 }

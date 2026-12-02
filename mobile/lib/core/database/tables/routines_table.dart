@@ -13,6 +13,8 @@ class RoutinesTable extends Table {
   BoolColumn get isPublic => boolean().withDefault(const Constant(false))();
   DateTimeColumn get updatedAt => dateTime()();
   TextColumn get blocksJson => text().withDefault(const Constant('[]'))();
+  TextColumn get resolvedDaysJson => text().withDefault(const Constant('[]'))();
+  TextColumn get graphStateJson => text().withDefault(const Constant('{}'))();
 
   @override
   Set<Column> get primaryKey => {id};

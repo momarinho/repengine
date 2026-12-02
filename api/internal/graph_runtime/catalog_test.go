@@ -47,4 +47,24 @@ func TestResolveExerciseSlugAndGraphParity(t *testing.T) {
 	if !sawPullUp || !sawPlank {
 		t.Fatalf("expected converted graph to retain exercise_slugs (pull_up=%v, plank=%v)", sawPullUp, sawPlank)
 	}
+
+	resolved, err := ResolveDay(graph, nil, "day_a")
+	if err != nil {
+		t.Fatalf("ResolveDay failed: %v", err)
+	}
+	if len(resolved.Items) == 0 {
+		t.Fatalf("expected resolved items for day_a")
+	}
+	var foundSingleSlug, foundSupersetSlugs bool
+	for _, item := range resolved.Items {
+		if item.Type == "exercise" && item.ExerciseSlug != "" {
+			foundSingleSlug = true
+		}
+		if item.Type == "superset" && item.ExerciseASlug != "" && item.ExerciseBSlug != "" {
+			foundSupersetSlugs = true
+		}
+	}
+	if !foundSingleSlug && !foundSupersetSlugs {
+		t.Fatalf("expected resolved items to expose exercise slugs")
+	}
 }

@@ -115,6 +115,8 @@ void main() {
         blockCount: 2,
         isPublic: true,
         updatedAt: DateTime.now().toUtc(),
+        resolvedDaysJson: '[]',
+        graphStateJson: '{}',
         blocksJson: '''
         [
           {

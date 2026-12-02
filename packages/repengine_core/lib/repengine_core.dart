@@ -1,5 +1,6 @@
 library repengine_core;
 
+export 'src/models/graph_models.dart';
 export 'src/models/workflow.dart';
 export 'src/models/workout_session.dart';
 export 'src/models/workout_set_log.dart';

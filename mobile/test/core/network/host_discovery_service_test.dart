@@ -19,14 +19,14 @@ void main() {
   });
 
   group('HostDiscoveryService Tests', () {
-    test('discovers BFF host when quick candidate responds with valid signature', () async {
+    test('discovers Go Core API host when quick candidate responds with valid health signature', () async {
       final mockClient = MockClient((request) async {
-        if (request.url.path == '/api/v1/health') {
+        if (request.url.path == '/health') {
           return http.Response(
             jsonEncode({
               'status': 'ok',
-              'service': 'repengine_mobile_bff',
-              'timestamp': DateTime.now().toIso8601String(),
+              'db': 'ok',
+              'uptime': '5s',
             }),
             200,
           );
@@ -35,16 +35,16 @@ void main() {
       });
 
       final service = HostDiscoveryService(client: mockClient);
-      final host = await service.discoverBffHost(
+      final host = await service.discoverApiHost(
         timeoutPerProbe: const Duration(milliseconds: 100),
         overallTimeout: const Duration(seconds: 1),
       );
 
       expect(host, isNotNull);
-      expect(host, anyOf('http://192.168.100.2:8081', 'http://localhost:8081', 'http://10.0.2.2:8081'));
+      expect(host, anyOf('http://192.168.100.2:8080', 'http://localhost:8080', 'http://10.0.2.2:8080'));
     });
 
-    test('ignores endpoints that do not have repengine_mobile_bff signature', () async {
+    test('ignores endpoints that do not have RepEngine Go API health signature', () async {
       final mockClient = MockClient((request) async {
         return http.Response(
           jsonEncode({'status': 'ok', 'service': 'other_service'}),
@@ -53,7 +53,7 @@ void main() {
       });
 
       final service = HostDiscoveryService(client: mockClient);
-      final host = await service.discoverBffHost(
+      final host = await service.discoverApiHost(
         timeoutPerProbe: const Duration(milliseconds: 50),
         overallTimeout: const Duration(milliseconds: 300),
       );
@@ -64,11 +64,11 @@ void main() {
 
     test('ServerConfigNotifier.autoDiscover updates host and persists to SharedPreferences', () async {
       final mockClient = MockClient((request) async {
-        if (request.url.path == '/api/v1/health') {
+        if (request.url.path == '/health') {
           return http.Response(
             jsonEncode({
               'status': 'ok',
-              'service': 'repengine_mobile_bff',
+              'db': 'ok',
             }),
             200,
           );
@@ -80,7 +80,7 @@ void main() {
       final notifier = ServerConfigNotifier();
 
       // Test with custom discovery service
-      final discovered = await service.discoverBffHost();
+      final discovered = await service.discoverApiHost();
       expect(discovered, isNotNull);
 
       await notifier.setHost(discovered!);
@@ -93,11 +93,11 @@ void main() {
     testWidgets('DebugSettingsDrawer renders Auto-Detect button and updates host on click', (tester) async {
       final db = AppDatabase.forTesting(NativeDatabase.memory());
       final mockClient = MockClient((request) async {
-        if (request.url.path == '/api/v1/health') {
+        if (request.url.path == '/health') {
           return http.Response(
             jsonEncode({
               'status': 'ok',
-              'service': 'repengine_mobile_bff',
+              'db': 'ok',
             }),
             200,
           );

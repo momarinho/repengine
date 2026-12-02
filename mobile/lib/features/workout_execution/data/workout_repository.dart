@@ -328,11 +328,15 @@ class WorkoutRepository {
     String? sectionId,
     String? sectionTitle,
     double fallbackLoad = 100.0,
+    double? fallbackLoadB,
     int fallbackReps = 5,
     double loadIncrement = 2.5,
     String? progressionType,
     int? minReps,
     int? maxReps,
+    bool isGraphResolved = false,
+    bool atEquipmentCap = false,
+    String? formattedLoad,
   }) async {
     final effectiveTargetReps = (progressionType == 'double' && minReps != null && minReps > 0)
         ? minReps
@@ -373,6 +377,19 @@ class WorkoutRepository {
           displayText: isSuperset ? rawActual : null,
         );
       }
+    }
+
+    if (isGraphResolved) {
+      return ProgressionSuggestion(
+        load: fallbackLoad,
+        loadB: fallbackLoadB,
+        reps: effectiveTargetReps,
+        reasoning: atEquipmentCap
+            ? 'Prescribed by Graph Engine v2 (Equipment Cap)'
+            : 'Prescribed by Graph Engine v2',
+        isProgressed: false,
+        displayText: formattedLoad,
+      );
     }
 
     // 2. Query historical completed sessions STRICTLY SCOPED to this Day / Section
@@ -551,13 +568,26 @@ class WorkoutRepository {
         .watch();
   }
 
-  /// Inserts or updates workflows received from server (Batch Upsert).
-  Future<void> upsertWorkflows(List<Workflow> workflows) async {
+  /// Inserts or updates workflows received from server (Batch Upsert),
+  /// including Graph Engine v2 resolved days and state snapshots.
+  Future<void> upsertWorkflows(
+    List<Workflow> workflows, {
+    Map<int, List<ResolvedWorkoutDay>> resolvedDaysByWorkflow = const {},
+    Map<int, GraphState> graphStatesByWorkflow = const {},
+  }) async {
     if (workflows.isEmpty) return;
 
     await _db.batch((batch) {
       for (final workflow in workflows) {
         final blocksJson = jsonEncode(workflow.blocks.map((b) => b.toJson()).toList());
+        final resolvedDays = resolvedDaysByWorkflow[workflow.id];
+        final graphState = graphStatesByWorkflow[workflow.id];
+        final resolvedDaysJson = resolvedDays != null
+            ? jsonEncode(resolvedDays.map((d) => d.toJson()).toList())
+            : '[]';
+        final graphStateJson =
+            graphState != null ? jsonEncode(graphState.toJson()) : '{}';
+
         batch.insert(
           _db.routinesTable,
           RoutinesTableCompanion.insert(
@@ -568,9 +598,37 @@ class WorkoutRepository {
             isPublic: Value(workflow.isPublic),
             updatedAt: workflow.updatedAt,
             blocksJson: Value(blocksJson),
+            resolvedDaysJson: Value(resolvedDaysJson),
+            graphStateJson: Value(graphStateJson),
           ),
           mode: InsertMode.insertOrReplace,
         );
+      }
+    });
+  }
+
+  /// Retrieves known server session IDs keyed by local session `client_id`.
+  Future<Map<String, int>> getKnownSessionServerIds() async {
+    final rows = await (_db.select(_db.workoutSessionsTable)
+          ..where((t) => t.serverId.isNotNull()))
+        .get();
+    final map = <String, int>{};
+    for (final row in rows) {
+      if (row.serverId != null && row.serverId! > 0) {
+        map[row.clientId] = row.serverId!;
+      }
+    }
+    return map;
+  }
+
+  /// Persists server-assigned session IDs after a successful outbox push.
+  Future<void> updateSessionServerIds(Map<String, int> clientToServerIds) async {
+    if (clientToServerIds.isEmpty) return;
+    await _db.transaction(() async {
+      for (final entry in clientToServerIds.entries) {
+        await (_db.update(_db.workoutSessionsTable)
+              ..where((t) => t.clientId.equals(entry.key)))
+            .write(WorkoutSessionsTableCompanion(serverId: Value(entry.value)));
       }
     });
   }
@@ -594,7 +652,11 @@ class WorkoutRepository {
 
   /// Reconciles local routines with the full list of active workflows from server.
   /// Removes any routine no longer present on server and upserts all active ones.
-  Future<void> reconcileWorkflows(List<Workflow> workflows) async {
+  Future<void> reconcileWorkflows(
+    List<Workflow> workflows, {
+    Map<int, List<ResolvedWorkoutDay>> resolvedDaysByWorkflow = const {},
+    Map<int, GraphState> graphStatesByWorkflow = const {},
+  }) async {
     final activeIds = workflows.map((w) => w.id).toSet();
     if (activeIds.isNotEmpty) {
       await (_db.delete(_db.routinesTable)
@@ -605,7 +667,11 @@ class WorkoutRepository {
     }
 
     if (workflows.isNotEmpty) {
-      await upsertWorkflows(workflows);
+      await upsertWorkflows(
+        workflows,
+        resolvedDaysByWorkflow: resolvedDaysByWorkflow,
+        graphStatesByWorkflow: graphStatesByWorkflow,
+      );
     }
   }
 
@@ -877,29 +943,71 @@ class WorkoutRepository {
       final newBlocksJson = jsonEncode(blockList);
       final now = DateTime.now().toUtc();
 
+      // Update matching resolved day locally for immediate in-workout reflection
+      var updatedResolvedDaysJson = routine.resolvedDaysJson;
+      try {
+        if (routine.resolvedDaysJson.isNotEmpty &&
+            routine.resolvedDaysJson != '[]') {
+          final decodedDays =
+              (jsonDecode(routine.resolvedDaysJson) as List<dynamic>)
+                  .whereType<Map<String, dynamic>>()
+                  .map(ResolvedWorkoutDay.fromJson)
+                  .toList();
+          final dayIndex = decodedDays.indexWhere((d) => d.dayId == sectionId);
+          if (dayIndex != -1) {
+            final existingDay = decodedDays[dayIndex];
+            final updatedItems = updatedExercises.map((ex) {
+              return ResolvedWorkoutItem(
+                nodeId: ex.blockClientId,
+                type: ex.isSuperset
+                    ? 'superset'
+                    : (ex.nodeTypeSlug == 'exercise_timed'
+                        ? 'exercise_timed'
+                        : 'exercise'),
+                exerciseName: ex.isSuperset ? null : ex.name,
+                exerciseSlug: ex.isSuperset ? null : ex.exerciseSlug,
+                targetLoad: ex.isSuperset ? null : ex.targetLoad,
+                sets: ex.sets,
+                targetReps: ex.isSuperset ? null : ex.reps,
+                minReps: ex.progressionMinReps,
+                maxReps: ex.progressionMaxReps,
+                restSeconds: ex.restSeconds,
+                equipmentCap: ex.equipmentCap,
+                atEquipmentCap: ex.atEquipmentCap,
+                warmupSets: ex.warmupSets,
+                duration: ex.durationSeconds,
+                exerciseAName: ex.exerciseAName,
+                exerciseASlug: ex.exerciseASlug,
+                exerciseBName: ex.exerciseBName,
+                exerciseBSlug: ex.exerciseBSlug,
+                targetLoadA: ex.targetLoadA,
+                targetLoadB: ex.targetLoadB,
+                repsA: ex.repsA,
+                repsB: ex.repsB,
+              );
+            }).toList();
+            decodedDays[dayIndex] = ResolvedWorkoutDay(
+              dayId: existingDay.dayId,
+              dayName: existingDay.dayName,
+              subtitle: existingDay.subtitle,
+              estimatedMinutes: existingDay.estimatedMinutes,
+              items: updatedItems,
+            );
+            updatedResolvedDaysJson =
+                jsonEncode(decodedDays.map((d) => d.toJson()).toList());
+          }
+        }
+      } catch (_) {}
+
       await (_db.update(_db.routinesTable)
             ..where((t) => t.id.equals(routineId)))
           .write(
         RoutinesTableCompanion(
           blocksJson: Value(newBlocksJson),
+          resolvedDaysJson: Value(updatedResolvedDaysJson),
           updatedAt: Value(now),
         ),
       );
-
-      // Enqueue sync mutation
-      await _db.into(_db.syncQueueTable).insert(
-            SyncQueueTableCompanion.insert(
-              entityClientId: 'routine-$routineId',
-              entityType: 'workflow',
-              action: 'UPDATE',
-              payload: jsonEncode({
-                'id': routineId,
-                'blocks_json': newBlocksJson,
-                'updated_at': now.toIso8601String(),
-              }),
-              createdAt: now,
-            ),
-          );
     });
   }
 

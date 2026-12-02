@@ -18,7 +18,10 @@ class FakeSyncHttpClient implements SyncHttpClient {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 
   @override
-  Future<SyncPushResult?> pushMutations(SyncPushPayload payload) async {
+  Future<SyncPushResult?> pushMutations(
+    SyncPushPayload payload, {
+    Map<String, int> knownSessionServerIds = const {},
+  }) async {
     capturedPayload = payload;
     return pushResponse;
   }

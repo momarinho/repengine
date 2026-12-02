@@ -8,11 +8,9 @@ import '../../../auth/presentation/athlete_auth_screen.dart';
 import '../../controller/workout_execution_controller.dart';
 import '../../domain/routine_cycle_info.dart';
 import '../../domain/routine_model.dart';
-import '../routine_editor_screen.dart';
 import '../workout_history_screen.dart';
+import 'exercise_demo_sheet.dart';
 import 'plate_calculator_sheet.dart';
-import 'routine_import_sheet.dart';
-import '../../../ai_copilot/presentation/ai_routine_dialog.dart';
 
 class RoutineSelectorView extends ConsumerWidget {
   final Future<void> Function({
@@ -50,6 +48,7 @@ class RoutineSelectorView extends ConsumerWidget {
           sections: sections,
           completedSessions: completedSessions,
           workflowId: selectedRoutine.id,
+          graphCurrentDayId: selectedRoutine.graphState?.currentDayId,
         );
 
         final selectedSectionId = ref.watch(selectedSectionIdProvider) ??
@@ -241,77 +240,16 @@ class RoutineSelectorView extends ConsumerWidget {
 
               const SizedBox(height: 16),
 
-              // Routine Selector Header & Actions (New Routine & Edit Routine)
+              // Routine Selector Header
               Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   const Text('ROUTINES', style: AppTypography.labelSmall),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerRight,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            icon: const Icon(Icons.edit_note_rounded, size: 22, color: AppColors.primary),
-                            tooltip: 'Edit "${selectedRoutine.name}"',
-                            onPressed: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => RoutineEditorScreen(routineToEdit: selectedRoutine),
-                                ),
-                              );
-                            },
-                          ),
-                          OutlinedButton.icon(
-                            key: const Key('import_routine_btn'),
-                            icon: const Icon(Icons.file_download_outlined, size: 14),
-                            label: const Text('Import', style: TextStyle(fontSize: 12)),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.tertiary,
-                              side: BorderSide(color: AppColors.tertiary.withValues(alpha: 0.5)),
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                              minimumSize: Size.zero,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
-                            onPressed: () => RoutineImportSheet.show(context: context, ref: ref),
-                          ),
-                          const SizedBox(width: 6),
-                          OutlinedButton.icon(
-                            key: const Key('ai_routine_btn'),
-                            icon: const Icon(Icons.auto_awesome_rounded, size: 14),
-                            label: const Text('AI Routine', style: TextStyle(fontSize: 12)),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.secondary,
-                              side: BorderSide(color: AppColors.secondary.withValues(alpha: 0.5)),
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                              minimumSize: Size.zero,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
-                            onPressed: () => AiRoutineDialog.show(context),
-                          ),
-                          const SizedBox(width: 6),
-                          OutlinedButton.icon(
-                            icon: const Icon(Icons.add, size: 14),
-                            label: const Text('New', style: TextStyle(fontSize: 12)),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.primary,
-                              side: BorderSide(color: AppColors.primary.withValues(alpha: 0.5)),
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                              minimumSize: Size.zero,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
-                            onPressed: () {
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (_) => const RoutineEditorScreen(),
-                                ),
-                              );
-                            },
-                          ),
-                        ],
-                      ),
+                  Text(
+                    'Managed on Web',
+                    style: AppTypography.labelSmall.copyWith(
+                      color: AppColors.onSurfaceVariant,
+                      fontSize: 10,
                     ),
                   ),
                 ],
@@ -351,7 +289,16 @@ class RoutineSelectorView extends ConsumerWidget {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   const Text('WORKOUT DAY / SECTION', style: AppTypography.labelSmall),
-                  if (cycleInfo.lastCompletedSection != null)
+                  if (selectedRoutine.graphState != null)
+                    Text(
+                      'Cycle ${selectedRoutine.graphState!.cycleCount} • Week ${selectedRoutine.graphState!.weekCount}',
+                      style: AppTypography.labelSmall.copyWith(
+                        color: AppColors.primary,
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    )
+                  else if (cycleInfo.lastCompletedSection != null)
                     Text(
                       'Last: ${cycleInfo.lastCompletedSection!.title}',
                       style: AppTypography.labelSmall.copyWith(
@@ -525,7 +472,9 @@ class RoutineSelectorView extends ConsumerWidget {
                                       style: AppTypography.labelLarge.copyWith(fontSize: 14),
                                     ),
                                     Text(
-                                      '${ex.sets} sets × ${ex.reps} reps • ${ex.targetLoad.toStringAsFixed(0)} kg • ${ex.restSeconds}s rest',
+                                      ex.durationSeconds != null && ex.durationSeconds! > 0
+                                          ? '${ex.sets} × ${ex.durationSeconds}s • ${ex.restSeconds}s rest'
+                                          : '${ex.sets} sets × ${ex.reps} reps • ${ex.formattedTargetLoad} • ${ex.restSeconds}s rest',
                                       style: AppTypography.labelSmall.copyWith(
                                         color: AppColors.onSurfaceVariant,
                                       ),
@@ -533,10 +482,19 @@ class RoutineSelectorView extends ConsumerWidget {
                                   ],
                                 ),
                               ),
-                              const Icon(
-                                Icons.fitness_center_rounded,
-                                size: 16,
-                                color: AppColors.outline,
+                               IconButton(
+                                icon: const Icon(
+                                  Icons.menu_book_outlined,
+                                  size: 18,
+                                  color: AppColors.primary,
+                                ),
+                                tooltip: 'Exercise Demo',
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 32,
+                                  minHeight: 32,
+                                ),
+                                onPressed: () => ExerciseDemoSheet.showForExercise(context, ex),
                               ),
                             ],
                           ),

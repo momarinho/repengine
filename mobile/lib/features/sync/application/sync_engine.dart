@@ -125,7 +125,11 @@ class SyncEngine extends StateNotifier<SyncState> {
             setLogs: setLogs,
           );
 
-          final pushResult = await httpClient.pushMutations(pushPayload);
+          final knownServerIds = await repository.getKnownSessionServerIds();
+          final pushResult = await httpClient.pushMutations(
+            pushPayload,
+            knownSessionServerIds: knownServerIds,
+          );
 
           if (pushResult == null) {
             state = state.copyWith(
@@ -134,6 +138,20 @@ class SyncEngine extends StateNotifier<SyncState> {
             );
             return false;
           }
+
+          final sessionClientIds = sessions
+              .map((s) => s.clientId)
+              .whereType<String>()
+              .toSet();
+          final serverIdUpdates = <String, int>{};
+          for (final item in pushResult.items) {
+            if (sessionClientIds.contains(item.clientId) &&
+                item.serverId != null &&
+                item.serverId! > 0) {
+              serverIdUpdates[item.clientId] = item.serverId!;
+            }
+          }
+          await repository.updateSessionServerIds(serverIdUpdates);
 
           // Atomic purge: delete queue items confirmed by server
           final confirmedClientIds = pushResult.items
@@ -148,7 +166,7 @@ class SyncEngine extends StateNotifier<SyncState> {
       }
 
       // ==========================================
-      // PHASE 2: PULL (Dart Frog BFF -> SQLite Workflows)
+      // PHASE 2: PULL (Go Core API -> SQLite Workflows + Graph v2)
       // ==========================================
       DateTime? lastSyncDate;
       if (!forceFullSync) {
@@ -161,18 +179,11 @@ class SyncEngine extends StateNotifier<SyncState> {
           await httpClient.pullWorkflows(lastSyncedAt: lastSyncDate);
 
       if (pullResponse != null) {
-        if (lastSyncDate == null || forceFullSync) {
-          // Full sync: reconcile all active routines and remove obsolete ones
-          await repository.reconcileWorkflows(pullResponse.updatedWorkflows);
-        } else {
-          // Delta sync: upsert new/updated and delete explicitly removed
-          if (pullResponse.updatedWorkflows.isNotEmpty) {
-            await repository.upsertWorkflows(pullResponse.updatedWorkflows);
-          }
-          if (pullResponse.deletedWorkflowIds.isNotEmpty) {
-            await repository.deleteWorkflows(pullResponse.deletedWorkflowIds);
-          }
-        }
+        await repository.reconcileWorkflows(
+          pullResponse.updatedWorkflows,
+          resolvedDaysByWorkflow: pullResponse.resolvedDaysByWorkflow,
+          graphStatesByWorkflow: pullResponse.graphStatesByWorkflow,
+        );
 
         // Upsert progression states for multi-session offline continuity
         if (pullResponse.progressionStates.isNotEmpty) {

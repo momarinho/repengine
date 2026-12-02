@@ -93,6 +93,30 @@ class $RoutinesTableTable extends RoutinesTable
     requiredDuringInsert: false,
     defaultValue: const Constant('[]'),
   );
+  static const VerificationMeta _resolvedDaysJsonMeta = const VerificationMeta(
+    'resolvedDaysJson',
+  );
+  @override
+  late final GeneratedColumn<String> resolvedDaysJson = GeneratedColumn<String>(
+    'resolved_days_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
+  static const VerificationMeta _graphStateJsonMeta = const VerificationMeta(
+    'graphStateJson',
+  );
+  @override
+  late final GeneratedColumn<String> graphStateJson = GeneratedColumn<String>(
+    'graph_state_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -102,6 +126,8 @@ class $RoutinesTableTable extends RoutinesTable
     isPublic,
     updatedAt,
     blocksJson,
+    resolvedDaysJson,
+    graphStateJson,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -161,6 +187,24 @@ class $RoutinesTableTable extends RoutinesTable
         blocksJson.isAcceptableOrUnknown(data['blocks_json']!, _blocksJsonMeta),
       );
     }
+    if (data.containsKey('resolved_days_json')) {
+      context.handle(
+        _resolvedDaysJsonMeta,
+        resolvedDaysJson.isAcceptableOrUnknown(
+          data['resolved_days_json']!,
+          _resolvedDaysJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('graph_state_json')) {
+      context.handle(
+        _graphStateJsonMeta,
+        graphStateJson.isAcceptableOrUnknown(
+          data['graph_state_json']!,
+          _graphStateJsonMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -198,6 +242,14 @@ class $RoutinesTableTable extends RoutinesTable
         DriftSqlType.string,
         data['${effectivePrefix}blocks_json'],
       )!,
+      resolvedDaysJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}resolved_days_json'],
+      )!,
+      graphStateJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}graph_state_json'],
+      )!,
     );
   }
 
@@ -215,6 +267,8 @@ class Routine extends DataClass implements Insertable<Routine> {
   final bool isPublic;
   final DateTime updatedAt;
   final String blocksJson;
+  final String resolvedDaysJson;
+  final String graphStateJson;
   const Routine({
     required this.id,
     required this.name,
@@ -223,6 +277,8 @@ class Routine extends DataClass implements Insertable<Routine> {
     required this.isPublic,
     required this.updatedAt,
     required this.blocksJson,
+    required this.resolvedDaysJson,
+    required this.graphStateJson,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -234,6 +290,8 @@ class Routine extends DataClass implements Insertable<Routine> {
     map['is_public'] = Variable<bool>(isPublic);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     map['blocks_json'] = Variable<String>(blocksJson);
+    map['resolved_days_json'] = Variable<String>(resolvedDaysJson);
+    map['graph_state_json'] = Variable<String>(graphStateJson);
     return map;
   }
 
@@ -246,6 +304,8 @@ class Routine extends DataClass implements Insertable<Routine> {
       isPublic: Value(isPublic),
       updatedAt: Value(updatedAt),
       blocksJson: Value(blocksJson),
+      resolvedDaysJson: Value(resolvedDaysJson),
+      graphStateJson: Value(graphStateJson),
     );
   }
 
@@ -262,6 +322,8 @@ class Routine extends DataClass implements Insertable<Routine> {
       isPublic: serializer.fromJson<bool>(json['isPublic']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       blocksJson: serializer.fromJson<String>(json['blocksJson']),
+      resolvedDaysJson: serializer.fromJson<String>(json['resolvedDaysJson']),
+      graphStateJson: serializer.fromJson<String>(json['graphStateJson']),
     );
   }
   @override
@@ -275,6 +337,8 @@ class Routine extends DataClass implements Insertable<Routine> {
       'isPublic': serializer.toJson<bool>(isPublic),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'blocksJson': serializer.toJson<String>(blocksJson),
+      'resolvedDaysJson': serializer.toJson<String>(resolvedDaysJson),
+      'graphStateJson': serializer.toJson<String>(graphStateJson),
     };
   }
 
@@ -286,6 +350,8 @@ class Routine extends DataClass implements Insertable<Routine> {
     bool? isPublic,
     DateTime? updatedAt,
     String? blocksJson,
+    String? resolvedDaysJson,
+    String? graphStateJson,
   }) => Routine(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -294,6 +360,8 @@ class Routine extends DataClass implements Insertable<Routine> {
     isPublic: isPublic ?? this.isPublic,
     updatedAt: updatedAt ?? this.updatedAt,
     blocksJson: blocksJson ?? this.blocksJson,
+    resolvedDaysJson: resolvedDaysJson ?? this.resolvedDaysJson,
+    graphStateJson: graphStateJson ?? this.graphStateJson,
   );
   Routine copyWithCompanion(RoutinesTableCompanion data) {
     return Routine(
@@ -310,6 +378,12 @@ class Routine extends DataClass implements Insertable<Routine> {
       blocksJson: data.blocksJson.present
           ? data.blocksJson.value
           : this.blocksJson,
+      resolvedDaysJson: data.resolvedDaysJson.present
+          ? data.resolvedDaysJson.value
+          : this.resolvedDaysJson,
+      graphStateJson: data.graphStateJson.present
+          ? data.graphStateJson.value
+          : this.graphStateJson,
     );
   }
 
@@ -322,7 +396,9 @@ class Routine extends DataClass implements Insertable<Routine> {
           ..write('blockCount: $blockCount, ')
           ..write('isPublic: $isPublic, ')
           ..write('updatedAt: $updatedAt, ')
-          ..write('blocksJson: $blocksJson')
+          ..write('blocksJson: $blocksJson, ')
+          ..write('resolvedDaysJson: $resolvedDaysJson, ')
+          ..write('graphStateJson: $graphStateJson')
           ..write(')'))
         .toString();
   }
@@ -336,6 +412,8 @@ class Routine extends DataClass implements Insertable<Routine> {
     isPublic,
     updatedAt,
     blocksJson,
+    resolvedDaysJson,
+    graphStateJson,
   );
   @override
   bool operator ==(Object other) =>
@@ -347,7 +425,9 @@ class Routine extends DataClass implements Insertable<Routine> {
           other.blockCount == this.blockCount &&
           other.isPublic == this.isPublic &&
           other.updatedAt == this.updatedAt &&
-          other.blocksJson == this.blocksJson);
+          other.blocksJson == this.blocksJson &&
+          other.resolvedDaysJson == this.resolvedDaysJson &&
+          other.graphStateJson == this.graphStateJson);
 }
 
 class RoutinesTableCompanion extends UpdateCompanion<Routine> {
@@ -358,6 +438,8 @@ class RoutinesTableCompanion extends UpdateCompanion<Routine> {
   final Value<bool> isPublic;
   final Value<DateTime> updatedAt;
   final Value<String> blocksJson;
+  final Value<String> resolvedDaysJson;
+  final Value<String> graphStateJson;
   const RoutinesTableCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
@@ -366,6 +448,8 @@ class RoutinesTableCompanion extends UpdateCompanion<Routine> {
     this.isPublic = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.blocksJson = const Value.absent(),
+    this.resolvedDaysJson = const Value.absent(),
+    this.graphStateJson = const Value.absent(),
   });
   RoutinesTableCompanion.insert({
     this.id = const Value.absent(),
@@ -375,6 +459,8 @@ class RoutinesTableCompanion extends UpdateCompanion<Routine> {
     this.isPublic = const Value.absent(),
     required DateTime updatedAt,
     this.blocksJson = const Value.absent(),
+    this.resolvedDaysJson = const Value.absent(),
+    this.graphStateJson = const Value.absent(),
   }) : name = Value(name),
        updatedAt = Value(updatedAt);
   static Insertable<Routine> custom({
@@ -385,6 +471,8 @@ class RoutinesTableCompanion extends UpdateCompanion<Routine> {
     Expression<bool>? isPublic,
     Expression<DateTime>? updatedAt,
     Expression<String>? blocksJson,
+    Expression<String>? resolvedDaysJson,
+    Expression<String>? graphStateJson,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -394,6 +482,8 @@ class RoutinesTableCompanion extends UpdateCompanion<Routine> {
       if (isPublic != null) 'is_public': isPublic,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (blocksJson != null) 'blocks_json': blocksJson,
+      if (resolvedDaysJson != null) 'resolved_days_json': resolvedDaysJson,
+      if (graphStateJson != null) 'graph_state_json': graphStateJson,
     });
   }
 
@@ -405,6 +495,8 @@ class RoutinesTableCompanion extends UpdateCompanion<Routine> {
     Value<bool>? isPublic,
     Value<DateTime>? updatedAt,
     Value<String>? blocksJson,
+    Value<String>? resolvedDaysJson,
+    Value<String>? graphStateJson,
   }) {
     return RoutinesTableCompanion(
       id: id ?? this.id,
@@ -414,6 +506,8 @@ class RoutinesTableCompanion extends UpdateCompanion<Routine> {
       isPublic: isPublic ?? this.isPublic,
       updatedAt: updatedAt ?? this.updatedAt,
       blocksJson: blocksJson ?? this.blocksJson,
+      resolvedDaysJson: resolvedDaysJson ?? this.resolvedDaysJson,
+      graphStateJson: graphStateJson ?? this.graphStateJson,
     );
   }
 
@@ -441,6 +535,12 @@ class RoutinesTableCompanion extends UpdateCompanion<Routine> {
     if (blocksJson.present) {
       map['blocks_json'] = Variable<String>(blocksJson.value);
     }
+    if (resolvedDaysJson.present) {
+      map['resolved_days_json'] = Variable<String>(resolvedDaysJson.value);
+    }
+    if (graphStateJson.present) {
+      map['graph_state_json'] = Variable<String>(graphStateJson.value);
+    }
     return map;
   }
 
@@ -453,7 +553,9 @@ class RoutinesTableCompanion extends UpdateCompanion<Routine> {
           ..write('blockCount: $blockCount, ')
           ..write('isPublic: $isPublic, ')
           ..write('updatedAt: $updatedAt, ')
-          ..write('blocksJson: $blocksJson')
+          ..write('blocksJson: $blocksJson, ')
+          ..write('resolvedDaysJson: $resolvedDaysJson, ')
+          ..write('graphStateJson: $graphStateJson')
           ..write(')'))
         .toString();
   }
@@ -3207,6 +3309,8 @@ typedef $$RoutinesTableTableCreateCompanionBuilder =
       Value<bool> isPublic,
       required DateTime updatedAt,
       Value<String> blocksJson,
+      Value<String> resolvedDaysJson,
+      Value<String> graphStateJson,
     });
 typedef $$RoutinesTableTableUpdateCompanionBuilder =
     RoutinesTableCompanion Function({
@@ -3217,6 +3321,8 @@ typedef $$RoutinesTableTableUpdateCompanionBuilder =
       Value<bool> isPublic,
       Value<DateTime> updatedAt,
       Value<String> blocksJson,
+      Value<String> resolvedDaysJson,
+      Value<String> graphStateJson,
     });
 
 class $$RoutinesTableTableFilterComposer
@@ -3260,6 +3366,16 @@ class $$RoutinesTableTableFilterComposer
 
   ColumnFilters<String> get blocksJson => $composableBuilder(
     column: $table.blocksJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get resolvedDaysJson => $composableBuilder(
+    column: $table.resolvedDaysJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get graphStateJson => $composableBuilder(
+    column: $table.graphStateJson,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -3307,6 +3423,16 @@ class $$RoutinesTableTableOrderingComposer
     column: $table.blocksJson,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get resolvedDaysJson => $composableBuilder(
+    column: $table.resolvedDaysJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get graphStateJson => $composableBuilder(
+    column: $table.graphStateJson,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$RoutinesTableTableAnnotationComposer
@@ -3342,6 +3468,16 @@ class $$RoutinesTableTableAnnotationComposer
 
   GeneratedColumn<String> get blocksJson => $composableBuilder(
     column: $table.blocksJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get resolvedDaysJson => $composableBuilder(
+    column: $table.resolvedDaysJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get graphStateJson => $composableBuilder(
+    column: $table.graphStateJson,
     builder: (column) => column,
   );
 }
@@ -3384,6 +3520,8 @@ class $$RoutinesTableTableTableManager
                 Value<bool> isPublic = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<String> blocksJson = const Value.absent(),
+                Value<String> resolvedDaysJson = const Value.absent(),
+                Value<String> graphStateJson = const Value.absent(),
               }) => RoutinesTableCompanion(
                 id: id,
                 name: name,
@@ -3392,6 +3530,8 @@ class $$RoutinesTableTableTableManager
                 isPublic: isPublic,
                 updatedAt: updatedAt,
                 blocksJson: blocksJson,
+                resolvedDaysJson: resolvedDaysJson,
+                graphStateJson: graphStateJson,
               ),
           createCompanionCallback:
               ({
@@ -3402,6 +3542,8 @@ class $$RoutinesTableTableTableManager
                 Value<bool> isPublic = const Value.absent(),
                 required DateTime updatedAt,
                 Value<String> blocksJson = const Value.absent(),
+                Value<String> resolvedDaysJson = const Value.absent(),
+                Value<String> graphStateJson = const Value.absent(),
               }) => RoutinesTableCompanion.insert(
                 id: id,
                 name: name,
@@ -3410,6 +3552,8 @@ class $$RoutinesTableTableTableManager
                 isPublic: isPublic,
                 updatedAt: updatedAt,
                 blocksJson: blocksJson,
+                resolvedDaysJson: resolvedDaysJson,
+                graphStateJson: graphStateJson,
               ),
           withReferenceMapper: (p0) => p0
               .map(

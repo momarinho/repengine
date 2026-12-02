@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -42,14 +43,14 @@ class ServerConfigNotifier extends StateNotifier<String> {
   }
 
   static String _defaultHost() {
-    if (kIsWeb) return 'http://localhost:8081';
+    if (kIsWeb) return 'http://localhost:8080';
     try {
       if (Platform.isAndroid) {
-        // Default to developer PC on local Wi-Fi (192.168.100.2:8081)
-        return 'http://192.168.100.2:8081';
+        // Default to developer PC Go API on local Wi-Fi (or set your VPS https://domain/api)
+        return 'http://192.168.100.2:8080';
       }
     } catch (_) {}
-    return 'http://localhost:8081';
+    return 'http://localhost:8080';
   }
 
   Future<void> _loadFromPrefs() async {
@@ -59,21 +60,26 @@ class ServerConfigNotifier extends StateNotifier<String> {
     _simulateOffline = savedOffline;
 
     if (savedHost != null && savedHost.trim().isNotEmpty) {
-      state = savedHost.trim();
+      state = savedHost.trim().replaceAll(RegExp(r'/+$'), '');
     }
   }
 
   Future<void> setHost(String newHost) async {
-    final cleaned = newHost.trim().replaceAll(RegExp(r'/+$'), '');
+    var cleaned = newHost.trim().replaceAll(RegExp(r'/+$'), '');
+    if (cleaned.isNotEmpty &&
+        !cleaned.startsWith('http://') &&
+        !cleaned.startsWith('https://')) {
+      cleaned = 'https://$cleaned';
+    }
     state = cleaned;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_hostKey, cleaned);
   }
 
-  /// Automatically scans local LAN / Wi-Fi to locate the RepEngine Mobile BFF host.
+  /// Automatically scans local LAN / Wi-Fi to locate the RepEngine Go API host.
   Future<String?> autoDiscover({bool save = true}) async {
     final discoveryService = _ref?.read(hostDiscoveryServiceProvider) ?? HostDiscoveryService();
-    final discovered = await discoveryService.discoverBffHost();
+    final discovered = await discoveryService.discoverApiHost();
     if (discovered != null && save) {
       await setHost(discovered);
     }
@@ -141,11 +147,11 @@ class ServerHealthNotifier extends StateNotifier<ServerConnectionState> {
 
     final stopwatch = Stopwatch()..start();
     try {
-      final uri = Uri.parse('$host/api/v1/health');
+      final uri = Uri.parse('$host/health');
       final res = await http.get(uri).timeout(const Duration(milliseconds: 2500));
       stopwatch.stop();
 
-      if (res.statusCode == 200) {
+      if (res.statusCode == 200 && _isGoApiHealthBody(res.body)) {
         state = ServerConnectionState(
           state: ConnectionStateEnum.online,
           latencyMs: stopwatch.elapsedMilliseconds,
@@ -154,15 +160,22 @@ class ServerHealthNotifier extends StateNotifier<ServerConnectionState> {
         return state;
       }
 
-      // Fallback to root route
-      final rootRes = await http.get(Uri.parse(host)).timeout(const Duration(milliseconds: 2000));
-      if (rootRes.statusCode == 200) {
-        state = ServerConnectionState(
-          state: ConnectionStateEnum.online,
-          latencyMs: stopwatch.elapsedMilliseconds,
-          lastCheckedAt: DateTime.now(),
-        );
-        return state;
+      // When user enters bare VPS domain (e.g. https://repengine.app) without /api suffix,
+      // check $host/api/health and normalize host to $host/api automatically.
+      if (!host.endsWith('/api')) {
+        final apiCandidate = '$host/api';
+        final apiRes = await http
+            .get(Uri.parse('$apiCandidate/health'))
+            .timeout(const Duration(milliseconds: 2500));
+        if (apiRes.statusCode == 200 && _isGoApiHealthBody(apiRes.body)) {
+          await notifier.setHost(apiCandidate);
+          state = ServerConnectionState(
+            state: ConnectionStateEnum.online,
+            latencyMs: stopwatch.elapsedMilliseconds,
+            lastCheckedAt: DateTime.now(),
+          );
+          return state;
+        }
       }
 
       // If initial check failed, trigger auto-discovery on startup / on-demand if not attempted yet
@@ -200,41 +213,19 @@ class ServerHealthNotifier extends StateNotifier<ServerConnectionState> {
       return state;
     }
   }
+
+  bool _isGoApiHealthBody(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      return decoded is Map<String, dynamic> &&
+          decoded['status'] == 'ok' &&
+          decoded.containsKey('db');
+    } catch (_) {
+      return false;
+    }
+  }
 }
 
 final serverHealthProvider = StateNotifierProvider<ServerHealthNotifier, ServerConnectionState>((ref) {
   return ServerHealthNotifier(ref);
-});
-
-/// Manages athlete's personal Google Gemini API key (BYOK) stored in SharedPreferences.
-class GeminiApiKeyNotifier extends StateNotifier<String> {
-  static const _apiKeyStorageKey = 'repengine_gemini_api_key';
-
-  GeminiApiKeyNotifier() : super('') {
-    _loadFromPrefs();
-  }
-
-  Future<void> _loadFromPrefs() async {
-    final prefs = await SharedPreferences.getInstance();
-    final savedKey = prefs.getString(_apiKeyStorageKey);
-    if (savedKey != null && savedKey.trim().isNotEmpty) {
-      state = savedKey.trim();
-    }
-  }
-
-  Future<void> setApiKey(String key) async {
-    final cleaned = key.trim();
-    state = cleaned;
-    final prefs = await SharedPreferences.getInstance();
-    if (cleaned.isNotEmpty) {
-      await prefs.setString(_apiKeyStorageKey, cleaned);
-    } else {
-      await prefs.remove(_apiKeyStorageKey);
-    }
-  }
-}
-
-final geminiApiKeyProvider =
-    StateNotifierProvider<GeminiApiKeyNotifier, String>((ref) {
-  return GeminiApiKeyNotifier();
 });
