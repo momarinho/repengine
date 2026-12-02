@@ -23,6 +23,12 @@ test('resolveCatalogExercise matches exact names, aliases, and falls back to cus
 	const pullup = resolveCatalogExercise('Pull-Up');
 	assert.equal(pullup.slug, 'pull_up');
 
+	const slashPullup = resolveCatalogExercise('Bodyweight Pull-Up / Chin-Up');
+	assert.equal(slashPullup.slug, 'pull_up');
+
+	const legRaises = resolveCatalogExercise('Leg raises');
+	assert.equal(legRaises.slug, 'lying_leg_raise');
+
 	const custom = resolveCatalogExercise('Jefferson Curl');
 	assert.equal(custom.slug, 'custom');
 	assert.equal(custom.name, 'Jefferson Curl');

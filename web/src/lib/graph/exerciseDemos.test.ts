@@ -48,6 +48,19 @@ test('resolveExerciseDemo resolves by slug, falls back to name, and respects cus
 	assert.ok(byBbb.demo);
 	assert.equal(byBbb.slug, 'barbell_bench_press');
 
+	const slashPullUp = resolveExerciseDemo('custom', 'Bodyweight Pull-Up / Chin-Up');
+	assert.ok(slashPullUp.demo);
+	assert.equal(slashPullUp.slug, 'pull_up');
+	assert.equal(slashPullUp.displayName, 'Bodyweight Pull-Up / Chin-Up');
+
+	const pluralLegRaises = resolveExerciseDemo('custom', 'Leg raises');
+	assert.ok(pluralLegRaises.demo);
+	assert.equal(pluralLegRaises.slug, 'lying_leg_raise');
+
+	const bodyweightSquats = resolveExerciseDemo(undefined, 'Bodyweight Squats');
+	assert.ok(bodyweightSquats.demo);
+	assert.equal(bodyweightSquats.slug, 'bodyweight_squat');
+
 	const custom = resolveExerciseDemo('custom', 'Zercher Squat');
 	assert.equal(custom.slug, 'custom');
 	assert.equal(custom.demo, null);

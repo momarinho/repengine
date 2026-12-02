@@ -84,6 +84,7 @@ export const EXERCISE_CATALOG: ExerciseCatalogItem[] = [
 	{ slug: 'banded_pallof_press', name: 'Banded Pallof Press', category: 'Core & Conditioning', equipment: 'cable_band' },
 	{ slug: 'reverse_hyperextension', name: 'Reverse Hyperextension / Arch Body Hold', category: 'Core & Conditioning', equipment: 'bodyweight' },
 	{ slug: 'hanging_leg_raise', name: 'Hanging Leg Raise', category: 'Core & Conditioning', equipment: 'bodyweight' },
+	{ slug: 'lying_leg_raise', name: 'Lying Leg Raise', category: 'Core & Conditioning', equipment: 'bodyweight' },
 	{ slug: 'captains_chair_knee_raise', name: "Captain's Chair Knee Raise", category: 'Core & Conditioning', equipment: 'bodyweight' },
 	{ slug: 'cable_crunch', name: 'Kneeling Cable Crunch', category: 'Core & Conditioning', equipment: 'cable_band' },
 	{ slug: 'machine_crunch', name: 'Machine Crunch', category: 'Core & Conditioning', equipment: 'machine' },
@@ -180,6 +181,9 @@ export const EXERCISE_ALIASES: Record<string, string> = {
 	'extension (reverse hyperextension / arch body)': 'reverse_hyperextension',
 	'hanging knee raise': 'hanging_leg_raise',
 	'hanging knee / leg raise': 'hanging_leg_raise',
+	'leg raise': 'lying_leg_raise',
+	'leg raises': 'lying_leg_raise',
+	'lying leg raises': 'lying_leg_raise',
 	'abdominal machine crunch': 'machine_crunch',
 	'dead bug (controlled bracing)': 'dead_bug',
 	'russian twists': 'russian_twist',
@@ -214,17 +218,71 @@ export function findCatalogExerciseByName(name: string | undefined): ExerciseCat
 	return byLowerName.get(name.trim().toLowerCase());
 }
 
+const STRIP_QUALIFIERS_RE =
+	/\b(bodyweight|weighted|strict|assisted|paused|tempo|negative|eccentric|explosive|heavy|light|band-assisted|machine-assisted|progression)\b/gi;
+
+function lookupExactOrAlias(phrase: string): ExerciseCatalogItem | undefined {
+	if (!phrase) return undefined;
+	const exact = byLowerName.get(phrase);
+	if (exact) return exact;
+	const aliasSlug = EXERCISE_ALIASES[phrase];
+	return aliasSlug ? bySlug.get(aliasSlug) : undefined;
+}
+
+function lookupWithPlurals(phrase: string): ExerciseCatalogItem | undefined {
+	if (!phrase) return undefined;
+	const direct = lookupExactOrAlias(phrase);
+	if (direct) return direct;
+	if (phrase.endsWith('es') && phrase.length > 4) {
+		const hit = lookupExactOrAlias(phrase.slice(0, -1)) ?? lookupExactOrAlias(phrase.slice(0, -2));
+		if (hit) return hit;
+	} else if (phrase.endsWith('s') && phrase.length > 3) {
+		const hit = lookupExactOrAlias(phrase.slice(0, -1));
+		if (hit) return hit;
+	}
+	return undefined;
+}
+
+function matchSingleCatalogPhrase(raw: string): ExerciseCatalogItem | undefined {
+	const clean = raw.trim().toLowerCase();
+	if (!clean) return undefined;
+
+	const direct = lookupWithPlurals(clean);
+	if (direct) return direct;
+
+	const withoutParens = clean.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+	if (withoutParens && withoutParens !== clean) {
+		const hit = lookupWithPlurals(withoutParens);
+		if (hit) return hit;
+	}
+
+	const base = (withoutParens || clean)
+		.replace(STRIP_QUALIFIERS_RE, ' ')
+		.replace(/\s+/g, ' ')
+		.trim();
+	if (base && base !== withoutParens && base !== clean) {
+		return lookupWithPlurals(base);
+	}
+	return undefined;
+}
+
 /**
- * Matches either an exact catalog display name or a normalized template/legacy alias.
+ * Matches either an exact catalog display name, a normalized alias (including plurals/qualifiers),
+ * or either side of a slash/alternative label such as "Bodyweight Pull-Up / Chin-Up".
  */
 export function findCatalogExerciseByNameOrAlias(name: string | undefined): ExerciseCatalogItem | undefined {
 	if (!name) return undefined;
-	const clean = name.trim().toLowerCase();
-	if (!clean) return undefined;
-	const exact = byLowerName.get(clean);
-	if (exact) return exact;
-	const aliasSlug = EXERCISE_ALIASES[clean];
-	return aliasSlug ? bySlug.get(aliasSlug) : undefined;
+	const direct = matchSingleCatalogPhrase(name);
+	if (direct) return direct;
+
+	if (/[/|]|\bor\b/i.test(name)) {
+		const parts = name.split(/[/|]|\bor\b/i);
+		for (const part of parts) {
+			const hit = matchSingleCatalogPhrase(part);
+			if (hit) return hit;
+		}
+	}
+	return undefined;
 }
 
 /**

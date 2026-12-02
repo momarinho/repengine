@@ -2193,6 +2193,41 @@ export const EXERCISE_DEMO_BY_SLUG: Record<string, ExerciseDemo> = {
 			"Hop low — only an inch or two off the floor.",
 			"Stay tall with elbows close to the sides."
 		]
+	},
+	"lying_leg_raise": {
+		"repdbId": "lying-leg-raise",
+		"repdbName": "Lying Leg Raise",
+		"primaryMuscles": [
+			"hip_flexors",
+			"rectus_abdominis"
+		],
+		"secondaryMuscles": [
+			"obliques",
+			"transverse_abdominis"
+		],
+		"difficulty": "beginner",
+		"images": [
+			{
+				"label": "Start",
+				"src": "/demos/repdb/lying-leg-raise-start.webp"
+			},
+			{
+				"label": "Peak",
+				"src": "/demos/repdb/lying-leg-raise-peak.webp"
+			}
+		],
+		"instructions": [
+			"Lie flat on your back with legs straight and hands under your lower back or gripping a stable surface behind your head.",
+			"Keeping your legs together and core braced, raise them to vertical (or as high as flexibility allows).",
+			"Pause briefly at the top.",
+			"Lower your legs slowly toward the floor without letting them touch.",
+			"Repeat for the desired reps."
+		],
+		"tips": [
+			"Press your lower back into the floor throughout to protect the lumbar spine.",
+			"Avoid swinging — control the descent to maximize tension.",
+			"Bend the knees slightly if hamstring flexibility is a limiting factor."
+		]
 	}
 };
 
@@ -2217,17 +2252,7 @@ export function resolveExerciseDemo(slug?: string, name?: string): ResolvedExerc
 	const cleanSlug = (slug || '').trim();
 	const cleanName = (name || '').trim();
 
-	if (cleanSlug === 'custom') {
-		const displayName = cleanName || 'Custom Exercise';
-		return {
-			slug: 'custom',
-			displayName,
-			demo: null,
-			youtubeSearchUrl: buildYoutubeSearchUrl(displayName)
-		};
-	}
-
-	if (cleanSlug && EXERCISE_DEMO_BY_SLUG[cleanSlug]) {
+	if (cleanSlug && cleanSlug !== 'custom' && EXERCISE_DEMO_BY_SLUG[cleanSlug]) {
 		const demo = EXERCISE_DEMO_BY_SLUG[cleanSlug];
 		const displayName = cleanName || demo.repdbName;
 		return {
@@ -2250,7 +2275,7 @@ export function resolveExerciseDemo(slug?: string, name?: string): ResolvedExerc
 		};
 	}
 
-	const displayName = cleanName || 'Exercise Demo';
+	const displayName = cleanName || (cleanSlug === 'custom' ? 'Custom Exercise' : 'Exercise Demo');
 	return {
 		slug: cleanSlug || 'custom',
 		displayName,

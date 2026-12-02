@@ -105,6 +105,8 @@
 	let connectingSourceHandle = $state<string | null>(null);
 	let connectMouseX = $state(0);
 	let connectMouseY = $state(0);
+	let connectOriginClientX = 0;
+	let connectOriginClientY = 0;
 
 	// Simulator state
 	let simDayId = $state('day_1');
@@ -221,6 +223,37 @@
 		return undefined;
 	}
 
+	function getSourcePortPosition(
+		srcNode: GraphNode,
+		handleName?: string | null
+	): { x: number; y: number; side: 'bottom' | 'right' } {
+		const w = getNodeWidth(srcNode);
+		const h = getNodeHeight(srcNode);
+		const handle = (handleName || 'output').toLowerCase();
+
+		if (srcNode.type === 'dayBlock') {
+			const headerH = measuredHeights[`${srcNode.id}__header`] ?? 112;
+			return { x: srcNode.position.x + w / 2, y: srcNode.position.y + headerH, side: 'bottom' };
+		}
+		if (srcNode.type === 'ifFailed') {
+			if (handle === 'failed' || handle === 'false' || handle === 'right') {
+				return { x: srcNode.position.x + w, y: srcNode.position.y + h / 2, side: 'right' };
+			}
+			return { x: srcNode.position.x + w / 2, y: srcNode.position.y + h, side: 'bottom' };
+		}
+		if (srcNode.type === 'ifCondition') {
+			return {
+				x: srcNode.position.x + w,
+				y: srcNode.position.y + (handle === 'true' || handle === 'success' ? 24 : 48),
+				side: 'right'
+			};
+		}
+		if (handle === 'failed' || handle === 'false' || handle === 'right') {
+			return { x: srcNode.position.x + w, y: srcNode.position.y + h / 2, side: 'right' };
+		}
+		return { x: srcNode.position.x + w / 2, y: srcNode.position.y + h, side: 'bottom' };
+	}
+
 	function computeEdgeGeometry(
 		srcNode: GraphNode,
 		tgtNode: GraphNode,
@@ -234,12 +267,12 @@
 		const srcCenterX = srcNode.position.x + srcW / 2;
 		const tgtCenterX = tgtNode.position.x + tgtW / 2;
 		const branchLabel = getEdgeBranchLabel(edge.sourceHandle);
+		const srcPort = getSourcePortPosition(srcNode, edge.sourceHandle);
 
 		// 1. Edge originating from dayBlock container header to its first child
 		if (srcNode.type === 'dayBlock') {
-			const headerH = measuredHeights[`${srcNode.id}__header`] ?? 112;
-			const x1 = srcCenterX;
-			const y1 = srcNode.position.y + headerH;
+			const x1 = srcPort.x;
+			const y1 = srcPort.y;
 			const x2 = tgtCenterX;
 			const y2 = tgtNode.position.y;
 			if (Math.abs(x1 - x2) < 8) {
@@ -271,8 +304,8 @@
 			}
 
 			// Downward flow (e.g. Start -> Day 1)
-			const x1 = srcCenterX;
-			const y1 = srcNode.position.y + srcH;
+			const x1 = srcPort.x;
+			const y1 = srcPort.y;
 			const x2 = tgtCenterX;
 			const y2 = tgtNode.position.y;
 			if (Math.abs(x1 - x2) < 8 && y2 > y1) {
@@ -282,15 +315,10 @@
 			return { d: `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}` };
 		}
 
-		// 3. Side branch to the right (based on geometry, NOT guessed handle name)
+		// 3. Side branch to the right
 		if (tgtCenterX > srcCenterX + 40) {
-			const h = (edge.sourceHandle || '').toLowerCase();
-			let portOffsetY = srcH / 2;
-			if (srcNode.type === 'ifFailed' || srcNode.type === 'ifCondition') {
-				portOffsetY = h === 'success' || h === 'true' ? 24 : 48;
-			}
-			const x1 = srcNode.position.x + srcW;
-			const y1 = srcNode.position.y + portOffsetY;
+			const x1 = srcPort.x;
+			const y1 = srcPort.y;
 
 			// If target sits below our exit port, curve smoothly into its top input port
 			if (tgtNode.position.y >= y1 + 12) {
@@ -310,7 +338,7 @@
 
 				if (hasBlockingSideNode) {
 					// Drop down inside the 50px vertical corridor between columns until clearing the blocker
-					const corridorX = x1 + 25;
+					const corridorX = srcNode.position.x + srcW + 25;
 					const approachY = Math.max(y1 + 24, y2 - 18);
 					return {
 						d: `M ${x1} ${y1} L ${corridorX - 10} ${y1} Q ${corridorX} ${y1} ${corridorX} ${y1 + 10} L ${corridorX} ${approachY - 10} Q ${corridorX} ${approachY} ${corridorX + 12} ${approachY} C ${x2 - 30} ${approachY}, ${x2} ${y2 - 24}, ${x2} ${y2}`,
@@ -341,10 +369,26 @@
 			};
 		}
 
+		// 3b. Right-edge handle targeting a node directly below (e.g. ifCondition false -> Track 0 child)
+		if (srcPort.side === 'right' && tgtNode.position.y >= srcNode.position.y + srcH - 12) {
+			const x1 = srcPort.x;
+			const y1 = srcPort.y;
+			const x2 = tgtCenterX;
+			const y2 = tgtNode.position.y;
+			const outX = x1 + 28;
+			const midY = y1 + (y2 - y1) * 0.45;
+			return {
+				d: `M ${x1} ${y1} C ${outX} ${y1}, ${outX} ${midY}, ${x2} ${y2 - 26} L ${x2} ${y2}`,
+				label: branchLabel,
+				labelX: outX,
+				labelY: (y1 + midY) / 2
+			};
+		}
+
 		// 4. Converging branch back to the left (e.g. Track 1 -> Track 0 merge)
 		if (tgtCenterX < srcCenterX - 40) {
-			const x1 = srcCenterX;
-			const y1 = srcNode.position.y + srcH;
+			const x1 = srcPort.x;
+			const y1 = srcPort.y;
 			const x2 = tgtCenterX;
 			const y2 = tgtNode.position.y;
 
@@ -375,8 +419,8 @@
 		// 5. Vertical flow within the same column: Target is below source and aligned
 		const isSameColumn = Math.abs(srcCenterX - tgtCenterX) < 15;
 		if (isSameColumn && tgtNode.position.y > srcNode.position.y) {
-			const x1 = srcCenterX;
-			const y1 = srcNode.position.y + srcH;
+			const x1 = srcPort.x;
+			const y1 = srcPort.y;
 			const x2 = tgtCenterX;
 			const y2 = tgtNode.position.y;
 			return {
@@ -389,8 +433,8 @@
 
 		// 6. General downstream curve
 		if (tgtNode.position.y >= srcNode.position.y + srcH) {
-			const x1 = srcCenterX;
-			const y1 = srcNode.position.y + srcH;
+			const x1 = srcPort.x;
+			const y1 = srcPort.y;
 			const x2 = tgtCenterX;
 			const y2 = tgtNode.position.y;
 			const dy = Math.max(30, Math.abs(y2 - y1) / 2);
@@ -695,6 +739,8 @@
 			e.preventDefault();
 			selectedNodeIds = new Set();
 			showShortcutsModal = false;
+			connectingSourceNodeId = null;
+			connectingSourceHandle = null;
 			return;
 		}
 	}
@@ -734,6 +780,12 @@
 	function handleCanvasMouseDown(e: MouseEvent) {
 		const target = e.target as HTMLElement;
 		if (target.closest('input') || target.closest('button') || target.closest('select')) return;
+
+		if (connectingSourceNodeId) {
+			connectingSourceNodeId = null;
+			connectingSourceHandle = null;
+			return;
+		}
 
 		// Middle-click or spacebar drag -> Panning
 		if (e.button === 1 || isSpacePressed) {
@@ -850,7 +902,7 @@
 		}
 	}
 
-	function handleCanvasMouseUp() {
+	function handleCanvasMouseUp(e: MouseEvent) {
 		if (moveRafId !== null) {
 			cancelAnimationFrame(moveRafId);
 			moveRafId = null;
@@ -860,12 +912,25 @@
 		isPanning = false;
 		isBoxSelecting = false;
 		draggingNodeId = null;
-		connectingSourceNodeId = null;
-		connectingSourceHandle = null;
+
+		if (connectingSourceNodeId) {
+			const movedDist = Math.hypot(e.clientX - connectOriginClientX, e.clientY - connectOriginClientY);
+			if (movedDist >= 6) {
+				connectingSourceNodeId = null;
+				connectingSourceHandle = null;
+			}
+		}
 	}
 
 	function startNodeDrag(e: MouseEvent, nodeId: string) {
 		e.stopPropagation();
+		if (connectingSourceNodeId && connectingSourceNodeId !== nodeId) {
+			const targetNode = nodeById.get(nodeId);
+			if (targetNode && targetNode.type !== 'start') {
+				completeConnection(e, nodeId);
+				return;
+			}
+		}
 		if (isSpacePressed || e.button === 1) return;
 
 		// Shift or Ctrl toggles selection
@@ -906,33 +971,43 @@
 
 	function startConnection(e: MouseEvent, nodeId: string, handleName: string = 'output') {
 		e.stopPropagation();
+		e.preventDefault();
 		if (!canvasElement) return;
 		const rect = canvasElement.getBoundingClientRect();
 		connectingSourceNodeId = nodeId;
 		connectingSourceHandle = handleName;
+		connectOriginClientX = e.clientX;
+		connectOriginClientY = e.clientY;
 		connectMouseX = (e.clientX - rect.left - panX) / zoom;
 		connectMouseY = (e.clientY - rect.top - panY) / zoom;
 	}
 
 	function completeConnection(e: MouseEvent, targetNodeId: string) {
 		e.stopPropagation();
+		e.preventDefault();
 		if (!connectingSourceNodeId || connectingSourceNodeId === targetNodeId) return;
+		const targetNode = nodeById.get(targetNodeId);
+		if (!targetNode || targetNode.type === 'start') return;
 
+		const handle = connectingSourceHandle || 'output';
 		const exists = graph.edges.some(
 			(edge) =>
 				edge.source === connectingSourceNodeId &&
 				edge.target === targetNodeId &&
-				edge.sourceHandle === (connectingSourceHandle || 'output')
+				(edge.sourceHandle || 'output') === handle
 		);
 
 		if (!exists) {
-			graph.edges.push({
-				id: `edge_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
-				source: connectingSourceNodeId,
-				target: targetNodeId,
-				sourceHandle: connectingSourceHandle || 'output',
-				targetHandle: 'input'
-			});
+			graph.edges = [
+				...graph.edges,
+				{
+					id: `edge_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+					source: connectingSourceNodeId,
+					target: targetNodeId,
+					sourceHandle: handle,
+					targetHandle: 'input'
+				}
+			];
 		}
 
 		connectingSourceNodeId = null;
@@ -1350,11 +1425,33 @@
 							class="day-container absolute rounded-3xl border-2 border-dashed transition-[border-color] cursor-move select-none {isSelected ? 'border-secondary bg-secondary/15 ring-2 ring-secondary/40' : 'border-outline-variant/30 bg-surface-container-lowest/40 hover:border-secondary/40'}"
 							style="left: {day.position.x}px; top: {day.position.y}px; width: {w}px; height: {h}px; z-index: 1;"
 							onmousedown={(e) => startNodeDrag(e, day.id)}
+							onmouseup={(e) => {
+								if (connectingSourceNodeId && connectingSourceNodeId !== day.id) {
+									completeConnection(e, day.id);
+								}
+							}}
 						>
+							<!-- Top Handle (Input / Target for day container) -->
+							<button
+								type="button"
+								class="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-secondary hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20 {connectingSourceNodeId && connectingSourceNodeId !== day.id ? 'ring-2 ring-secondary/60 scale-110' : ''}"
+								title="Day Input port (connect Start or previous Day here)"
+								onmousedown={(e) => {
+									e.stopPropagation();
+									if (connectingSourceNodeId) completeConnection(e, day.id);
+								}}
+								onmouseup={(e) => {
+									e.stopPropagation();
+									if (connectingSourceNodeId) completeConnection(e, day.id);
+								}}
+								onclick={(e) => e.stopPropagation()}
+							>
+								<span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+							</button>
 							<!-- Day Header Banner matching Prototype StructureNode -->
 							<div
 								data-day-header={day.id}
-								class="day-header flex items-center justify-between gap-3 p-4 border-b border-outline-variant/20 bg-surface-container-low/95 rounded-t-3xl"
+								class="day-header relative flex items-center justify-between gap-3 p-4 border-b border-outline-variant/20 bg-surface-container-low/95 rounded-t-3xl"
 							>
 								<div class="flex items-center gap-3 min-w-0">
 									<div class="p-2 rounded-2xl bg-secondary/15 text-secondary border border-secondary/25 shadow-sm flex items-center justify-center shrink-0">
@@ -1391,6 +1488,16 @@
 									}}
 								>
 									<span class="material-symbols-outlined text-base">add</span>
+								</button>
+
+								<button
+									type="button"
+									class="absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-primary hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
+									title="Day Output port (connect down to first block)"
+									onmousedown={(e) => startConnection(e, day.id, 'output')}
+									onclick={(e) => e.stopPropagation()}
+								>
+									<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
 								</button>
 							</div>
 						</div>
@@ -1454,15 +1561,18 @@
 						{#if connectingSourceNodeId}
 							{@const srcNode = nodeById.get(connectingSourceNodeId)}
 							{#if srcNode}
-								{@const srcW = getNodeWidth(srcNode)}
-								{@const srcH = getNodeHeight(srcNode)}
-								{@const isSide = connectingSourceHandle === 'failed' || connectingSourceHandle === 'false' || connectingSourceHandle === 'right'}
-								{@const x1 = isSide ? srcNode.position.x + srcW : srcNode.position.x + srcW / 2}
-								{@const y1 = isSide ? srcNode.position.y + srcH / 2 : srcNode.position.y + srcH}
+								{@const port = getSourcePortPosition(srcNode, connectingSourceHandle)}
+								{@const x1 = port.x}
+								{@const y1 = port.y}
+								{@const hLower = (connectingSourceHandle || 'output').toLowerCase()}
+								{@const previewColor = hLower === 'failed' || hLower === 'false' ? '#ffb4ab' : hLower === 'success' || hLower === 'true' ? '#6dd58c' : '#ffb1c3'}
+								{@const previewPath = port.side === 'right'
+									? `M ${x1} ${y1} C ${x1 + 50} ${y1}, ${connectMouseX - 50} ${connectMouseY}, ${connectMouseX} ${connectMouseY}`
+									: `M ${x1} ${y1} C ${x1} ${y1 + 40}, ${connectMouseX} ${connectMouseY - 40}, ${connectMouseX} ${connectMouseY}`}
 								<path
-									d="M {x1} {y1} C {x1} {y1 + 40}, {connectMouseX} {connectMouseY - 40}, {connectMouseX} {connectMouseY}"
+									d={previewPath}
 									fill="none"
-									stroke="#ffb1c3"
+									stroke={previewColor}
 									stroke-width="2.5"
 									stroke-dasharray="5"
 								/>
@@ -1501,6 +1611,11 @@
 							class="node-card absolute rounded-2xl bg-surface-container border {isSelected ? 'border-primary shadow-md ring-2 ring-primary/50 ring-offset-2 ring-offset-background' : 'border-outline-variant/30 shadow-sm hover:border-outline-variant/60'} cursor-move transition-[border-color] select-none {isPanning ? 'pointer-events-none' : ''}"
 							style="left: {node.position.x}px; top: {node.position.y}px; width: {w}px; z-index: 10;"
 							onmousedown={(e) => startNodeDrag(e, node.id)}
+							onmouseup={(e) => {
+								if (connectingSourceNodeId && connectingSourceNodeId !== node.id && node.type !== 'start') {
+									completeConnection(e, node.id);
+								}
+							}}
 						>
 							<!-- Top Accent Color Stripe -->
 							<div class="h-1.5 rounded-t-2xl w-full {visual.stripe}"></div>
@@ -1508,20 +1623,41 @@
 							<!-- Top Handle (Input / Target) -->
 							{#if node.type !== 'start'}
 								<button
-									class="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-secondary hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
-									title="Input port (connect from above)"
-									onclick={(e) => completeConnection(e, node.id)}
+									type="button"
+									class="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-secondary hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20 {connectingSourceNodeId && connectingSourceNodeId !== node.id ? 'ring-2 ring-secondary/60 scale-115' : ''}"
+									title="Input port (drop or click here to connect)"
+									onmousedown={(e) => {
+										e.stopPropagation();
+										if (connectingSourceNodeId) completeConnection(e, node.id);
+									}}
+									onmouseup={(e) => {
+										e.stopPropagation();
+										if (connectingSourceNodeId) completeConnection(e, node.id);
+									}}
+									onclick={(e) => e.stopPropagation()}
 								>
 									<span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
 								</button>
 							{/if}
 
-							<!-- Bottom Handle (Output / Source) -->
-							{#if node.type !== 'dayEnd'}
+							<!-- Bottom Handle (Output / Success Source) -->
+							{#if node.type === 'ifFailed'}
 								<button
+									type="button"
+									class="absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-emerald-400 hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
+									title="Success / Hit Targets (connect down)"
+									onmousedown={(e) => startConnection(e, node.id, 'success')}
+									onclick={(e) => e.stopPropagation()}
+								>
+									<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+								</button>
+							{:else if node.type !== 'dayEnd' && node.type !== 'ifCondition'}
+								<button
+									type="button"
 									class="absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-primary hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
-									title="Output port (connect down)"
-									onclick={(e) => startConnection(e, node.id, 'output')}
+									title="Output port (drag or click to connect)"
+									onmousedown={(e) => startConnection(e, node.id, 'output')}
+									onclick={(e) => e.stopPropagation()}
 								>
 									<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
 								</button>
@@ -1530,31 +1666,30 @@
 							<!-- Side Output Handles for Logic Nodes -->
 							{#if node.type === 'ifFailed'}
 								<button
-									class="absolute -right-2 top-4 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-emerald-400 hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
-									title="Success branch"
-									onclick={(e) => startConnection(e, node.id, 'success')}
-								>
-									<span class="w-1 h-1 rounded-full bg-emerald-400"></span>
-								</button>
-								<button
-									class="absolute -right-2 top-10 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-error hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
-									title="Failed branch"
-									onclick={(e) => startConnection(e, node.id, 'failed')}
+									type="button"
+									class="absolute -right-2 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-error hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
+									title="Failed branch (drag or click to connect)"
+									onmousedown={(e) => startConnection(e, node.id, 'failed')}
+									onclick={(e) => e.stopPropagation()}
 								>
 									<span class="w-1 h-1 rounded-full bg-error"></span>
 								</button>
 							{:else if node.type === 'ifCondition'}
 								<button
+									type="button"
 									class="absolute -right-2 top-4 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-emerald-400 hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
-									title="True branch"
-									onclick={(e) => startConnection(e, node.id, 'true')}
+									title="True branch (drag or click to connect)"
+									onmousedown={(e) => startConnection(e, node.id, 'true')}
+									onclick={(e) => e.stopPropagation()}
 								>
 									<span class="w-1 h-1 rounded-full bg-emerald-400"></span>
 								</button>
 								<button
+									type="button"
 									class="absolute -right-2 top-10 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-error hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
-									title="False branch"
-									onclick={(e) => startConnection(e, node.id, 'false')}
+									title="False branch (drag or click to connect)"
+									onmousedown={(e) => startConnection(e, node.id, 'false')}
+									onclick={(e) => e.stopPropagation()}
 								>
 									<span class="w-1 h-1 rounded-full bg-error"></span>
 								</button>
