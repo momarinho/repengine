@@ -1,0 +1,50 @@
+package graph_runtime
+
+import "testing"
+
+func TestResolveExerciseSlugAndGraphParity(t *testing.T) {
+	cases := map[string]string{
+		"Pull-Up (Pronated Grip)":        "pull_up",
+		"Pull-Up Progression":            "pull_up",
+		"Bodyweight Squat":               "bodyweight_squat",
+		"Barbell Bench Press (BBB 5x10)": "barbell_bench_press",
+		"Kneeling Cable Crunch":          "cable_crunch",
+		"Incline Treadmill Walk (Zone 2)": "treadmill_walk",
+	}
+	for name, want := range cases {
+		if got := ResolveExerciseSlug(name); got != want {
+			t.Errorf("ResolveExerciseSlug(%q) = %q, want %q", name, got, want)
+		}
+	}
+
+	graph := RecommendedHomeGymGraph()
+	for _, node := range graph.Nodes {
+		switch node.Type {
+		case NodeExerciseBlock, NodeExercise, NodeExerciseTimed:
+			if ToString(node.Data["exercise_slug"]) == "" {
+				t.Errorf("node %s (%s) missing exercise_slug for %q", node.ID, node.Type, ToString(node.Data["exercise_name"]))
+			}
+		case NodeSuperset:
+			if ToString(node.Data["exercise_a_slug"]) == "" || ToString(node.Data["exercise_b_slug"]) == "" {
+				t.Errorf("superset node %s missing exercise_a_slug or exercise_b_slug", node.ID)
+			}
+		}
+	}
+
+	converted := ConvertBlocksToGraph("Test", "", []LegacyBlock{
+		{ID: 1, NodeTypeSlug: "exercise", Position: 0, Data: map[string]any{"exercise_name": "Pull-Up Progression", "sets": 3, "reps": "8"}},
+		{ID: 2, NodeTypeSlug: "exercise_timed", Position: 1, Data: map[string]any{"exercise_name": "Plank", "duration": 45}},
+	})
+	var sawPullUp, sawPlank bool
+	for _, n := range converted.Nodes {
+		if n.Type == NodeExerciseBlock && ToString(n.Data["exercise_slug"]) == "pull_up" {
+			sawPullUp = true
+		}
+		if n.Type == NodeExerciseTimed && ToString(n.Data["exercise_slug"]) == "plank" {
+			sawPlank = true
+		}
+	}
+	if !sawPullUp || !sawPlank {
+		t.Fatalf("expected converted graph to retain exercise_slugs (pull_up=%v, plank=%v)", sawPullUp, sawPlank)
+	}
+}

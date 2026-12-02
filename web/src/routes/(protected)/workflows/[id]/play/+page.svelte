@@ -7,6 +7,7 @@
 	import type { PlayerBlock, PlayerRoutine, PlayerSection, WaveWeek } from '$lib/player/types';
 	import type { WorkoutSession, WorkoutSetLog } from '$lib/workout-sessions/types';
 	import type { TrainingMax } from '$lib/training-maxes/types';
+	import ExerciseDemoModal from '$lib/components/ExerciseDemoModal.svelte';
 	import {
 		getNextAndLastCompletedSection,
 		getSectionExercisePreview,
@@ -160,6 +161,19 @@
 	let isPreviewingLoads = $state(false);
 	let previewSection = $state<PlayerSection | null>(null);
 	let overrideLoads = $state<Record<string, string>>({});
+	let demoModalState = $state<{ open: boolean; name: string; slug: string }>({
+		open: false,
+		name: '',
+		slug: ''
+	});
+
+	function openExerciseDemo(name: string, slug?: string) {
+		demoModalState = {
+			open: true,
+			name,
+			slug: slug || ''
+		};
+	}
 
 	$effect(() => {
 		const serverHistory = data.sessionHistory;
@@ -3113,7 +3127,46 @@
 						<div class="rounded-2xl border border-white/5 bg-surface-container p-3.5 sm:p-5 shadow-sm">
 							<div class="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
 								<div class="min-w-0">
-									<p class="text-[10px] font-bold uppercase tracking-wider text-secondary">{block.node_type_slug.replaceAll('_', ' ')}</p>
+									<div class="flex flex-wrap items-center gap-2">
+										<p class="text-[10px] font-bold uppercase tracking-wider text-secondary">{block.node_type_slug.replaceAll('_', ' ')}</p>
+										{#if block.node_type_slug === 'superset'}
+											<button
+												type="button"
+												class="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary hover:bg-primary/20 cursor-pointer"
+												onclick={() =>
+													openExerciseDemo(
+														String(block.data?.exercise_a_name || 'Exercise A'),
+														typeof block.data?.exercise_a_slug === 'string' ? block.data.exercise_a_slug : undefined
+													)}
+											>
+												<span class="material-symbols-outlined text-[11px]">accessibility_new</span>
+												<span>Demo A</span>
+											</button>
+											<button
+												type="button"
+												class="inline-flex items-center gap-1 rounded-full border border-secondary/30 bg-secondary/10 px-2 py-0.5 text-[10px] font-bold text-secondary hover:bg-secondary/20 cursor-pointer"
+												onclick={() =>
+													openExerciseDemo(
+														String(block.data?.exercise_b_name || 'Exercise B'),
+														typeof block.data?.exercise_b_slug === 'string' ? block.data.exercise_b_slug : undefined
+													)}
+											>
+												<span class="material-symbols-outlined text-[11px]">accessibility_new</span>
+												<span>Demo B</span>
+											</button>
+										{:else}
+											{@const previewExName = (typeof block.data?.exercise_name === 'string' && block.data.exercise_name) || block.title}
+											{@const previewExSlug = typeof block.data?.exercise_slug === 'string' ? block.data.exercise_slug : undefined}
+											<button
+												type="button"
+												class="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary hover:bg-primary/20 cursor-pointer"
+												onclick={() => openExerciseDemo(previewExName, previewExSlug)}
+											>
+												<span class="material-symbols-outlined text-[11px]">accessibility_new</span>
+												<span>Demo</span>
+											</button>
+										{/if}
+									</div>
 									<h3 class="mt-0.5 text-lg sm:text-xl font-bold text-on-surface truncate">{block.title}</h3>
 									<p class="mt-0.5 text-xs text-on-surface-variant">
 										Prescribed: {getResolvedPrescribedSets(block)} × {getResolvedPrescribedReps(block)}
@@ -3546,6 +3599,19 @@
 						</div>
 
 						<div class="flex items-center gap-1.5 shrink-0">
+							{#if currentBlock.node_type_slug === 'exercise' || currentBlock.node_type_slug === 'linear_progression' || currentBlock.node_type_slug === 'wave' || currentBlock.node_type_slug === 'exercise_timed'}
+								{@const blockExName = (typeof currentBlock.data?.exercise_name === 'string' && currentBlock.data.exercise_name) || currentBlock.title}
+								{@const blockExSlug = typeof currentBlock.data?.exercise_slug === 'string' ? currentBlock.data.exercise_slug : undefined}
+								<button
+									type="button"
+									class="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary hover:bg-primary/20 active:scale-95 transition-all cursor-pointer"
+									onclick={() => openExerciseDemo(blockExName, blockExSlug)}
+									title="View exercise demonstration & form cues"
+								>
+									<span class="material-symbols-outlined text-xs">accessibility_new</span>
+									<span>Demo</span>
+								</button>
+							{/if}
 							<span class={`rounded-full border px-2 py-0.5 text-[9px] font-black uppercase tracking-wider ${toneClasses(currentBlock.tone)}`}>
 								{typeLabel(currentBlock)}
 							</span>
@@ -4070,9 +4136,24 @@
 
 							<!-- Inputs for Exercise A -->
 							<div class="rounded-xl border border-white/5 bg-surface-container-lowest p-2.5 space-y-1.5">
-								<div class="flex items-center justify-between">
+								<div class="flex items-center justify-between gap-2">
 									<p class="text-xs font-bold text-primary truncate">A: {currentBlock.data?.exercise_a_name || 'Exercise A'}</p>
-									<span class="text-[10px] text-on-surface-variant font-semibold">Target: {targetRepsA}r @ {prescribedLoadA}</span>
+									<div class="flex items-center gap-1.5 shrink-0">
+										<button
+											type="button"
+											class="inline-flex items-center gap-0.5 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-primary hover:bg-primary/20 cursor-pointer"
+											onclick={() =>
+												openExerciseDemo(
+													String(currentBlock.data?.exercise_a_name || 'Exercise A'),
+													typeof currentBlock.data?.exercise_a_slug === 'string' ? currentBlock.data.exercise_a_slug : undefined
+												)}
+											title="View Exercise A demonstration"
+										>
+											<span class="material-symbols-outlined text-[11px]">accessibility_new</span>
+											<span>Demo</span>
+										</button>
+										<span class="text-[10px] text-on-surface-variant font-semibold">Target: {targetRepsA}r @ {prescribedLoadA}</span>
+									</div>
 								</div>
 								{#if meta?.exercise_a?.capped === true}
 									<div class="flex items-center justify-between gap-2 rounded-lg bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 text-[10px] text-amber-400">
@@ -4159,9 +4240,24 @@
 
 							<!-- Inputs for Exercise B -->
 							<div class="rounded-xl border border-white/5 bg-surface-container-lowest p-2.5 space-y-1.5">
-								<div class="flex items-center justify-between">
+								<div class="flex items-center justify-between gap-2">
 									<p class="text-xs font-bold text-secondary truncate">B: {currentBlock.data?.exercise_b_name || 'Exercise B'}</p>
-									<span class="text-[10px] text-on-surface-variant font-semibold">Target: {targetRepsB}r @ {prescribedLoadB}</span>
+									<div class="flex items-center gap-1.5 shrink-0">
+										<button
+											type="button"
+											class="inline-flex items-center gap-0.5 rounded-full border border-secondary/30 bg-secondary/10 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-secondary hover:bg-secondary/20 cursor-pointer"
+											onclick={() =>
+												openExerciseDemo(
+													String(currentBlock.data?.exercise_b_name || 'Exercise B'),
+													typeof currentBlock.data?.exercise_b_slug === 'string' ? currentBlock.data.exercise_b_slug : undefined
+												)}
+											title="View Exercise B demonstration"
+										>
+											<span class="material-symbols-outlined text-[11px]">accessibility_new</span>
+											<span>Demo</span>
+										</button>
+										<span class="text-[10px] text-on-surface-variant font-semibold">Target: {targetRepsB}r @ {prescribedLoadB}</span>
+									</div>
 								</div>
 								{#if meta?.exercise_b?.capped === true}
 									<div class="flex items-center justify-between gap-2 rounded-lg bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 text-[10px] text-amber-400">
@@ -5431,6 +5527,13 @@
 	</div>
 {/if}
 {/if}
+
+<ExerciseDemoModal
+	open={demoModalState.open}
+	exerciseName={demoModalState.name}
+	exerciseSlug={demoModalState.slug}
+	onclose={() => (demoModalState = { ...demoModalState, open: false })}
+/>
 
 <style>
 	.custom-scrollbar::-webkit-scrollbar {

@@ -16,6 +16,7 @@
 		findCatalogExerciseBySlug,
 		resolveExerciseSelectValue
 	} from './exercises';
+	import ExerciseDemoModal from '$lib/components/ExerciseDemoModal.svelte';
 
 	interface Props {
 		workflowId: number;
@@ -29,6 +30,19 @@
 	let graph = $state<WorkflowGraph>(clonePlain(initialGraph));
 	let measuredHeights = $state<Record<string, number>>({});
 	let selectedNodeIds = $state<Set<string>>(new Set());
+	let demoModalState = $state<{ open: boolean; name: string; slug: string }>({
+		open: false,
+		name: '',
+		slug: ''
+	});
+
+	function openExerciseDemo(name: string, slug?: string) {
+		demoModalState = {
+			open: true,
+			name,
+			slug: slug || ''
+		};
+	}
 	const nodeById = $derived(new Map(graph.nodes.map((n) => [n.id, n])));
 	const dayBlockNodes = $derived(graph.nodes.filter((n) => n.type === 'dayBlock'));
 	const standardNodes = $derived(graph.nodes.filter((n) => n.type !== 'dayBlock'));
@@ -1766,10 +1780,32 @@
 										placeholder="Custom exercise name..."
 										class="w-full bg-surface-container-high border border-primary/40 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-bold"
 									/>
+									{#if currentName.trim()}
+										<div class="flex justify-end px-1">
+											<button
+												type="button"
+												class="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-surface-container-high px-2 py-0.5 text-[10px] font-semibold text-primary hover:border-primary/40 cursor-pointer"
+												onclick={() => openExerciseDemo(currentName, 'custom')}
+											>
+												<span class="material-symbols-outlined text-xs">accessibility_new</span>
+												<span>Preview / YouTube</span>
+											</button>
+										</div>
+									{/if}
 								{:else if catalogEntry}
-									<div class="flex items-center justify-between text-[10px] text-on-surface-variant/80 px-1">
-										<span class="uppercase tracking-wider">{catalogEntry.equipment}</span>
-										<span class="font-mono text-primary/80">id: {catalogEntry.slug}</span>
+									<div class="flex items-center justify-between gap-2 text-[10px] text-on-surface-variant/80 px-1">
+										<div class="flex items-center gap-1.5 min-w-0 truncate">
+											<span class="uppercase tracking-wider">{catalogEntry.equipment}</span>
+											<span class="font-mono text-primary/80 truncate">• {catalogEntry.slug}</span>
+										</div>
+										<button
+											type="button"
+											class="inline-flex shrink-0 items-center gap-1 rounded-lg border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary hover:bg-primary/20 cursor-pointer"
+											onclick={() => openExerciseDemo(catalogEntry.name, catalogEntry.slug)}
+										>
+											<span class="material-symbols-outlined text-xs">accessibility_new</span>
+											<span>Demo</span>
+										</button>
 									</div>
 								{/if}
 							</div>
@@ -2273,4 +2309,11 @@
 			</div>
 		</div>
 	{/if}
+
+	<ExerciseDemoModal
+		open={demoModalState.open}
+		exerciseName={demoModalState.name}
+		exerciseSlug={demoModalState.slug}
+		onclose={() => (demoModalState = { ...demoModalState, open: false })}
+	/>
 </div>
