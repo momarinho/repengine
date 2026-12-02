@@ -17,6 +17,15 @@ echo "========================================"
 echo "🚀 Starting RepEngine Production Deploy"
 echo "========================================"
 
+# 0. Pre-deploy database safety snapshot (when db container is running)
+if [[ -x "${SCRIPT_DIR}/scripts/backup.sh" ]] && docker compose -f docker-compose.prod.yml ps db 2>/dev/null | grep -q "running\|Up"; then
+    echo ""
+    echo "💾 [0/4] Creating pre-deploy PostgreSQL backup..."
+    if ! "${SCRIPT_DIR}/scripts/backup.sh"; then
+        echo "⚠️ Pre-deploy backup did not complete (check .env POSTGRES_* vars). Continuing deploy..."
+    fi
+fi
+
 # 1. Update source code from Git
 echo ""
 echo "📥 [1/4] Pulling latest changes from Git..."

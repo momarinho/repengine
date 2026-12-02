@@ -2,6 +2,7 @@
 	import { browser } from '$app/environment';
 	import { goto } from '$app/navigation';
 	import BlockRenderer from '$lib/blocks/BlockRenderer.svelte';
+	import ExerciseDemoModal from '$lib/components/ExerciseDemoModal.svelte';
 	import type { DraftBlock, NodeType } from '$lib/editor/types';
 	import { groupBlocksBySection, type SectionBlockGroup } from '$lib/sections/group';
 	import type { CloneJob } from '$lib/templates/types';
@@ -32,6 +33,19 @@
 	let isDisposed = false;
 
 	let activeSectionId = $state<string>('all');
+	let demoModalState = $state<{ open: boolean; name: string; slug: string }>({
+		open: false,
+		name: '',
+		slug: ''
+	});
+
+	function openExerciseDemo(name: string, slug?: string): void {
+		demoModalState = {
+			open: true,
+			name,
+			slug: slug || ''
+		};
+	}
 	const visibleGroups = $derived(
 		activeSectionId === 'all'
 			? blockGroups
@@ -312,6 +326,47 @@
 										{:else}
 											<div class="rounded-xl border border-white/5 bg-surface-container p-3 sm:p-3.5 min-w-0 shadow-sm">
 												<BlockRenderer {block} nodeType={previewNodeType(block)} />
+												{#if block.node_type_slug === 'superset'}
+													<div class="mt-2.5 flex flex-wrap items-center gap-2 border-t border-white/5 pt-2">
+														<button
+															type="button"
+															class="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary hover:bg-primary/20 cursor-pointer"
+															onclick={() =>
+																openExerciseDemo(
+																	String(block.data?.exercise_a_name || 'Exercise A'),
+																	typeof block.data?.exercise_a_slug === 'string' ? block.data.exercise_a_slug : undefined
+																)}
+														>
+															<span class="material-symbols-outlined text-xs">accessibility_new</span>
+															<span>Demo A: {String(block.data?.exercise_a_name || 'A')}</span>
+														</button>
+														<button
+															type="button"
+															class="inline-flex items-center gap-1 rounded-full border border-secondary/30 bg-secondary/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-secondary hover:bg-secondary/20 cursor-pointer"
+															onclick={() =>
+																openExerciseDemo(
+																	String(block.data?.exercise_b_name || 'Exercise B'),
+																	typeof block.data?.exercise_b_slug === 'string' ? block.data.exercise_b_slug : undefined
+																)}
+														>
+															<span class="material-symbols-outlined text-xs">accessibility_new</span>
+															<span>Demo B: {String(block.data?.exercise_b_name || 'B')}</span>
+														</button>
+													</div>
+												{:else if block.node_type_slug === 'exercise' || block.node_type_slug === 'linear_progression' || block.node_type_slug === 'wave' || block.node_type_slug === 'exercise_timed'}
+													{@const exName = String(block.data?.exercise_name || block.node_type_slug)}
+													{@const exSlug = typeof block.data?.exercise_slug === 'string' ? block.data.exercise_slug : undefined}
+													<div class="mt-2.5 flex justify-end border-t border-white/5 pt-2">
+														<button
+															type="button"
+															class="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary hover:bg-primary/20 cursor-pointer"
+															onclick={() => openExerciseDemo(exName, exSlug)}
+														>
+															<span class="material-symbols-outlined text-xs">accessibility_new</span>
+															<span>Demo</span>
+														</button>
+													</div>
+												{/if}
 											</div>
 										{/if}
 									{/each}
@@ -347,4 +402,11 @@
 			</button>
 		</div>
 	{/if}
+
+	<ExerciseDemoModal
+		open={demoModalState.open}
+		exerciseName={demoModalState.name}
+		exerciseSlug={demoModalState.slug}
+		onclose={() => (demoModalState = { ...demoModalState, open: false })}
+	/>
 </div>
