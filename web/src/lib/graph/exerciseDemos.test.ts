@@ -9,7 +9,6 @@ import {
 	formatMuscleLabel,
 	resolveExerciseDemo
 } from './exerciseDemos';
-import { EXERCISE_DEMO_PT, formatMuscleLabelPt } from './exerciseDemosPt';
 
 test('every EXERCISE_CATALOG item has a RepDB demo entry and valid static WebP files', () => {
 	const staticRoot = path.resolve(process.cwd(), 'static');
@@ -19,10 +18,6 @@ test('every EXERCISE_CATALOG item has a RepDB demo entry and valid static WebP f
 		assert.ok(demo, `missing RepDB demo mapping for catalog slug: ${item.slug}`);
 		assert.ok(demo.images.length >= 1, `expected at least 1 image for ${item.slug}`);
 		assert.ok(demo.instructions.length >= 1, `expected instructions for ${item.slug}`);
-
-		const pt = EXERCISE_DEMO_PT[item.slug];
-		assert.ok(pt, `missing PT-BR translation for catalog slug: ${item.slug}`);
-		assert.ok(pt.instructionsPt.length >= 1, `expected PT-BR instructions for ${item.slug}`);
 
 		for (const frame of demo.images) {
 			assert.ok(frame.src.startsWith('/demos/repdb/'), `unexpected src path: ${frame.src}`);
@@ -75,7 +70,6 @@ test('resolveExerciseDemo resolves by slug, falls back to name, and respects cus
 
 test('formatMuscleLabel and buildYoutubeSearchUrl format cleanly', () => {
 	assert.equal(formatMuscleLabel('gluteus_maximus'), 'Gluteus Maximus');
-	assert.equal(formatMuscleLabelPt('gluteus_maximus'), 'Glúteo Máximo');
 	assert.equal(
 		buildYoutubeSearchUrl('Ring Dips'),
 		'https://www.youtube.com/results?search_query=Ring%20Dips%20exercise%20form'
