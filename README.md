@@ -22,20 +22,22 @@ Designed around the **Dual-Workflow Architecture**, RepEngine bridges the gap be
 
 ---
 
-## 🏗️ System Archite
+## 🏗️ System Architecture
+
+```mermaid
 graph TD
     subgraph Client Tier
         Web[Web Studio - SvelteKit 5 Runes]
-        Mobile[Mobile App - Flutter / Riverpod / Drift SQLite]
+        Mobile[Mobile Player - Flutter / Riverpod / Drift SQLite]
     end
 
     subgraph Service Tier
-        BFF[Mobile BFF & Sports Science - Dart Frog :8081]
-        CoreAPI[Go Fiber Core API :8080]
+        CoreAPI[Go Fiber Core API :8080 / Graph Engine v2]
+        BFF[Optional Dev BFF - Dart Frog :8081]
     end
 
     subgraph Shared Core
-        SharedPkg[repengine_core - Dart Sports Science & Sync Models]
+        SharedPkg[repengine_core - Dart Sync & Graph Models]
     end
 
     subgraph Storage Tier
@@ -44,12 +46,11 @@ graph TD
     end
 
     Web -- REST / Auth Cookie --> CoreAPI
-    Web -- REST / Sports Science & AI --> BFF
+    Web -. Optional Sports Science .-> BFF
     Mobile -- Local Reactive Streams --> LocalDB
     Mobile -.-> SharedPkg
-    BFF -.-> SharedPkg
-    Mobile -- HTTP / Outbox Sync Push & Pull --> BFF
-    BFF -- Upstream Bearer Proxy & Sync --> CoreAPI
+    Mobile -- Direct HTTPS / Outbox Sync & Graph v2 Pull --> CoreAPI
+    BFF -. Optional Dev Proxy .-> CoreAPI
     CoreAPI -- pgxpool --> DB
     CoreAPI -- Background Worker --> Queue[Clone Jobs Engine]
     Queue -- Async Clone --> DB
@@ -59,11 +60,12 @@ graph TD
 
 ## 🚀 Key Engineering & Architecture Showcases
 
-### 📱 1. Native Offline-First Mobile Companion (Flutter & Drift)
-* **Thumb-Zone Ergonomics**: Built with an Atelier Kanagawa Dark high-contrast theme, thumb-reachable incremental pads (`-5`, `-2.5`, `+2.5`, `+5`), single-tap rep adjustments, and massive set completion targets for sweaty-hand operation.
-* **Reactive Local SQLite**: Powered by [Drift](https://drift.simonbinder.eu/) with atomic outbox tables (`routinesTable`, `workoutSessionsTable`, `workoutSetLogsTable`, `syncQueueTable`). All operations complete locally in $< 5\text{ms}$ with zero network dependency.
-* **Deterministic Outbox Sync Engine**: When connectivity is available, an automated sync loop flushes pending mutations to the Dart Frog BFF and Go Core via atomic batches, handling network drops, token refresh, and background reconciliation.
-* **Zero-Config LAN Auto-Discovery**: Mobile automatically probes the local Wi-Fi subnet (`/24`) in parallel to detect the desktop Docker BFF instance (`repengine_mobile_bff` on port 8081), enabling automatic connection without manual IP entry.
+### 📱 1. Native Offline-First Gym Player (Flutter & Drift)
+* **Focused Player Architecture**: Routine creation, Graph Studio, templates, and AI ingestion live exclusively on the Web; the Flutter app is engineered as a fast, distraction-free offline workout player and history tracker.
+* **Thumb-Zone Ergonomics**: Built with an Atelier Kanagawa Dark high-contrast theme, thumb-reachable incremental pads (`-5`, `-2.5`, `+2.5`, `+5`), circular rest countdown timer, plate calculator, and in-workout exercise swaps.
+* **Graph Engine v2 & Offline RepDB Demos**: Pulls server-resolved workout days (`/workflows/:id/graph/resolve-day`), `graph/state` (`cycle_count`, `week_count`, `current_day_id`), warm-ups, equipment caps, and supersets into local SQLite (`Drift`), alongside 65 bundled RepDB exercises (124 `.webp` start/peak illustrations + form cues) for 100% offline reference in the gym.
+* **Direct Go Core Sync & Outbox Pattern**: Flushes pending offline sessions, set logs, and workout completions (`client_id`-idempotent) directly to the Go Core API (`/api` behind Nginx in production or `:8080` on LAN), automatically triggering Graph Engine evaluation on completion.
+* **Zero-Config LAN Auto-Discovery**: Probes the local Wi-Fi `/24` subnet on port `8080` (`GET /health`) for local dev, or normalizes bare HTTPS production domains to `/api`.
 
 ### 🧩 2. Canonical Routine JSON Engine (Studio & Mobile Hub)
 * **Unified Schema v1**: Routines are represented by a portable, canonical JSON specification (`schema_version: 1`, `sections`, `blocks`, and embedded `progression` nodes).
@@ -121,10 +123,10 @@ graph TD
 
 | Domain | Technologies |
 |:---|:---|
-| **Core API** | Go (1.24+), Fiber, `pgx/pgxpool` (native PostgreSQL driver), JWT, `slog`, Prometheus metrics |
-| **Mobile App** | Flutter (3.47+), Dart (3.13+), Riverpod 2, Drift (SQLite), `flutter_test` |
-| **Mobile BFF** | Dart Frog (:8081), JWT proxy, batch sync reconciliation, AI Copilot (Gemini) |
-| **Shared Sports Core** | Pure Dart package (`repengine_core`), Autoregulation, 1RM consensus, ACWR, INOL |
+| **Core API** | Go (1.25+), Fiber, `pgx/pgxpool` (native PostgreSQL driver), Graph Runtime v2, JWT, `slog`, Prometheus |
+| **Mobile App** | Flutter (3.50+), Dart (3.13+), Riverpod 2, Drift (SQLite v3), bundled RepDB demos, `flutter_test` |
+| **Shared Dart Core** | Pure Dart package (`repengine_core`), Sync & Graph Runtime DTOs, 1RM/ACWR/INOL helpers |
+| **Optional Dev BFF** | Dart Frog (`server_mobile`, dev-only `:8081`, not required in production) |
 | **Web Studio** | SvelteKit (Svelte 5 runes), TypeScript, TailwindCSS, Web Audio API, Screen Wake Lock API |
 | **AI & Vision** | Provider-Agnostic LLM Engine (Google Gemini 1.5 Flash & OpenAI GPT-4o mini, Multimodal Vision, Structured Ingestion, BYOK) |
 | **Database** | PostgreSQL 16 (Relational Core), SQLite 3 (Mobile Local-First) |
@@ -143,8 +145,8 @@ docker compose -f docker-compose.dev.yml up --build
 ```
 
 * **Web Studio**: [http://localhost:3000](http://localhost:3000)
-* **Core API / Docs**: [http://localhost:8080/docs](http://localhost:8080/docs)
-* **Mobile BFF**: [http://localhost:8081](http://localhost:8081)
+* **Core API / Docs**: [http://localhost:8082/docs](http://localhost:8082/docs) (set `API_PORT=8080` if using `:8080` LAN auto-discovery)
+* **Optional Dev BFF**: [http://localhost:8081](http://localhost:8081)
 
 ### 2. Running Flutter Mobile
 
@@ -153,11 +155,11 @@ From the `mobile/` directory:
 ```bash
 cd mobile
 
-# Run all 75 unit and widget tests
+# Run all 70 unit and widget tests
 flutter test
 
 # Run linter
-flutter analyze
+flutter analyze --no-fatal-infos
 
 # Launch on connected Android device or emulator
 flutter run
@@ -230,9 +232,9 @@ npx playwright test
 - [x] **Gym-Proof HUD**: Thumb-zone pads, steppers, rest countdown timer, and plate calculator.
 - [x] **Structured Progression Models**: Native support for GZCLP, Linear Progression, and Double Progression.
 - [x] **Deload & Active Recovery Protocol**: Routine Architect recovery block with automatic baseline preservation across deload sessions.
-- [x] **Zero-Config LAN Auto-Discovery**: Automatic `/24` subnet probing for Docker desktop host.
-- [x] **Bidirectional Outbox Sync**: Idempotent batch push and delta pull reconciliation.
-- [ ] **Mobile Wave Progression (5/3/1)**: Port the web studio's multi-week wave tracker and Training Maxes engine to native Flutter HUD.
+- [x] **Zero-Config LAN Auto-Discovery**: Automatic `/24` subnet probing for Go Core API (`:8080`).
+- [x] **Bidirectional Outbox Sync**: Idempotent batch push and Graph Engine v2 pull directly against Go Core.
+- [x] **Mobile Graph Engine v2 & Offline Demos**: Server-resolved days (`wave`, `deload`, warm-ups, equipment caps, supersets) and 65 bundled RepDB exercise demos synced into Flutter SQLite.
 - [ ] **Wear OS & Health Connect Bridge**: Background rest timer alerts and heart rate sync.
 
 ---

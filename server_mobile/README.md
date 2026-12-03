@@ -4,7 +4,9 @@
 [![License: MIT][license_badge]][license_link]
 [![Powered by Dart Frog](https://img.shields.io/endpoint?url=https://tinyurl.com/dartfrog-badge)](https://dart-frog.dev)
 
-An example application built with dart_frog
+Optional Dart Frog BFF & Sports Science service (used only in `docker-compose.dev.yml` on port `8081`).
+
+> **Note:** As of the Mobile v2 refactor, the Flutter app (`mobile/`) communicates **directly with the Go Core API** (`/api/*` in production, `:8080` in local dev) and no longer requires `server_mobile` to run in production.
 
 [dart_frog_lint_badge]: https://img.shields.io/badge/style-dart_frog_lint-1DF9D2.svg
 [dart_frog_lint_link]: https://pub.dev/packages/dart_frog_lint
