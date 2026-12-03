@@ -23,7 +23,7 @@ Built around the **Dual-Workflow Architecture**: routines, graphs, templates, an
 
 ### 💾 Local-First SQLite Storage (Drift)
 * **Zero Network Latency**: Reads and writes complete locally in milliseconds using Drift SQLite (`RoutinesTable`, `WorkoutSessionsTable`, `WorkoutSetLogsTable`, `ProgressionStatesTable`, `SyncQueueTable`).
-* **Atomic Outbox Sync Queue**: Session starts, set logs, completions, and abandonments are queued transactionally and flushed idempotently (`client_id`) to Go Core (`POST /workflows/:id/sessions`, `POST /workout-sessions/:id/set-logs`, `POST /workout-sessions/:id/complete`).
+* **Atomic Outbox Sync Queue**: Session starts, set logs, completions, and abandonments are queued transactionally and flushed idempotently (`client_id`) to Go Core (`POST /workflows/:id/sessions`, `POST /workout-sessions/:id/logs`, `POST /workout-sessions/:id/complete`).
 * **Safe Offline Operation**: Fully functional in airplane/basement mode; completed workouts automatically evaluate the Graph Engine on the server upon reconnection.
 
 ### 🌐 Direct Go Core API & Auth

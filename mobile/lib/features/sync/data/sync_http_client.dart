@@ -219,7 +219,7 @@ class SyncHttpClient {
 
   /// Dispatches an offline batch of sessions and set logs directly to Go Core endpoints:
   /// 1. `POST /workflows/:id/sessions` (idempotent via `client_id`)
-  /// 2. `POST /workout-sessions/:id/set-logs` (idempotent via `client_id`)
+  /// 2. `POST /workout-sessions/:id/logs` (idempotent via `client_id`)
   /// 3. `POST /workout-sessions/:id/complete` or `/abandon` (triggers Graph Engine evaluation)
   Future<SyncPushResult?> pushMutations(
     SyncPushPayload payload, {
@@ -328,7 +328,7 @@ class SyncHttpClient {
 
         final logRes = await _client
             .post(
-              Uri.parse('$_baseUrl/workout-sessions/$targetSessionId/set-logs'),
+              Uri.parse('$_baseUrl/workout-sessions/$targetSessionId/logs'),
               headers: {
                 ..._authHeaders,
                 'Content-Type': 'application/json',

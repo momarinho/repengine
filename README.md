@@ -12,13 +12,13 @@ Designed around the **Dual-Workflow Architecture**, RepEngine bridges the gap be
 
 ## 📷 Interface Showcase
 
-| 🖥️ **Web Routine Architect** | 🛠️ **Block Studio & Progressions** |
+| 🖥️ **Web Routine Dashboard** | 🛠️ **Graph Studio v2** |
 |:---:|:---:|
-| ![Dashboard](docs/screenshots/1-dashboard.png) | ![Block-Based Editor](docs/screenshots/2-editor.png) |
+| ![Dashboard](docs/screenshots/1-dashboard.png) | ![Graph Studio v2](docs/screenshots/2-editor.png) |
 | ⚡ **Active Workout Player** | 📊 **Progression Analytics** |
 | ![Active Workout Player](docs/screenshots/3-player.png) | ![Progression Analytics](docs/screenshots/4-history-analytics.png) |
-| ⏱️ **Web Audio Interval Timer** | 📱 **Flutter Gym HUD (Kanagawa Dark)** |
-| ![Hands-Free Interval Timer](docs/screenshots/5-interval-timer.png) | *(Thumb-First Mobile HUD with Local Drift SQLite)* |
+| ⏱️ **Web Audio Interval Timer** | 🧩 **RepDB Exercise Demos** |
+| ![Hands-Free Interval Timer](docs/screenshots/5-interval-timer.png) | ![RepDB Exercise Demo Modal](docs/screenshots/6-exercise-demo.png) |
 
 ---
 

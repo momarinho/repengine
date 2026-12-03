@@ -68,7 +68,7 @@ void main() {
         return http.Response(jsonEncode({'id': 101, 'status': 'active'}), 201);
       }
 
-      if (request.url.path == '/workout-sessions/101/set-logs' && request.method == 'POST') {
+      if (request.url.path == '/workout-sessions/101/logs' && request.method == 'POST') {
         pushSetCalled = true;
         return http.Response(jsonEncode({'id': 202}), 201);
       }

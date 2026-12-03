@@ -167,7 +167,7 @@ void main() {
           return http.Response(jsonEncode({'id': 10, 'status': 'active'}), 201);
         }
 
-        if (request.method == 'POST' && request.url.path == '/api/workout-sessions/10/set-logs') {
+        if (request.method == 'POST' && request.url.path == '/api/workout-sessions/10/logs') {
           final body = jsonDecode(request.body) as Map<String, dynamic>;
           expect(body['client_id'], equals('log-1'));
           expect(body['actual_load'], equals('100.0'));
@@ -222,7 +222,7 @@ void main() {
 
       expect(calls, equals([
         'POST /api/workflows/1/sessions',
-        'POST /api/workout-sessions/10/set-logs',
+        'POST /api/workout-sessions/10/logs',
         'POST /api/workout-sessions/10/complete',
       ]));
       expect(result, isNotNull);

@@ -8,10 +8,10 @@ It is engineered for fast, intuitive routine programming, deep volume analytics,
 
 ## 🎨 Key Features
 
-### 🛠️ Visual Block Studio & Progressions
+### 🛠️ Graph Studio v2 & Progressions
 * **Svelte 5 Runes**: Built using modern `$state`, `$derived`, and `$effect` primitives for fine-grained reactivity without store boilerplate.
-* **Contextual Block Canvas**: Assemble multi-week training programs using modular blocks (`exercise`, `exercise_timed`, `section`, `rest`, `repeat`, `wave`).
-* **Connected Progression Sub-blocks**: Exercises include visual badges and inline controls for configured progression schemes (**Linear Progression** and **Double Progression**), replacing detached legacy nodes.
+* **Node-Based Graph Canvas**: Assemble multi-day periodized workflows with directed edges (`dayBlock`, `exerciseBlock`, `superset`, `waveLoad`, `warmupSets`, `ifFailed`, `adjustWeight`, `changeStage`, `deload`, `rest`).
+* **Bundled RepDB Exercise Demos**: 65 catalog exercises with static Start/Peak `.webp` form illustrations, target muscles, execution steps, and cues cached offline via the PWA Service Worker (`service-worker.ts`).
 * **Transactional Undo/Redo**: Full in-memory history stack with keyboard shortcuts (`Ctrl+Z`, `Ctrl+Y`) and deep-cloned state snapshots.
 
 ### 📱 Responsive Mobile Workflows & Preview
@@ -79,7 +79,7 @@ web/src/
 ### Prerequisites
 * Node.js (v20+ or v22+)
 * npm (v10+)
-* Running RepEngine Go API (`http://localhost:8080`)
+* Running RepEngine Go API (`http://localhost:8082` in `docker-compose.dev.yml`, or `http://localhost:8080`)
 
 ### Useful Commands
 
@@ -93,8 +93,8 @@ npm run dev
 # Run TypeScript and Svelte syntax check
 npm run check
 
-# Run unit test suite (Node native test runner)
-npm test
+# Run unit test suite (see .github/workflows/ci.yml)
+npx --yes tsx --test src/lib/server/ai/catalogPrompt.test.ts src/lib/server/ai/gemini.test.ts src/lib/server/ai/types.test.ts src/lib/editor/routineJson.test.ts src/lib/graph/autoLayout.test.ts src/lib/graph/exercises.test.ts src/lib/graph/exerciseDemos.test.ts src/lib/player/graphHydration.test.ts src/lib/player/normalize.test.ts
 
 # Build production bundle
 npm run build
