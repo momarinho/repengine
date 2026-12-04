@@ -240,8 +240,92 @@ class SyncHttpClient {
         sessionsByClientId[clientId] = s;
       }
 
-      // 1. Ensure each session exists on Go Core
-      for (final entry in sessionsByClientId.entries) {
+      // Sort sessions chronologically and run each session's full lifecycle
+      // (Start -> Push its SetLogs -> Complete/Abandon) before starting the next session,
+      // preventing Postgres active-session collisions across multiple queued offline days.
+      final sortedEntries = sessionsByClientId.entries.toList()
+        ..sort((a, b) => a.value.startedAt.compareTo(b.value.startedAt));
+
+      final logsBySessionClientId = <String, List<WorkoutSetLog>>{};
+      final orphanLogs = <WorkoutSetLog>[];
+      for (final log in payload.setLogs) {
+        final sCid = log.sessionClientId;
+        if (sCid != null && sessionsByClientId.containsKey(sCid)) {
+          logsBySessionClientId.putIfAbsent(sCid, () => []).add(log);
+        } else {
+          orphanLogs.add(log);
+        }
+      }
+
+      Future<void> pushSingleSetLog(WorkoutSetLog log, int? targetSessionId) async {
+        final logClientId = log.clientId ?? 'log-${log.id ?? log.setIndex}';
+        if (targetSessionId == null || targetSessionId <= 0) {
+          itemsResult.add(
+            SyncPushItemStatus(
+              clientId: logClientId,
+              status: SyncItemStatus.conflictFlagged,
+              message: 'Missing server session_id for offline set log',
+            ),
+          );
+          return;
+        }
+
+        final logRes = await _client
+            .post(
+              Uri.parse('$_baseUrl/workout-sessions/$targetSessionId/logs'),
+              headers: {
+                ..._authHeaders,
+                'Content-Type': 'application/json',
+              },
+              body: jsonEncode({
+                if (log.workflowBlockId != null) 'workflow_block_id': log.workflowBlockId,
+                'block_client_id': log.blockClientId,
+                'node_type_slug': log.nodeTypeSlug,
+                'set_index': log.setIndex,
+                'prescribed_reps': log.prescribedReps,
+                'prescribed_load': log.prescribedLoad,
+                'prescribed_intensity': log.prescribedIntensity,
+                'prescribed_rpe': log.prescribedRpe,
+                'actual_reps': log.actualReps,
+                'actual_load': log.actualLoad,
+                'actual_rpe': log.actualRpe,
+                'actual_rir': log.actualRir,
+                'completed': log.completed,
+                'notes': log.notes,
+                'client_id': logClientId,
+              }),
+            )
+            .timeout(const Duration(seconds: 8));
+
+        if (logRes.statusCode == HttpStatus.created || logRes.statusCode == HttpStatus.ok) {
+          final data = jsonDecode(logRes.body) as Map<String, dynamic>;
+          itemsResult.add(
+            SyncPushItemStatus(
+              clientId: logClientId,
+              status: SyncItemStatus.accepted,
+              serverId: data['id'] as int?,
+            ),
+          );
+        } else if (logRes.statusCode == HttpStatus.conflict) {
+          itemsResult.add(
+            SyncPushItemStatus(
+              clientId: logClientId,
+              status: SyncItemStatus.ignoredDuplicate,
+              message: 'Set log already exists on server',
+            ),
+          );
+        } else {
+          itemsResult.add(
+            SyncPushItemStatus(
+              clientId: logClientId,
+              status: SyncItemStatus.conflictFlagged,
+              message: 'Server error ${logRes.statusCode}',
+            ),
+          );
+        }
+      }
+
+      for (final entry in sortedEntries) {
         final clientId = entry.key;
         final session = entry.value;
 
@@ -306,123 +390,55 @@ class SyncHttpClient {
             ),
           );
         }
+
+        // Forward set logs belonging to this session before completing it
+        final sessionLogs = logsBySessionClientId[clientId] ?? const [];
+        for (final log in sessionLogs) {
+          await pushSingleSetLog(log, serverId);
+        }
+
+        // Complete or abandon session AFTER its set logs are recorded
+        if (session.status == 'completed' || session.status == 'abandoned') {
+          if (serverId == null || serverId <= 0) continue;
+
+          final actionPath = session.status == 'completed' ? 'complete' : 'abandon';
+          final finishRes = await _client
+              .post(
+                Uri.parse('$_baseUrl/workout-sessions/$serverId/$actionPath'),
+                headers: {
+                  ..._authHeaders,
+                  'Content-Type': 'application/json',
+                },
+                body: jsonEncode({'notes': session.notes}),
+              )
+              .timeout(const Duration(seconds: 10));
+
+          if (finishRes.statusCode == HttpStatus.ok || finishRes.statusCode == HttpStatus.created) {
+            itemsResult.add(
+              SyncPushItemStatus(
+                clientId: clientId,
+                status: SyncItemStatus.accepted,
+                serverId: serverId,
+              ),
+            );
+          } else {
+            itemsResult.add(
+              SyncPushItemStatus(
+                clientId: clientId,
+                status: SyncItemStatus.conflictFlagged,
+                message: 'Failed to $actionPath session (${finishRes.statusCode})',
+              ),
+            );
+          }
+        }
       }
 
-      // 2. Forward set logs referencing resolved serverSessionId
-      for (final log in payload.setLogs) {
-        final logClientId = log.clientId ?? 'log-${log.id ?? log.setIndex}';
+      // Forward any remaining logs whose session was already persisted previously
+      for (final log in orphanLogs) {
         final targetSessionId = (log.sessionId != null && log.sessionId! > 0)
             ? log.sessionId
             : (log.sessionClientId != null ? sessionClientToServerId[log.sessionClientId!] : null);
-
-        if (targetSessionId == null || targetSessionId <= 0) {
-          itemsResult.add(
-            SyncPushItemStatus(
-              clientId: logClientId,
-              status: SyncItemStatus.conflictFlagged,
-              message: 'Missing server session_id for offline set log',
-            ),
-          );
-          continue;
-        }
-
-        final logRes = await _client
-            .post(
-              Uri.parse('$_baseUrl/workout-sessions/$targetSessionId/logs'),
-              headers: {
-                ..._authHeaders,
-                'Content-Type': 'application/json',
-              },
-              body: jsonEncode({
-                if (log.workflowBlockId != null) 'workflow_block_id': log.workflowBlockId,
-                'block_client_id': log.blockClientId,
-                'node_type_slug': log.nodeTypeSlug,
-                'set_index': log.setIndex,
-                'prescribed_reps': log.prescribedReps,
-                'prescribed_load': log.prescribedLoad,
-                'prescribed_intensity': log.prescribedIntensity,
-                'prescribed_rpe': log.prescribedRpe,
-                'actual_reps': log.actualReps,
-                'actual_load': log.actualLoad,
-                'actual_rpe': log.actualRpe,
-                'actual_rir': log.actualRir,
-                'completed': log.completed,
-                'notes': log.notes,
-                'client_id': logClientId,
-              }),
-            )
-            .timeout(const Duration(seconds: 8));
-
-        if (logRes.statusCode == HttpStatus.created || logRes.statusCode == HttpStatus.ok) {
-          final data = jsonDecode(logRes.body) as Map<String, dynamic>;
-          itemsResult.add(
-            SyncPushItemStatus(
-              clientId: logClientId,
-              status: SyncItemStatus.accepted,
-              serverId: data['id'] as int?,
-            ),
-          );
-        } else if (logRes.statusCode == HttpStatus.conflict) {
-          itemsResult.add(
-            SyncPushItemStatus(
-              clientId: logClientId,
-              status: SyncItemStatus.ignoredDuplicate,
-              message: 'Set log already exists on server',
-            ),
-          );
-        } else {
-          itemsResult.add(
-            SyncPushItemStatus(
-              clientId: logClientId,
-              status: SyncItemStatus.conflictFlagged,
-              message: 'Server error ${logRes.statusCode}',
-            ),
-          );
-        }
-      }
-
-      // 3. Complete or abandon sessions AFTER set logs are recorded
-      for (final entry in sessionsByClientId.entries) {
-        final clientId = entry.key;
-        final session = entry.value;
-        if (session.status != 'completed' && session.status != 'abandoned') {
-          continue;
-        }
-
-        final serverId = sessionClientToServerId[clientId];
-        if (serverId == null || serverId <= 0) {
-          continue;
-        }
-
-        final actionPath = session.status == 'completed' ? 'complete' : 'abandon';
-        final finishRes = await _client
-            .post(
-              Uri.parse('$_baseUrl/workout-sessions/$serverId/$actionPath'),
-              headers: {
-                ..._authHeaders,
-                'Content-Type': 'application/json',
-              },
-              body: jsonEncode({'notes': session.notes}),
-            )
-            .timeout(const Duration(seconds: 10));
-
-        if (finishRes.statusCode == HttpStatus.ok || finishRes.statusCode == HttpStatus.created) {
-          itemsResult.add(
-            SyncPushItemStatus(
-              clientId: clientId,
-              status: SyncItemStatus.accepted,
-              serverId: serverId,
-            ),
-          );
-        } else {
-          itemsResult.add(
-            SyncPushItemStatus(
-              clientId: clientId,
-              status: SyncItemStatus.conflictFlagged,
-              message: 'Failed to $actionPath session (${finishRes.statusCode})',
-            ),
-          );
-        }
+        await pushSingleSetLog(log, targetSessionId);
       }
 
       return SyncPushResult(

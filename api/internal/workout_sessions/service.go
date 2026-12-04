@@ -52,6 +52,7 @@ func (s *Service) StartSession(ctx context.Context, in StartSessionInput) (Worko
 		WorkflowID:   in.WorkflowID,
 		SectionID:    strings.TrimSpace(in.SectionID),
 		SectionTitle: strings.TrimSpace(in.SectionTitle),
+		ClientID:     strings.TrimSpace(in.ClientID),
 	})
 	if err != nil {
 		if IsNotFound(err) {

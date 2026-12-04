@@ -338,3 +338,132 @@ func TestCompleteWorkoutSession_ReturnsGraphEvaluationAndHandlesErrors(t *testin
 		t.Fatalf("expected non-empty GraphEvaluationError when EvaluateSession fails")
 	}
 }
+
+func TestCompleteWorkoutSession_EvaluatesMobileLogsWithBlockClientID(t *testing.T) {
+	var capturedDayID string
+	var capturedLogs []graphruntime.WorkoutSessionLog
+
+	h := NewApp(Dependencies{
+		WorkoutSessions: &fakeWorkoutSessionService{
+			completeFunc: func(ctx context.Context, in workoutsessionsvc.CompleteSessionInput) (workoutsessionsvc.WorkoutSession, error) {
+				return workoutsessionsvc.WorkoutSession{
+					ID:           77,
+					WorkflowID:   4,
+					UserID:       42,
+					SectionID:    "day_2",
+					SectionTitle: "Day 2 - Full Body",
+					Status:       "completed",
+					Logs: []workoutsessionsvc.WorkoutSetLog{
+						{
+							ID:              1,
+							SessionID:       77,
+							WorkflowBlockID: nil, // Mobile logs carry node_id in BlockClientID
+							BlockClientID:   "ex_ss_1",
+							NodeTypeSlug:    "superset",
+							SetIndex:        1,
+							ActualReps:      "6 / 8",
+							ActualLoad:      "0 / 32.5 kg",
+							Completed:       true,
+						},
+						{
+							ID:              2,
+							SessionID:       77,
+							WorkflowBlockID: nil,
+							BlockClientID:   "ex_sq_1",
+							NodeTypeSlug:    "exercise",
+							SetIndex:        2,
+							ActualReps:      "5",
+							ActualLoad:      "105.0",
+							Completed:       true,
+						},
+					},
+				}, nil
+			},
+		},
+		Graph: &fakeGraphService{
+			getWorkflowGraphFunc: func(ctx context.Context, userID, workflowID int) (*graphruntime.WorkflowGraph, error) {
+				return &graphruntime.WorkflowGraph{
+					Version: "2.0",
+					Nodes: []graphruntime.Node{
+						{ID: "start", Type: graphruntime.NodeStart},
+						{ID: "day_2", Type: graphruntime.NodeDayBlock, Data: map[string]any{"day_id": "day_2", "name": "Day 2 - Full Body"}},
+						{
+							ID:       "ex_ss_1",
+							Type:     graphruntime.NodeSuperset,
+							ParentID: "day_2",
+							Data: map[string]any{
+								"exercise_a_name": "Chin-Up",
+								"exercise_b_name": "Squat",
+								"sets":            1,
+								"min_reps_a":      5,
+								"max_reps_a":      8,
+								"min_reps_b":      5,
+								"max_reps_b":      8,
+							},
+						},
+						{
+							ID:       "ex_sq_1",
+							Type:     graphruntime.NodeExercise,
+							ParentID: "day_2",
+							Data: map[string]any{
+								"exercise_name": "Barbell Squat",
+								"sets":          1,
+								"min_reps":      5,
+							},
+						},
+					},
+				}, nil
+			},
+			getGraphStateFunc: func(ctx context.Context, userID, workflowID int) (*graphruntime.GraphState, error) {
+				return &graphruntime.GraphState{CurrentDayID: "day_1"}, nil
+			},
+			saveGraphStateFunc: func(ctx context.Context, userID, workflowID int, state *graphruntime.GraphState) error {
+				capturedDayID = state.CurrentDayID
+				return nil
+			},
+			evaluateSessionFunc: func(ctx context.Context, userID, workflowID int, logs []graphruntime.WorkoutSessionLog) (*graphruntime.EvaluationResult, error) {
+				capturedLogs = logs
+				return &graphruntime.EvaluationResult{
+					Transitions: []graphruntime.TransitionRecord{
+						{NodeID: "adj", NodeType: "adjustWeight", Action: "adjustWeight", Rationale: "Squat +2.5kg"},
+					},
+				}, nil
+			},
+		},
+	})
+
+	app := fiber.New()
+	app.Use(func(c *fiber.Ctx) error {
+		c.Locals("user_id", 42)
+		return c.Next()
+	})
+	app.Post("/workout-sessions/:id/complete", h.CompleteWorkoutSession)
+
+	req := httptest.NewRequest("POST", "/workout-sessions/77/complete", bytes.NewBufferString(`{"notes":"mobile sync"}`))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := app.Test(req)
+	if err != nil {
+		t.Fatalf("app.Test error: %v", err)
+	}
+	if resp.StatusCode != fiber.StatusOK {
+		t.Fatalf("expected 200, got %d", resp.StatusCode)
+	}
+
+	if capturedDayID != "day_2" {
+		t.Fatalf("expected CurrentDayID updated to day_2, got %q", capturedDayID)
+	}
+	if len(capturedLogs) != 3 {
+		t.Fatalf("expected 3 evaluated logs (Chin-Up + Squat + Barbell Squat), got %d: %+v", len(capturedLogs), capturedLogs)
+	}
+
+	loadsByName := map[string]float64{}
+	for _, l := range capturedLogs {
+		loadsByName[l.ExerciseName] = l.ActualLoad
+	}
+	if loadsByName["Squat"] != 32.5 {
+		t.Fatalf("expected superset Squat load 32.5, got %v", loadsByName["Squat"])
+	}
+	if loadsByName["Barbell Squat"] != 105.0 {
+		t.Fatalf("expected Barbell Squat load 105.0, got %v", loadsByName["Barbell Squat"])
+	}
+}

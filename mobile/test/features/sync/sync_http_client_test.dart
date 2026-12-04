@@ -248,5 +248,91 @@ void main() {
       expect(result, isNull);
       expect(networkCalled, isFalse);
     });
+
+    test('pushMutations processes multiple offline sessions sequentially in Start->Logs->Complete order', () async {
+      final calls = <String>[];
+      var nextSessionServerId = 10;
+
+      final mockClient = MockClient((request) async {
+        calls.add('${request.method} ${request.url.path}');
+        if (request.method == 'POST' && request.url.path == '/api/workflows/1/sessions') {
+          final id = nextSessionServerId++;
+          return http.Response(jsonEncode({'id': id, 'status': 'active'}), 201);
+        }
+        if (request.method == 'POST' && request.url.path.endsWith('/logs')) {
+          return http.Response(jsonEncode({'id': 99}), 201);
+        }
+        if (request.method == 'POST' && request.url.path.endsWith('/complete')) {
+          return http.Response(jsonEncode({'status': 'completed'}), 200);
+        }
+        return http.Response('Not found', 404);
+      });
+
+      final client = SyncHttpClient(
+        client: mockClient,
+        baseUrl: testBaseUrl,
+        authToken: testToken,
+      );
+
+      final payload = SyncPushPayload(
+        sessions: [
+          WorkoutSession(
+            clientId: 'sess-2',
+            userId: 1,
+            workflowId: 1,
+            sectionId: 'day_2',
+            sectionTitle: 'Day 2',
+            status: 'completed',
+            startedAt: DateTime.utc(2026, 10, 8, 10),
+            completedAt: DateTime.utc(2026, 10, 8, 11),
+          ),
+          WorkoutSession(
+            clientId: 'sess-1',
+            userId: 1,
+            workflowId: 1,
+            sectionId: 'day_1',
+            sectionTitle: 'Day 1',
+            status: 'completed',
+            startedAt: DateTime.utc(2026, 10, 7, 10),
+            completedAt: DateTime.utc(2026, 10, 7, 11),
+          ),
+        ],
+        setLogs: [
+          WorkoutSetLog(
+            clientId: 'log-d2',
+            sessionClientId: 'sess-2',
+            blockClientId: 'ex_2',
+            nodeTypeSlug: 'exercise',
+            setIndex: 1,
+            actualReps: '8',
+            actualLoad: '60.0',
+            completed: true,
+            createdAt: DateTime.utc(2026, 10, 8, 10, 5),
+          ),
+          WorkoutSetLog(
+            clientId: 'log-d1',
+            sessionClientId: 'sess-1',
+            blockClientId: 'ex_1',
+            nodeTypeSlug: 'exercise',
+            setIndex: 1,
+            actualReps: '5',
+            actualLoad: '100.0',
+            completed: true,
+            createdAt: DateTime.utc(2026, 10, 7, 10, 5),
+          ),
+        ],
+      );
+
+      final result = await client.pushMutations(payload);
+      expect(result, isNotNull);
+      expect(calls, equals([
+        'POST /api/workflows/1/sessions',
+        'POST /api/workout-sessions/10/logs',
+        'POST /api/workout-sessions/10/complete',
+        'POST /api/workflows/1/sessions',
+        'POST /api/workout-sessions/11/logs',
+        'POST /api/workout-sessions/11/complete',
+      ]));
+    });
   });
 }
