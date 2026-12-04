@@ -189,12 +189,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('RepEngine HUD'), findsOneWidget);
-      expect(find.text('ACTIVE SESSION'), findsOneWidget);
       expect(find.text('Workout A (GZCLP Hybrid)'), findsOneWidget);
-      expect(find.text('COMPLETED SETS'), findsOneWidget);
-      expect(find.text('No completed sets yet.'), findsOneWidget);
-      expect(find.byType(ThumbZonePad), findsOneWidget);
+      expect(find.text('SET 1 OF 5'), findsOneWidget);
+      expect(find.text('Barbell Back Squat'), findsOneWidget);
+      expect(find.text('SET'), findsOneWidget);
+      expect(find.text('PREVIOUS'), findsOneWidget);
+      expect(find.text('TARGET'), findsOneWidget);
+      expect(find.text('DONE'), findsOneWidget);
+      expect(find.text('LOG SET 1'), findsOneWidget);
 
       await db.close();
     });

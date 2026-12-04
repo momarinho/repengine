@@ -35,9 +35,10 @@ void main() {
     await tester.tap(find.text('Train Offline / Guest Mode'));
     await tester.pumpAndSettle();
 
-    // Verify HUD is now shown
-    expect(find.text('RepEngine HUD'), findsOneWidget);
-    expect(find.text('Ready to Train?'), findsOneWidget);
+    // Verify redesigned Home dashboard is now shown
+    expect(find.text('RepEngine'), findsOneWidget);
+    expect(find.text("TODAY'S WORKOUT"), findsOneWidget);
+    expect(find.text('Start Workout'), findsOneWidget);
 
     // Verify repengine_core can be imported and instantiated inside mobile
     const payload = SyncPushPayload();
@@ -67,9 +68,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Directly in HUD without showing login screen
-    expect(find.text('RepEngine HUD'), findsOneWidget);
-    expect(find.text('Ready to Train?'), findsOneWidget);
+    // Directly in Home dashboard without showing login screen
+    expect(find.text('RepEngine'), findsOneWidget);
+    expect(find.text("TODAY'S WORKOUT"), findsOneWidget);
     expect(find.text('RepEngine Athlete'), findsNothing);
 
     await db.close();

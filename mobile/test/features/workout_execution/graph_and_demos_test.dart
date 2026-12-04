@@ -6,6 +6,8 @@ import 'package:repengine_mobile/core/theme/app_theme.dart';
 import 'package:repengine_mobile/features/workout_execution/domain/exercise_demos.dart';
 import 'package:repengine_mobile/features/workout_execution/domain/routine_cycle_info.dart';
 import 'package:repengine_mobile/features/workout_execution/domain/routine_model.dart';
+import 'package:repengine_mobile/features/workout_execution/presentation/widgets/compact_rest_timer_bar.dart';
+import 'package:repengine_mobile/features/workout_execution/presentation/widgets/comparative_set_matrix.dart';
 import 'package:repengine_mobile/features/workout_execution/presentation/widgets/exercise_demo_sheet.dart';
 import 'package:repengine_mobile/features/workout_execution/presentation/widgets/set_log_card.dart';
 import 'package:repengine_mobile/features/workout_execution/presentation/widgets/thumb_zone_pad.dart';
@@ -313,6 +315,95 @@ void main() {
       expect(find.text('Duration: 300s'), findsOneWidget);
       expect(find.text('0 / 32.5 kg × 5 / 8 reps'), findsOneWidget);
       expect(find.textContaining('1RM: 0.0'), findsNothing);
+    });
+
+    testWidgets('ComparativeSetMatrix displays completed, current, pending, and previous rows', (tester) async {
+      final prevLog = WorkoutSetLogData(
+        id: 10,
+        clientId: 'prev-1',
+        sessionClientId: 'sess-prev',
+        blockClientId: 'blk_sq',
+        nodeTypeSlug: 'exercise',
+        setIndex: 1,
+        actualReps: '5',
+        actualLoad: '80.0',
+        actualRpe: '8',
+        prescribedReps: '5',
+        prescribedLoad: '80.0',
+        completed: true,
+        createdAt: DateTime.now().toUtc(),
+      );
+      final doneLog = WorkoutSetLogData(
+        id: 11,
+        clientId: 'cur-1',
+        sessionClientId: 'sess-cur',
+        blockClientId: 'blk_sq',
+        nodeTypeSlug: 'exercise',
+        setIndex: 1,
+        actualReps: '5',
+        actualLoad: '82.5',
+        actualRpe: '8',
+        prescribedReps: '5',
+        prescribedLoad: '82.5',
+        completed: true,
+        createdAt: DateTime.now().toUtc(),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Scaffold(
+            body: ComparativeSetMatrix(
+              totalSets: 3,
+              completedLogs: [doneLog],
+              previousLogs: [prevLog],
+              targetReps: '5',
+              targetLoadLabel: '82.5',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('5 × 80'), findsOneWidget);
+      expect(find.text('5 × 82.5 ✓'), findsOneWidget);
+      expect(find.text('Current'), findsOneWidget);
+      expect(find.text('3'), findsOneWidget);
+    });
+
+    testWidgets('CompactRestTimerBar adjusts seconds (-15s/+15s) and skips cleanly', (tester) async {
+      bool dismissed = false;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Scaffold(
+            body: CompactRestTimerBar(
+              totalSeconds: 90,
+              subtitle: 'Up next: Set 2',
+              onFinished: () {},
+              onDismissed: () => dismissed = true,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('01:30'), findsOneWidget);
+      expect(find.text('Rest Timer'), findsOneWidget);
+      expect(find.text('Up next: Set 2'), findsOneWidget);
+
+      await tester.tap(find.text('+15s'));
+      await tester.pump();
+      expect(find.text('01:45'), findsOneWidget);
+
+      await tester.tap(find.text('-15s'));
+      await tester.pump();
+      expect(find.text('01:30'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Skip Rest'));
+      await tester.pump();
+      expect(dismissed, isTrue);
     });
   });
 }

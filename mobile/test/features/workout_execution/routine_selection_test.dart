@@ -93,34 +93,34 @@ void main() {
     await tester.pumpAndSettle();
 
     // 1. Verify routine dashboard is displayed with custom routine
-    expect(find.text('Ready to Train?'), findsOneWidget);
+    expect(find.text("TODAY'S WORKOUT"), findsOneWidget);
     expect(find.text('Push Day (Peito/Tríceps)'), findsWidgets);
     expect(find.text('Pull Day (Costas/Bíceps)'), findsOneWidget);
-    expect(find.text('Incline Dumbbell Press'), findsOneWidget);
+    expect(find.text('ALL DAYS'), findsOneWidget);
 
     // 2. Select Pull Day
     await tester.tap(find.text('Pull Day (Costas/Bíceps)').first);
     await tester.pumpAndSettle();
 
-    // Verify Pull Day exercises are visible
-    expect(find.text('Barbell Bent Over Row'), findsOneWidget);
-    expect(find.text('START PULL DAY (COSTAS/BÍCEPS)'), findsOneWidget);
+    // Verify Hero updated and Start Workout button is visible
+    expect(find.text('Start Workout'), findsOneWidget);
 
     // 3. Start workout on Pull Day
-    await tester.tap(find.text('START PULL DAY (COSTAS/BÍCEPS)'));
+    await tester.tap(find.text('Start Workout'));
     await tester.pumpAndSettle();
 
-    // 4. Verify HUD started with Pull Day
-    expect(find.text('ACTIVE SESSION'), findsOneWidget);
-    expect(find.text('Pull Day (Costas/Bíceps)'), findsOneWidget);
-    expect(find.text('LOG SET (70.0 kg × 10)'), findsOneWidget);
+    // 4. Verify Player started with Pull Day
+    expect(find.text('SET 1 OF 3'), findsOneWidget);
+    expect(find.text('Barbell Bent Over Row'), findsOneWidget);
+    expect(find.text('Target: 10 × 70 kg'), findsOneWidget);
+    expect(find.text('LOG SET 1'), findsOneWidget);
 
     // 5. Log set
-    await tester.tap(find.text('LOG SET (70.0 kg × 10)'));
+    await tester.tap(find.text('LOG SET 1'));
     await tester.pumpAndSettle();
 
-    expect(find.text('#1'), findsOneWidget);
-    expect(find.text('70.0 kg × 10 reps'), findsOneWidget);
+    expect(find.text('10 × 70 ✓'), findsOneWidget);
+    expect(find.text('Rest Timer'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Skip Rest'));
     await tester.pumpAndSettle();
@@ -192,38 +192,36 @@ void main() {
     await tester.pumpAndSettle();
 
     // Start workout
-    await tester.tap(find.text('START FULL BODY DAY 1'));
+    await tester.tap(find.text('Start Workout'));
     await tester.pumpAndSettle();
 
-    // In HUD: verify exercise tabs/chips are displayed
-    expect(find.text('Barbell Squat'), findsWidgets);
-    expect(find.text('Flat Bench Press'), findsOneWidget);
-
-    // First exercise is Barbell Squat: log set
-    expect(find.text('LOG SET (100.0 kg × 5)'), findsOneWidget);
-    await tester.tap(find.text('LOG SET (100.0 kg × 5)'));
+    // First exercise is Barbell Squat: verify matrix and log set
+    expect(find.text('Barbell Squat'), findsOneWidget);
+    expect(find.text('Target: 5 × 100 kg'), findsOneWidget);
+    expect(find.text('LOG SET 1'), findsOneWidget);
+    await tester.tap(find.text('LOG SET 1'));
     await tester.pumpAndSettle();
 
+    expect(find.text('5 × 100 ✓'), findsOneWidget);
     await tester.tap(find.byTooltip('Skip Rest'));
     await tester.pumpAndSettle();
 
-    // Switch to second exercise: Flat Bench Press
+    // Switch to second exercise via Queue Sheet
+    await tester.tap(find.byTooltip('Exercise queue'));
+    await tester.pumpAndSettle();
+    expect(find.text('Flat Bench Press'), findsOneWidget);
     await tester.tap(find.text('Flat Bench Press'));
     await tester.pumpAndSettle();
 
-    // Verify ThumbZonePad switched to Bench Press
-    expect(find.text('LOG SET (80.0 kg × 8)'), findsOneWidget);
-    await tester.tap(find.text('LOG SET (80.0 kg × 8)'));
+    // Verify switched to Flat Bench Press
+    expect(find.text('Flat Bench Press'), findsOneWidget);
+    expect(find.text('Target: 8 × 80 kg'), findsOneWidget);
+    await tester.tap(find.text('LOG SET 1'));
     await tester.pumpAndSettle();
 
+    expect(find.text('8 × 80 ✓'), findsOneWidget);
     await tester.tap(find.byTooltip('Skip Rest'));
     await tester.pumpAndSettle();
-
-    // Verify both sets are listed
-    expect(find.text('#1'), findsOneWidget);
-    expect(find.text('#2'), findsOneWidget);
-    expect(find.text('100.0 kg × 5 reps'), findsOneWidget);
-    expect(find.text('80.0 kg × 8 reps'), findsOneWidget);
 
     await db.close();
   });
@@ -292,71 +290,70 @@ void main() {
     await tester.pumpAndSettle();
 
     // Start workout
-    await tester.tap(find.text('START UPPER BODY FOCUS'));
+    await tester.tap(find.text('Start Workout'));
     await tester.pumpAndSettle();
 
     // Verify first exercise is active
-    expect(find.text('Barbell Overhead Press'), findsWidgets);
-    expect(find.text('Deadlift'), findsOneWidget);
-    expect(find.text('LOG SET (50.0 kg × 5)'), findsOneWidget);
+    expect(find.text('Barbell Overhead Press'), findsOneWidget);
+    expect(find.text('Target: 5 × 50 kg'), findsOneWidget);
+    expect(find.text('LOG SET 1'), findsOneWidget);
 
     // 1. Log set 1 of OHP (1/2 sets)
-    await tester.tap(find.text('LOG SET (50.0 kg × 5)'));
+    await tester.tap(find.text('LOG SET 1'));
     await tester.pumpAndSettle();
 
-    // Rest timer starts, exercise is still OHP (1/2 done)
-    expect(find.text('REST TIMER'), findsOneWidget);
+    // Rest timer starts, exercise advances to Set 2 of 2
+    expect(find.text('Rest Timer'), findsOneWidget);
     await tester.tap(find.byTooltip('Skip Rest'));
     await tester.pumpAndSettle();
 
-    expect(find.text('LOG SET (50.0 kg × 5)'), findsOneWidget);
+    expect(find.text('LOG SET 2'), findsOneWidget);
 
     // 2. Log set 2 of OHP (2/2 sets - completed!)
-    await tester.tap(find.text('LOG SET (50.0 kg × 5)'));
+    await tester.tap(find.text('LOG SET 2'));
     await tester.pumpAndSettle();
 
     // Rest timer starts automatically
-    expect(find.text('REST TIMER'), findsOneWidget);
+    expect(find.text('Rest Timer'), findsOneWidget);
     await tester.tap(find.byTooltip('Skip Rest'));
     await tester.pumpAndSettle();
 
     // Verify automatic advancement to Deadlift!
-    // ThumbZonePad should now show Deadlift's target load (120.0 kg x 5)
-    expect(find.text('LOG SET (120.0 kg × 5)'), findsOneWidget);
+    expect(find.text('Deadlift'), findsOneWidget);
+    expect(find.text('Target: 5 × 120 kg'), findsOneWidget);
+    expect(find.text('LOG SET 1'), findsOneWidget);
 
-    // If athlete taps back on Barbell Overhead Press chip:
-    await tester.tap(find.text('Barbell Overhead Press').first);
+    // If athlete goes back via previous button (<):
+    await tester.tap(find.byTooltip('Previous exercise'));
     await tester.pumpAndSettle();
 
-    // It should display ExerciseCompletedPad, NOT ThumbZonePad!
-    expect(find.text('BARBELL OVERHEAD PRESS COMPLETED (2/2)'), findsOneWidget);
-    expect(find.text('NEXT: DEADLIFT'), findsOneWidget);
-    expect(find.text('LOG SET (50.0 kg × 5)'), findsNothing);
+    // Completed exercise shows "COMPLETED · 2 OF 2" and CTA "NEXT EXERCISE"
+    expect(find.text('COMPLETED · 2 OF 2'), findsOneWidget);
+    expect(find.text('NEXT EXERCISE'), findsOneWidget);
 
-    // Tapping "NEXT: DEADLIFT" returns to Deadlift
-    await tester.tap(find.text('NEXT: DEADLIFT'));
+    // Tapping "NEXT EXERCISE" returns to Deadlift
+    await tester.tap(find.text('NEXT EXERCISE'));
     await tester.pumpAndSettle();
-    expect(find.text('LOG SET (120.0 kg × 5)'), findsOneWidget);
+    expect(find.text('Deadlift'), findsOneWidget);
+    expect(find.text('Target: 5 × 120 kg'), findsOneWidget);
 
     // 3. Log set 1 of Deadlift
-    await tester.tap(find.text('LOG SET (120.0 kg × 5)'));
+    await tester.tap(find.text('LOG SET 1'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Skip Rest'));
     await tester.pumpAndSettle();
 
     // 4. Log set 2 of Deadlift (Final set of the whole workout!)
-    await tester.tap(find.text('LOG SET (120.0 kg × 5)'));
+    await tester.tap(find.text('LOG SET 2'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Skip Rest'));
     await tester.pumpAndSettle();
 
-    // All exercises are done!
-    // Should display ExerciseCompletedPad with "ALL EXERCISES COMPLETED!"
-    expect(find.text('ALL EXERCISES COMPLETED!'), findsOneWidget);
-    expect(find.text('REVIEW & FINISH WORKOUT'), findsOneWidget);
+    // All exercises are done! CTA becomes FINISH WORKOUT
+    expect(find.text('FINISH WORKOUT'), findsOneWidget);
 
-    // Tapping "REVIEW & FINISH WORKOUT" opens the summary dialog
-    await tester.tap(find.text('REVIEW & FINISH WORKOUT'));
+    // Tapping "FINISH WORKOUT" opens the summary dialog
+    await tester.tap(find.text('FINISH WORKOUT'));
     await tester.pumpAndSettle();
 
     expect(find.text('Finish Workout?'), findsOneWidget);
@@ -367,8 +364,8 @@ void main() {
     await tester.tap(find.text('Complete'));
     await tester.pumpAndSettle();
 
-    // UI returns to ready state
-    expect(find.text('Ready to Train?'), findsOneWidget);
+    // UI returns to Home state
+    expect(find.text("TODAY'S WORKOUT"), findsOneWidget);
 
     await db.close();
   });

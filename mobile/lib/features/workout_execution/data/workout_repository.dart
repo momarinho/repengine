@@ -321,6 +321,66 @@ class WorkoutRepository {
     return double.tryParse(cleaned) ?? fallback;
   }
 
+  /// Returns completed set logs from the most recent prior session matching [blockClientId]
+  /// (scoped to [sectionId]/[sectionTitle] when available).
+  Future<List<WorkoutSetLogData>> getPreviousSessionLogsForBlock(
+    String blockClientId, {
+    String? sectionId,
+    String? sectionTitle,
+    String? excludeSessionClientId,
+  }) async {
+    if ((sectionId != null && sectionId.isNotEmpty) ||
+        (sectionTitle != null && sectionTitle.isNotEmpty)) {
+      final pastSessionsQuery = _db.select(_db.workoutSessionsTable)
+        ..where((s) {
+          var expr = s.status.isNotValue('active');
+          if (excludeSessionClientId != null && excludeSessionClientId.isNotEmpty) {
+            expr = expr & s.clientId.isNotValue(excludeSessionClientId);
+          }
+          if (sectionId != null && sectionId.isNotEmpty) {
+            expr = expr &
+                (s.sectionId.equals(sectionId) |
+                    (sectionTitle != null && sectionTitle.isNotEmpty
+                        ? s.sectionTitle.equals(sectionTitle)
+                        : const Constant(false)));
+          } else if (sectionTitle != null && sectionTitle.isNotEmpty) {
+            expr = expr & s.sectionTitle.equals(sectionTitle);
+          }
+          return expr;
+        })
+        ..orderBy([(s) => OrderingTerm.desc(s.startedAt), (s) => OrderingTerm.desc(s.id)]);
+
+      final pastSessions = await pastSessionsQuery.get();
+      for (final pastSession in pastSessions) {
+        final sessionLogs = await (_db.select(_db.workoutSetLogsTable)
+              ..where((t) =>
+                  t.sessionClientId.equals(pastSession.clientId) &
+                  t.blockClientId.equals(blockClientId) &
+                  t.completed.equals(true))
+              ..orderBy([(t) => OrderingTerm.asc(t.setIndex)]))
+            .get();
+        if (sessionLogs.isNotEmpty) return sessionLogs;
+      }
+      return [];
+    }
+
+    final allHistoricalLogs = await (_db.select(_db.workoutSetLogsTable)
+          ..where((t) => t.blockClientId.equals(blockClientId) & t.completed.equals(true))
+          ..orderBy([(t) => OrderingTerm.desc(t.createdAt)]))
+        .get();
+
+    final pastLogs = (excludeSessionClientId != null && excludeSessionClientId.isNotEmpty)
+        ? allHistoricalLogs.where((l) => l.sessionClientId != excludeSessionClientId).toList()
+        : allHistoricalLogs;
+
+    if (pastLogs.isEmpty) return [];
+    final lastSessionClientId = pastLogs.first.sessionClientId;
+    return pastLogs
+        .where((l) => l.sessionClientId == lastSessionClientId)
+        .toList()
+      ..sort((a, b) => a.setIndex.compareTo(b.setIndex));
+  }
+
   /// Dynamically computes recommended load and repetitions for the next set in the block,
   /// strictly scoped to the active Day/Section to isolate progression curves across workout days.
   Future<ProgressionSuggestion> getSuggestedProgressionForBlock(
@@ -395,69 +455,12 @@ class WorkoutRepository {
     }
 
     // 2. Query historical completed sessions STRICTLY SCOPED to this Day / Section
-    final effectiveSectionId = sectionId ?? activeSession?.sectionId;
-    final effectiveSectionTitle = sectionTitle ?? activeSession?.sectionTitle;
-
-    List<WorkoutSetLogData> lastSessionLogs = [];
-
-    if ((effectiveSectionId != null && effectiveSectionId.isNotEmpty) ||
-        (effectiveSectionTitle != null && effectiveSectionTitle.isNotEmpty)) {
-      final pastSessionsQuery = _db.select(_db.workoutSessionsTable)
-        ..where((s) {
-          var expr = s.status.isNotValue('active');
-          if (activeSession != null) {
-            expr = expr & s.clientId.isNotValue(activeSession.clientId);
-          }
-          if (effectiveSectionId != null && effectiveSectionId.isNotEmpty) {
-            expr = expr &
-                (s.sectionId.equals(effectiveSectionId) |
-                    (effectiveSectionTitle != null && effectiveSectionTitle.isNotEmpty
-                        ? s.sectionTitle.equals(effectiveSectionTitle)
-                        : const Constant(false)));
-          } else if (effectiveSectionTitle != null && effectiveSectionTitle.isNotEmpty) {
-            expr = expr & s.sectionTitle.equals(effectiveSectionTitle);
-          }
-          return expr;
-        })
-        ..orderBy([(s) => OrderingTerm.desc(s.startedAt), (s) => OrderingTerm.desc(s.id)]);
-
-      final pastSessions = await pastSessionsQuery.get();
-
-      for (final pastSession in pastSessions) {
-        final sessionLogs = await (_db.select(_db.workoutSetLogsTable)
-              ..where((t) =>
-                  t.sessionClientId.equals(pastSession.clientId) &
-                  t.blockClientId.equals(blockClientId) &
-                  t.completed.equals(true))
-              ..orderBy([(t) => OrderingTerm.asc(t.setIndex)]))
-            .get();
-        if (sessionLogs.isNotEmpty) {
-          lastSessionLogs = sessionLogs;
-          break; // Found the most recent matching Day/Section session
-        }
-      }
-    } else {
-      // Fallback for tests or workflows with unsectioned logs
-      final allHistoricalLogs = await (_db.select(_db.workoutSetLogsTable)
-            ..where((t) =>
-                t.blockClientId.equals(blockClientId) &
-                t.completed.equals(true))
-            ..orderBy([(t) => OrderingTerm.desc(t.createdAt)]))
-          .get();
-
-      final pastLogs = activeSession != null
-          ? allHistoricalLogs
-              .where((l) => l.sessionClientId != activeSession.clientId)
-              .toList()
-          : allHistoricalLogs;
-
-      if (pastLogs.isNotEmpty) {
-        final lastSessionClientId = pastLogs.first.sessionClientId;
-        lastSessionLogs = pastLogs
-            .where((l) => l.sessionClientId == lastSessionClientId)
-            .toList();
-      }
-    }
+    final lastSessionLogs = await getPreviousSessionLogsForBlock(
+      blockClientId,
+      sectionId: sectionId ?? activeSession?.sectionId,
+      sectionTitle: sectionTitle ?? activeSession?.sectionTitle,
+      excludeSessionClientId: activeSession?.clientId,
+    );
 
     // 3. If no historical logs found for this Day/Section, check progression state or fallback
     if (lastSessionLogs.isEmpty) {

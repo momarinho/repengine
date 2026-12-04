@@ -35,54 +35,41 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 1. Initial empty state
-    expect(find.text('Ready to Train?'), findsOneWidget);
-    expect(find.text('START WORKOUT A (GZCLP HYBRID)'), findsOneWidget);
+    // 1. Initial Home dashboard + 3-tab navigation (Workout, History, Settings)
+    expect(find.text("TODAY'S WORKOUT"), findsOneWidget);
+    expect(find.text('Start Workout'), findsOneWidget);
+
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('RepEngine Web Account'), findsOneWidget);
+    expect(find.text('API Endpoint (VPS / LAN)'), findsOneWidget);
+
+    await tester.tap(find.text('Workout'));
+    await tester.pumpAndSettle();
 
     // 2. Start workout
-    await tester.ensureVisible(find.text('START WORKOUT A (GZCLP HYBRID)'));
-    await tester.tap(find.text('START WORKOUT A (GZCLP HYBRID)'));
+    await tester.tap(find.text('Start Workout'));
     await tester.pumpAndSettle();
 
-    // 3. Verify active HUD appeared
-    expect(find.text('ACTIVE SESSION'), findsOneWidget);
-    expect(find.text('Workout A (GZCLP Hybrid)'), findsOneWidget);
-    expect(find.text('No completed sets yet.'), findsOneWidget);
+    // 3. Verify active Player appeared with Comparative Set Matrix
+    expect(find.text('SET 1 OF 5'), findsOneWidget);
+    expect(find.text('Barbell Back Squat'), findsOneWidget);
+    expect(find.text('Current'), findsOneWidget);
 
     // 4. Complete a set
-    expect(find.text('LOG SET (100.0 kg × 5)'), findsOneWidget);
-    await tester.tap(find.text('LOG SET (100.0 kg × 5)'));
+    expect(find.text('LOG SET 1'), findsOneWidget);
+    await tester.tap(find.text('LOG SET 1'));
     await tester.pumpAndSettle();
 
-    // 5. Verify set log card was added to list and rest timer opened
-    expect(find.text('#1'), findsOneWidget);
-    expect(find.text('100.0 kg × 5 reps'), findsOneWidget);
-    expect(find.text('REST TIMER'), findsOneWidget);
+    // 5. Verify set logged inside matrix and floating rest timer opened
+    expect(find.text('5 × 100 ✓'), findsOneWidget);
+    expect(find.text('Rest Timer'), findsOneWidget);
 
     // Skip rest timer to cancel periodic ticker
     await tester.tap(find.byTooltip('Skip Rest'));
     await tester.pumpAndSettle();
 
-    // 6. Open DebugSettingsDrawer via action icon
-    await tester.tap(find.byTooltip('Diagnostics & Network'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Diagnostics & Network'), findsOneWidget);
-    expect(find.text('RepEngine Web Account'), findsOneWidget);
-    expect(find.text('API Endpoint (VPS / LAN)'), findsOneWidget);
-    await tester.drag(find.byType(ListView).last, const Offset(0, -350));
-    await tester.pumpAndSettle();
-    expect(find.text('Simulate Gym / Offline Mode'), findsOneWidget);
-    expect(find.text('Cloud Synchronization'), findsOneWidget);
-    await tester.drag(find.byType(ListView).last, const Offset(0, -300));
-    await tester.pumpAndSettle();
-    expect(find.text('SQLite Queue (SyncQueueTable)'), findsOneWidget);
-
-    // Close Drawer
-    await tester.tap(find.byIcon(Icons.close));
-    await tester.pumpAndSettle();
-
-    // 7. Click Finish and verify WorkoutSummaryDialog opens
+    // 6. Click Finish and verify WorkoutSummaryDialog opens
     await tester.tap(find.text('Finish'));
     await tester.pumpAndSettle();
 
@@ -95,8 +82,8 @@ void main() {
     await tester.tap(find.text('Complete'));
     await tester.pumpAndSettle();
 
-    // 8. Return to initial empty state
-    expect(find.text('Ready to Train?'), findsOneWidget);
+    // 7. Return to Home state
+    expect(find.text("TODAY'S WORKOUT"), findsOneWidget);
 
     await db.close();
   });
@@ -121,15 +108,14 @@ void main() {
     await tester.pumpAndSettle();
 
     // 1. Start workout
-    await tester.ensureVisible(find.text('START WORKOUT A (GZCLP HYBRID)'));
-    await tester.tap(find.text('START WORKOUT A (GZCLP HYBRID)'));
+    await tester.tap(find.text('Start Workout'));
     await tester.pumpAndSettle();
 
-    expect(find.text('ACTIVE SESSION'), findsOneWidget);
+    expect(find.text('SET 1 OF 5'), findsOneWidget);
     expect(find.byTooltip('Abandon Workout'), findsOneWidget);
 
     // 2. Log a set
-    await tester.tap(find.text('LOG SET (100.0 kg × 5)'));
+    await tester.tap(find.text('LOG SET 1'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Skip Rest'));
     await tester.pumpAndSettle();
@@ -150,7 +136,7 @@ void main() {
     await tester.tap(find.text('Keep Training'));
     await tester.pumpAndSettle();
 
-    expect(find.text('ACTIVE SESSION'), findsOneWidget);
+    expect(find.text('SET 2 OF 5'), findsOneWidget);
 
     // 5. Tap Abandon again and confirm abandonment
     await tester.tap(find.byTooltip('Abandon Workout'));
@@ -160,8 +146,8 @@ void main() {
     await tester.tap(find.widgetWithText(ElevatedButton, 'Abandon'));
     await tester.pumpAndSettle();
 
-    // 6. UI returns to idle/ready state
-    expect(find.text('Ready to Train?'), findsOneWidget);
+    // 6. UI returns to Home state
+    expect(find.text("TODAY'S WORKOUT"), findsOneWidget);
 
     // 7. Verify all traces purged from SQLite
     final sessions = await db.select(db.workoutSessionsTable).get();
@@ -196,8 +182,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // 1. Start workout
-    await tester.ensureVisible(find.text('START WORKOUT A (GZCLP HYBRID)'));
-    await tester.tap(find.text('START WORKOUT A (GZCLP HYBRID)'));
+    await tester.tap(find.text('Start Workout'));
     await tester.pumpAndSettle();
 
     // 2. Open finish summary dialog
@@ -211,8 +196,8 @@ void main() {
     await tester.tap(find.text('Discard Workout'));
     await tester.pumpAndSettle();
 
-    // 4. UI returns to idle state and database is clean
-    expect(find.text('Ready to Train?'), findsOneWidget);
+    // 4. UI returns to Home state and database is clean
+    expect(find.text("TODAY'S WORKOUT"), findsOneWidget);
 
     final sessions = await db.select(db.workoutSessionsTable).get();
     expect(sessions, isEmpty);

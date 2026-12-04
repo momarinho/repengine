@@ -12,43 +12,54 @@ class WorkoutHistoryScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final completedSessionsAsync = ref.watch(completedSessionsStreamProvider);
-
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
         title: const Text('Workout History'),
         elevation: 0,
       ),
-      body: completedSessionsAsync.when(
-        loading: () => const Center(
-          child: CircularProgressIndicator(color: AppColors.primary),
-        ),
-        error: (err, _) => Center(
-          child: Text(
-            'Error loading history: $err',
-            style: const TextStyle(color: AppColors.error),
-          ),
-        ),
-        data: (sessions) {
-          if (sessions.isEmpty) {
-            return const _EmptyHistoryView();
-          }
+      body: const WorkoutHistoryContent(),
+    );
+  }
+}
 
-          return ListView.separated(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-            itemCount: sessions.length + 1, // 1 for header summary
-            separatorBuilder: (_, index) => SizedBox(height: index == 0 ? 12 : 12),
-            itemBuilder: (context, index) {
-              if (index == 0) {
-                return _HistoryHeaderSummary(sessionCount: sessions.length);
-              }
-              final session = sessions[index - 1];
-              return _HistorySessionCard(session: session);
-            },
-          );
-        },
+/// Reusable scrollable history body used both in [WorkoutHistoryScreen] and the
+/// Home History tab.
+class WorkoutHistoryContent extends ConsumerWidget {
+  const WorkoutHistoryContent({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final completedSessionsAsync = ref.watch(completedSessionsStreamProvider);
+
+    return completedSessionsAsync.when(
+      loading: () => const Center(
+        child: CircularProgressIndicator(color: AppColors.primary),
       ),
+      error: (err, _) => Center(
+        child: Text(
+          'Error loading history: $err',
+          style: const TextStyle(color: AppColors.error),
+        ),
+      ),
+      data: (sessions) {
+        if (sessions.isEmpty) {
+          return const _EmptyHistoryView();
+        }
+
+        return ListView.separated(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+          itemCount: sessions.length + 1,
+          separatorBuilder: (_, index) => SizedBox(height: index == 0 ? 12 : 12),
+          itemBuilder: (context, index) {
+            if (index == 0) {
+              return _HistoryHeaderSummary(sessionCount: sessions.length);
+            }
+            final session = sessions[index - 1];
+            return _HistorySessionCard(session: session);
+          },
+        );
+      },
     );
   }
 }

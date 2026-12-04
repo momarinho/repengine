@@ -133,6 +133,29 @@ final selectedRoutineIdProvider = StateProvider<int?>((ref) => null);
 /// Currently selected section/day ID on the dashboard
 final selectedSectionIdProvider = StateProvider<String?>((ref) => null);
 
+/// Selected tab index on the Home shell (0 = Workout, 1 = History, 2 = Settings)
+final homeTabIndexProvider = StateProvider<int>((ref) => 0);
+
+/// Fetches the previous session's set logs for a given exercise block (used in the set matrix).
+final previousBlockLogsProvider = FutureProvider.family<
+    List<WorkoutSetLogData>,
+    ({
+      String blockClientId,
+      String? sectionId,
+      String? sectionTitle,
+      String excludeSessionClientId,
+    })>(
+  (ref, params) async {
+    final repo = ref.watch(workoutRepositoryProvider);
+    return repo.getPreviousSessionLogsForBlock(
+      params.blockClientId,
+      sectionId: params.sectionId,
+      sectionTitle: params.sectionTitle,
+      excludeSessionClientId: params.excludeSessionClientId,
+    );
+  },
+);
+
 /// Currently selected exercise index in active workout session
 final activeExerciseIndexProvider = StateProvider<int>((ref) => 0);
 

@@ -11,14 +11,70 @@ import '../../../auth/domain/auth_state.dart';
 import '../../../sync/application/sync_engine.dart';
 import '../../controller/workout_execution_controller.dart';
 
-class DebugSettingsDrawer extends ConsumerStatefulWidget {
+class DebugSettingsDrawer extends StatelessWidget {
   const DebugSettingsDrawer({super.key});
 
   @override
-  ConsumerState<DebugSettingsDrawer> createState() => _DebugSettingsDrawerState();
+  Widget build(BuildContext context) {
+    return Drawer(
+      backgroundColor: AppColors.surface,
+      width: MediaQuery.of(context).size.width * 0.88,
+      child: SafeArea(
+        child: Column(
+          children: [
+            // Header
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(Icons.hub_outlined, color: AppColors.primary, size: 20),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Diagnostics & Network', style: AppTypography.titleMedium),
+                        Text(
+                          'Local Sync (PC ↔ Mobile)',
+                          style: AppTypography.labelSmall.copyWith(color: AppColors.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, color: AppColors.onSurfaceVariant),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(color: AppColors.outlineVariant, height: 1),
+            const Expanded(child: DiagnosticsSettingsListView()),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
-class _DebugSettingsDrawerState extends ConsumerState<DebugSettingsDrawer> {
+/// Reusable settings, auth, host discovery, and sync queue inspector body
+/// shared between [DebugSettingsDrawer] and the Settings home tab.
+class DiagnosticsSettingsListView extends ConsumerStatefulWidget {
+  const DiagnosticsSettingsListView({super.key});
+
+  @override
+  ConsumerState<DiagnosticsSettingsListView> createState() =>
+      _DiagnosticsSettingsListViewState();
+}
+
+class _DiagnosticsSettingsListViewState extends ConsumerState<DiagnosticsSettingsListView> {
   late final TextEditingController _hostController;
   late final TextEditingController _emailController;
   late final TextEditingController _passwordController;
@@ -91,80 +147,32 @@ class _DebugSettingsDrawerState extends ConsumerState<DebugSettingsDrawer> {
     final syncState = ref.watch(syncEngineProvider);
     final authState = ref.watch(authStateProvider);
 
-    return Drawer(
-      backgroundColor: AppColors.surface,
-      width: MediaQuery.of(context).size.width * 0.88,
-      child: SafeArea(
-        child: Column(
-          children: [
-            // Header
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: AppColors.surfaceContainerHigh,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(Icons.hub_outlined, color: AppColors.primary, size: 20),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Diagnostics & Network', style: AppTypography.titleMedium),
-                        Text(
-                          'Local Sync (PC ↔ Mobile)',
-                          style: AppTypography.labelSmall.copyWith(color: AppColors.onSurfaceVariant),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close, color: AppColors.onSurfaceVariant),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-            ),
-            const Divider(color: AppColors.outlineVariant, height: 1),
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        // 1. CONNECTION STATUS CARD
+        _buildConnectionStatusCard(health),
+        const SizedBox(height: 16),
 
-            // Scrollable Content
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  // 1. CONNECTION STATUS CARD
-                  _buildConnectionStatusCard(health),
-                  const SizedBox(height: 16),
+        // 2. ATHLETE ACCOUNT (WEB LOGIN)
+        _buildAthleteAccountCard(authState, health),
+        const SizedBox(height: 16),
 
-                  // 2. ATHLETE ACCOUNT (WEB LOGIN)
-                  _buildAthleteAccountCard(authState, health),
-                  const SizedBox(height: 16),
+        // 3. HOST CONFIGURATION
+        _buildHostConfigCard(currentHost),
+        const SizedBox(height: 16),
 
-                  // 3. HOST CONFIGURATION
-                  _buildHostConfigCard(currentHost),
-                  const SizedBox(height: 16),
+        // 4. GYM MODE (OFFLINE SIMULATION)
+        _buildOfflineSimulationCard(hostNotifier),
+        const SizedBox(height: 16),
 
-                  // 5. GYM MODE (OFFLINE SIMULATION)
-                  _buildOfflineSimulationCard(hostNotifier),
-                  const SizedBox(height: 16),
+        // 5. TWO-PHASE SYNC (PUSH & PULL)
+        _buildSyncActionCard(syncState, health),
+        const SizedBox(height: 20),
 
-                  // 6. TWO-PHASE SYNC (PUSH & PULL)
-                  _buildSyncActionCard(syncState, health),
-                  const SizedBox(height: 20),
-
-                  // 7. DRIFT QUEUE INSPECTOR (SyncQueueTable)
-                  _buildSyncQueueInspector(syncQueueAsync),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+        // 6. DRIFT QUEUE INSPECTOR (SyncQueueTable)
+        _buildSyncQueueInspector(syncQueueAsync),
+      ],
     );
   }
 
