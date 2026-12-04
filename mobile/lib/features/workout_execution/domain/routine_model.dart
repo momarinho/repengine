@@ -86,6 +86,20 @@ class RoutineExercise {
   bool get isSuperset =>
       nodeTypeSlug == 'superset' || (exerciseAName != null && exerciseBName != null);
 
+  bool get isTimed =>
+      nodeTypeSlug == 'exercise_timed' ||
+      (durationSeconds != null && durationSeconds! > 0);
+
+  String get formattedTargetDuration {
+    final sec = durationSeconds ?? 60;
+    if (sec >= 60) {
+      final mins = (sec ~/ 60).toString().padLeft(2, '0');
+      final rem = (sec % 60).toString().padLeft(2, '0');
+      return '$mins:$rem';
+    }
+    return '${sec}s';
+  }
+
   /// Formatted target load string accounting for supersets (e.g. "0 / 35 kg" or "80 kg")
   String get formattedTargetLoad {
     if (isSuperset) {
@@ -102,6 +116,7 @@ class RoutineExercise {
   /// Resolves the concrete numeric target reps for set logging & progressive overload.
   /// Correctly handles rep ranges (e.g. "6-8" -> 6), double progression minimums, and numeric strings.
   int get targetRepCount {
+    if (isTimed) return 1;
     if (progressionMinReps != null && progressionMinReps! > 0) {
       return progressionMinReps!;
     }
@@ -110,6 +125,19 @@ class RoutineExercise {
       return int.tryParse(match.group(0)!) ?? 5;
     }
     return 5;
+  }
+
+  int get targetRepCountB {
+    if (progressionMinRepsB != null && progressionMinRepsB! > 0) {
+      return progressionMinRepsB!;
+    }
+    if (repsB != null) {
+      final match = RegExp(r'\d+').firstMatch(repsB!);
+      if (match != null) {
+        return int.tryParse(match.group(0)!) ?? 5;
+      }
+    }
+    return targetRepCount;
   }
 }
 

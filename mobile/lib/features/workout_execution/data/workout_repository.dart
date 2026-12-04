@@ -330,6 +330,7 @@ class WorkoutRepository {
     double fallbackLoad = 100.0,
     double? fallbackLoadB,
     int fallbackReps = 5,
+    int? fallbackRepsB,
     double loadIncrement = 2.5,
     String? progressionType,
     int? minReps,
@@ -360,13 +361,13 @@ class WorkoutRepository {
       if (currentSessionSets.isNotEmpty) {
         final lastSet = currentSessionSets.first;
         final rawActual = lastSet.actualLoad;
-        final isSuperset = rawActual.contains('/');
+        final isSuperset = rawActual.contains('/') || lastSet.actualReps.contains('/');
         final load = _parseLoadValue(rawActual, fallbackLoad, partIndex: 0);
-        final loadB = isSuperset ? _parseLoadValue(rawActual, 0.0, partIndex: 1) : null;
+        final loadB = isSuperset ? _parseLoadValue(rawActual, fallbackLoadB ?? 0.0, partIndex: 1) : null;
         final reps = int.tryParse(lastSet.actualReps.split('/').first.trim()) ?? effectiveTargetReps;
         final repsB = isSuperset && lastSet.actualReps.contains('/')
-            ? int.tryParse(lastSet.actualReps.split('/')[1].trim())
-            : null;
+            ? (int.tryParse(lastSet.actualReps.split('/')[1].trim()) ?? fallbackRepsB)
+            : fallbackRepsB;
         return ProgressionSuggestion(
           load: load,
           loadB: loadB,
@@ -384,9 +385,10 @@ class WorkoutRepository {
         load: fallbackLoad,
         loadB: fallbackLoadB,
         reps: effectiveTargetReps,
+        repsB: fallbackRepsB,
         reasoning: atEquipmentCap
-            ? 'Prescribed by Graph Engine v2 (Equipment Cap)'
-            : 'Prescribed by Graph Engine v2',
+            ? 'Equipment cap reached'
+            : null,
         isProgressed: false,
         displayText: formattedLoad,
       );

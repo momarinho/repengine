@@ -39,10 +39,15 @@ class WorkoutExecutionScreen extends ConsumerWidget {
     return Scaffold(
       endDrawer: const DebugSettingsDrawer(),
       appBar: AppBar(
+        titleSpacing: 12,
         title: Builder(
           builder: (context) => GestureDetector(
             onDoubleTap: () => Scaffold.of(context).openEndDrawer(),
-            child: const Text('RepEngine HUD'),
+            child: const FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text('RepEngine HUD'),
+            ),
           ),
         ),
         actions: [
@@ -57,13 +62,17 @@ class WorkoutExecutionScreen extends ConsumerWidget {
             ),
           ),
           IconButton(
-            icon: const Icon(Icons.calculate_rounded, size: 21),
+            icon: const Icon(Icons.calculate_rounded, size: 19),
             tooltip: 'Plate Calculator',
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
             onPressed: () => PlateCalculatorSheet.show(context, 100.0),
           ),
           IconButton(
-            icon: const Icon(Icons.history_rounded, size: 22),
+            icon: const Icon(Icons.history_rounded, size: 20),
             tooltip: 'Workout History',
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
             onPressed: () {
               Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => const WorkoutHistoryScreen()),
@@ -73,10 +82,12 @@ class WorkoutExecutionScreen extends ConsumerWidget {
           IconButton(
             icon: Icon(
               authState.isAuthenticated ? Icons.account_circle : Icons.account_circle_outlined,
-              size: 22,
+              size: 20,
               color: authState.isAuthenticated ? AppColors.primary : AppColors.onSurfaceVariant,
             ),
             tooltip: authState.isAuthenticated ? 'Athlete Profile (${authState.email})' : 'Log In / Account',
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
             onPressed: () {
               Navigator.of(context).push(
                 MaterialPageRoute(builder: (_) => const AthleteAuthScreen()),
@@ -85,12 +96,14 @@ class WorkoutExecutionScreen extends ConsumerWidget {
           ),
           Builder(
             builder: (context) => IconButton(
-              icon: const Icon(Icons.tune_rounded, size: 20),
+              icon: const Icon(Icons.tune_rounded, size: 19),
               tooltip: 'Diagnostics & Network',
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
               onPressed: () => Scaffold.of(context).openEndDrawer(),
             ),
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 6),
         ],
       ),
       body: activeSessionAsync.when(
@@ -267,6 +280,7 @@ class WorkoutExecutionScreen extends ConsumerWidget {
               fallbackLoad: currentExercise.targetLoad,
               fallbackLoadB: currentExercise.targetLoadB,
               fallbackReps: currentExercise.targetRepCount,
+              fallbackRepsB: currentExercise.isSuperset ? currentExercise.targetRepCountB : null,
               loadIncrement: currentExercise.progressionIncrement,
               progressionType: currentExercise.progressionType,
               minReps: currentExercise.progressionMinReps,
@@ -275,81 +289,118 @@ class WorkoutExecutionScreen extends ConsumerWidget {
               atEquipmentCap: currentExercise.atEquipmentCap,
               formattedLoad: currentExercise.isSuperset ? currentExercise.formattedTargetLoad : null,
             )),
-          ).value ?? ProgressionSuggestion(load: currentExercise.targetLoad, reps: currentExercise.targetRepCount);
-
-          return ThumbZonePad(
-            key: ValueKey('pad_${session.clientId}_${currentExercise.blockClientId}_${logs.length}_${suggestion.load}'),
-            initialLoad: suggestion.load,
-            initialReps: suggestion.reps,
-            progressionNote: suggestion.reasoning,
-            exerciseName: currentExercise.name,
-            onLogSet: (load, reps, rpe) async {
-              final repo = ref.read(workoutRepositoryProvider);
-              final currentLogs = ref.read(activeSessionLogsStreamProvider(session.clientId)).value ?? [];
-              final nextIndex = currentLogs.length + 1;
-              final logUniqueId = 'log-${DateTime.now().millisecondsSinceEpoch}';
-
-              final effectivePrescribedLoad = currentExercise.isSuperset
-                  ? (suggestion.displayText ?? currentExercise.formattedTargetLoad)
-                  : load.toString();
-              final effectiveActualLoad = currentExercise.isSuperset
-                  ? (suggestion.displayText ?? currentExercise.formattedTargetLoad)
-                  : load.toString();
-              final effectivePrescribedReps = currentExercise.isSuperset
-                  ? currentExercise.reps
-                  : reps.toString();
-              final effectiveActualReps = currentExercise.isSuperset
-                  ? currentExercise.reps
-                  : reps.toString();
-
-              await repo.logSet(
-                clientId: logUniqueId,
-                sessionClientId: session.clientId,
-                blockClientId: currentExercise.blockClientId,
-                nodeTypeSlug: currentExercise.nodeTypeSlug,
-                setIndex: nextIndex,
-                prescribedReps: effectivePrescribedReps,
-                prescribedLoad: effectivePrescribedLoad,
-                actualReps: effectiveActualReps,
-                actualLoad: effectiveActualLoad,
-                actualRpe: rpe?.toString() ?? '',
-                completed: true,
-                createdAt: DateTime.now().toUtc(),
+          ).value ??
+              ProgressionSuggestion(
+                load: currentExercise.targetLoad,
+                loadB: currentExercise.targetLoadB,
+                reps: currentExercise.targetRepCount,
+                repsB: currentExercise.isSuperset ? currentExercise.targetRepCountB : null,
               );
 
-              // 1. Automatically start prescribed rest interval
-              if (currentExercise.restSeconds > 0) {
-                ref.read(restTimerProvider.notifier).start(seconds: currentExercise.restSeconds);
-              }
+          Future<void> handleLoggedSet({
+            required String prescribedReps,
+            required String prescribedLoad,
+            required String actualReps,
+            required String actualLoad,
+            double? rpe,
+          }) async {
+            final repo = ref.read(workoutRepositoryProvider);
+            final currentLogs =
+                ref.read(activeSessionLogsStreamProvider(session.clientId)).value ?? [];
+            final nextIndex = currentLogs.length + 1;
+            final logUniqueId = 'log-${DateTime.now().millisecondsSinceEpoch}';
 
-              // 2. Automatically advance to next exercise if this was the last set!
-              final newDoneSets = completedSetsCount + 1;
-              if (newDoneSets >= totalSets) {
-                int nextTargetIndex = -1;
-                for (var i = activeExIndex + 1; i < exercises.length; i++) {
-                  final exDone = currentLogs.where((l) => l.blockClientId == exercises[i].blockClientId).length;
+            await repo.logSet(
+              clientId: logUniqueId,
+              sessionClientId: session.clientId,
+              blockClientId: currentExercise.blockClientId,
+              nodeTypeSlug: currentExercise.nodeTypeSlug,
+              setIndex: nextIndex,
+              prescribedReps: prescribedReps,
+              prescribedLoad: prescribedLoad,
+              actualReps: actualReps,
+              actualLoad: actualLoad,
+              actualRpe: rpe?.toString() ?? '',
+              completed: true,
+              createdAt: DateTime.now().toUtc(),
+            );
+
+            if (currentExercise.restSeconds > 0) {
+              ref.read(restTimerProvider.notifier).start(seconds: currentExercise.restSeconds);
+            }
+
+            final newDoneSets = completedSetsCount + 1;
+            if (newDoneSets >= totalSets) {
+              int nextTargetIndex = -1;
+              for (var i = activeExIndex + 1; i < exercises.length; i++) {
+                final exDone =
+                    currentLogs.where((l) => l.blockClientId == exercises[i].blockClientId).length;
+                final exTotal = exercises[i].sets > 0 ? exercises[i].sets : 3;
+                if (exDone < exTotal) {
+                  nextTargetIndex = i;
+                  break;
+                }
+              }
+              if (nextTargetIndex == -1) {
+                for (var i = 0; i < activeExIndex; i++) {
+                  final exDone =
+                      currentLogs.where((l) => l.blockClientId == exercises[i].blockClientId).length;
                   final exTotal = exercises[i].sets > 0 ? exercises[i].sets : 3;
                   if (exDone < exTotal) {
                     nextTargetIndex = i;
                     break;
                   }
                 }
-                if (nextTargetIndex == -1) {
-                  for (var i = 0; i < activeExIndex; i++) {
-                    final exDone = currentLogs.where((l) => l.blockClientId == exercises[i].blockClientId).length;
-                    final exTotal = exercises[i].sets > 0 ? exercises[i].sets : 3;
-                    if (exDone < exTotal) {
-                      nextTargetIndex = i;
-                      break;
-                    }
-                  }
-                }
-
-                if (nextTargetIndex != -1) {
-                  ref.read(activeExerciseIndexProvider.notifier).state = nextTargetIndex;
-                }
               }
-            },
+              if (nextTargetIndex != -1) {
+                ref.read(activeExerciseIndexProvider.notifier).state = nextTargetIndex;
+              }
+            }
+          }
+
+          String fmtLoadNum(double v) =>
+              v % 1 == 0 ? v.toInt().toString() : v.toStringAsFixed(1);
+
+          return ThumbZonePad(
+            key: ValueKey(
+              'pad_${session.clientId}_${currentExercise.blockClientId}_${logs.length}_${suggestion.load}_${suggestion.loadB}',
+            ),
+            showHeader: false,
+            isTimed: currentExercise.isTimed,
+            initialDurationSeconds: currentExercise.durationSeconds ?? 60,
+            isSuperset: currentExercise.isSuperset,
+            exerciseAName: currentExercise.exerciseAName,
+            exerciseBName: currentExercise.exerciseBName,
+            initialLoad: suggestion.load,
+            initialLoadB: suggestion.loadB ?? currentExercise.targetLoadB,
+            initialReps: suggestion.reps,
+            initialRepsB: suggestion.repsB ??
+                (currentExercise.isSuperset ? currentExercise.targetRepCountB : null),
+            progressionNote: suggestion.isProgressed
+                ? suggestion.reasoning
+                : (currentExercise.atEquipmentCap ? 'Equipment cap reached' : null),
+            exerciseName: currentExercise.name,
+            onLogTimed: (durationSec) => handleLoggedSet(
+              prescribedReps: '${currentExercise.durationSeconds ?? 60}s',
+              prescribedLoad: '0',
+              actualReps: '${durationSec}s',
+              actualLoad: '0',
+              rpe: null,
+            ),
+            onLogSuperset: (loadA, loadB, repsA, repsB, rpe) => handleLoggedSet(
+              prescribedReps: currentExercise.reps,
+              prescribedLoad: suggestion.displayText ?? currentExercise.formattedTargetLoad,
+              actualReps: '$repsA / $repsB',
+              actualLoad: '${fmtLoadNum(loadA)} / ${fmtLoadNum(loadB)} kg',
+              rpe: rpe,
+            ),
+            onLogSet: (load, reps, rpe) => handleLoggedSet(
+              prescribedReps: reps.toString(),
+              prescribedLoad: load.toString(),
+              actualReps: reps.toString(),
+              actualLoad: load.toString(),
+              rpe: rpe,
+            ),
           );
         },
         orElse: () => null,
@@ -439,6 +490,7 @@ class _ActiveSessionContent extends ConsumerWidget {
         fallbackLoad: currentExercise.targetLoad,
         fallbackLoadB: currentExercise.targetLoadB,
         fallbackReps: currentExercise.targetRepCount,
+        fallbackRepsB: currentExercise.isSuperset ? currentExercise.targetRepCountB : null,
         loadIncrement: currentExercise.progressionIncrement,
         progressionType: currentExercise.progressionType,
         minReps: currentExercise.progressionMinReps,
@@ -759,45 +811,64 @@ class _ActiveSessionContent extends ConsumerWidget {
                         ),
                       ),
                       const SizedBox(width: 24),
-                      Text(
-                        'TARGET ',
-                        style: AppTypography.labelSmall.copyWith(
-                          color: AppColors.onSurfaceVariant,
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
+                      if (currentExercise.isTimed) ...[
+                        Text(
+                          'DURATION ',
+                          style: AppTypography.labelSmall.copyWith(
+                            color: AppColors.onSurfaceVariant,
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
-                      ),
-                      Text(
-                        currentExercise.isSuperset
-                            ? currentExercise.reps
-                            : (currentExercise.progressionType == 'double'
-                                ? '${suggestion?.reps ?? currentExercise.targetRepCount} reps (${currentExercise.reps})'
-                                : '${suggestion?.reps ?? currentExercise.reps} reps'),
-                        style: AppTypography.titleMedium.copyWith(
-                          fontSize: 15,
-                          color: AppColors.onBackground,
-                          fontWeight: FontWeight.bold,
+                        Text(
+                          '${currentExercise.formattedTargetDuration} (${currentExercise.durationSeconds ?? 60}s)',
+                          style: AppTypography.titleMedium.copyWith(
+                            fontSize: 15,
+                            color: AppColors.onBackground,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 24),
-                      Text(
-                        'LOAD ',
-                        style: AppTypography.labelSmall.copyWith(
-                          color: AppColors.onSurfaceVariant,
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
+                      ] else ...[
+                        Text(
+                          'TARGET ',
+                          style: AppTypography.labelSmall.copyWith(
+                            color: AppColors.onSurfaceVariant,
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
-                      ),
-                      Text(
-                        currentExercise.isSuperset
-                            ? (suggestion?.formattedLoad ?? currentExercise.formattedTargetLoad)
-                            : '${(suggestion?.load ?? currentExercise.targetLoad).toStringAsFixed((suggestion?.load ?? currentExercise.targetLoad) % 1 == 0 ? 0 : 1)} kg',
-                        style: AppTypography.titleMedium.copyWith(
-                          fontSize: 15,
-                          color: AppColors.onBackground,
-                          fontWeight: FontWeight.bold,
+                        Text(
+                          currentExercise.isSuperset
+                              ? currentExercise.reps
+                              : (currentExercise.progressionType == 'double'
+                                  ? '${suggestion?.reps ?? currentExercise.targetRepCount} reps (${currentExercise.reps})'
+                                  : '${suggestion?.reps ?? currentExercise.reps} reps'),
+                          style: AppTypography.titleMedium.copyWith(
+                            fontSize: 15,
+                            color: AppColors.onBackground,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
-                      ),
+                        const SizedBox(width: 24),
+                        Text(
+                          'LOAD ',
+                          style: AppTypography.labelSmall.copyWith(
+                            color: AppColors.onSurfaceVariant,
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        Text(
+                          currentExercise.isSuperset
+                              ? (suggestion?.formattedLoad ?? currentExercise.formattedTargetLoad)
+                              : '${(suggestion?.load ?? currentExercise.targetLoad).toStringAsFixed((suggestion?.load ?? currentExercise.targetLoad) % 1 == 0 ? 0 : 1)} kg',
+                          style: AppTypography.titleMedium.copyWith(
+                            fontSize: 15,
+                            color: AppColors.onBackground,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -974,7 +1045,7 @@ class _CloudSyncBadge extends StatelessWidget {
             const Color(0xFFE6C384),
             const Color(0xFFE6C384),
             Icons.offline_bolt_rounded,
-            'Gym Mode ($pendingCount)',
+            '$pendingCount pending',
           );
         }
         return (
@@ -982,7 +1053,7 @@ class _CloudSyncBadge extends StatelessWidget {
           AppColors.outline,
           AppColors.onSurfaceVariant,
           Icons.cloud_off_rounded,
-          'PC Offline',
+          'Offline',
         );
       }
       // Online
@@ -1000,29 +1071,29 @@ class _CloudSyncBadge extends StatelessWidget {
         const Color(0xFFE6C384),
         const Color(0xFFE6C384),
         Icons.cloud_upload_rounded,
-        'Pending ($pendingCount)',
+        '$pendingCount pending',
       );
     }();
 
     return Container(
-      margin: const EdgeInsets.symmetric(vertical: 10),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      margin: const EdgeInsets.symmetric(vertical: 11),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(color: border),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: text),
-          const SizedBox(width: 6),
+          Icon(icon, size: 13, color: text),
+          const SizedBox(width: 4),
           Text(
             label,
             style: AppTypography.labelSmall.copyWith(
               color: text,
               fontWeight: FontWeight.bold,
-              fontSize: 11,
+              fontSize: 10,
             ),
           ),
         ],

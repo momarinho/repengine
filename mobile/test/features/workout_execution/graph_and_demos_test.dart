@@ -7,6 +7,8 @@ import 'package:repengine_mobile/features/workout_execution/domain/exercise_demo
 import 'package:repengine_mobile/features/workout_execution/domain/routine_cycle_info.dart';
 import 'package:repengine_mobile/features/workout_execution/domain/routine_model.dart';
 import 'package:repengine_mobile/features/workout_execution/presentation/widgets/exercise_demo_sheet.dart';
+import 'package:repengine_mobile/features/workout_execution/presentation/widgets/set_log_card.dart';
+import 'package:repengine_mobile/features/workout_execution/presentation/widgets/thumb_zone_pad.dart';
 
 void main() {
   group('Graph Engine v2 Parser & Cycle Tests', () {
@@ -154,6 +156,163 @@ void main() {
       await tester.tap(find.text('B: Barbell Back Squat'));
       await tester.pumpAndSettle();
       expect(find.text('Barbell Back Squat'), findsOneWidget);
+    });
+  });
+
+  group('Timed Exercise & Superset HUD Simplification Tests', () {
+    test('RoutineExercise timed exercises avoid 300 reps bug and format clock', () {
+      const timed = RoutineExercise(
+        blockClientId: 'blk_warmup',
+        nodeTypeSlug: 'exercise_timed',
+        name: 'Dynamic Warm-up & Joint Mobility',
+        reps: '300s',
+        durationSeconds: 300,
+      );
+
+      expect(timed.isTimed, isTrue);
+      expect(timed.targetRepCount, equals(1));
+      expect(timed.formattedTargetDuration, equals('05:00'));
+    });
+
+    testWidgets('ThumbZonePad timed mode hides 1RM/Load/Reps and logs duration', (tester) async {
+      int? loggedDuration;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Scaffold(
+            body: ThumbZonePad(
+              exerciseName: 'Dynamic Warm-up & Joint Mobility',
+              showHeader: false,
+              isTimed: true,
+              initialDurationSeconds: 300,
+              onLogTimed: (dur) => loggedDuration = dur,
+              onLogSet: (_, _, _) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('TIMED EFFORT'), findsOneWidget);
+      expect(find.text('05:00'), findsOneWidget);
+      expect(find.text('LOG TIMED SET (05:00)'), findsOneWidget);
+      expect(find.textContaining('Consensus 1RM'), findsNothing);
+      expect(find.text('LOAD (KG)'), findsNothing);
+
+      await tester.tap(find.text('+30s'));
+      await tester.pumpAndSettle();
+      expect(find.text('LOG TIMED SET (05:30)'), findsOneWidget);
+
+      await tester.tap(find.text('LOG TIMED SET (05:30)'));
+      await tester.pumpAndSettle();
+      expect(loggedDuration, equals(330));
+    });
+
+    testWidgets('ThumbZonePad superset mode edits independent A and B loads/reps', (tester) async {
+      double? loggedA;
+      double? loggedB;
+      int? repsA;
+      int? repsB;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Scaffold(
+            body: ThumbZonePad(
+              exerciseName: 'Chin-Up + Squat',
+              showHeader: false,
+              isSuperset: true,
+              exerciseAName: 'Chin-Up',
+              exerciseBName: 'Squat',
+              initialLoad: 0.0,
+              initialLoadB: 30.0,
+              initialReps: 5,
+              initialRepsB: 8,
+              onLogSuperset: (a, b, rA, rB, _) {
+                loggedA = a;
+                loggedB = b;
+                repsA = rA;
+                repsB = rB;
+              },
+              onLogSet: (_, _, _) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Chin-Up'), findsOneWidget);
+      expect(find.text('Squat'), findsOneWidget);
+      expect(find.text('0 kg'), findsOneWidget);
+      expect(find.text('30 kg'), findsOneWidget);
+      expect(find.text('LOG SET (0/30 kg × 5/8)'), findsOneWidget);
+      expect(find.textContaining('Consensus 1RM'), findsNothing);
+
+      // Increment B load (+2.5 is the second +2.5 button)
+      await tester.tap(find.text('+2.5').last);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('LOG SET (0/32.5 kg × 5/8)'));
+      await tester.pumpAndSettle();
+
+      expect(loggedA, equals(0.0));
+      expect(loggedB, equals(32.5));
+      expect(repsA, equals(5));
+      expect(repsB, equals(8));
+    });
+
+    testWidgets('SetLogCard formats timed and superset logs cleanly without 1RM 0.0 noise', (tester) async {
+      final timedLog = WorkoutSetLogData(
+        id: 1,
+        clientId: 'l1',
+        sessionClientId: 's1',
+        blockClientId: 'b1',
+        nodeTypeSlug: 'exercise_timed',
+        setIndex: 1,
+        actualReps: '300s',
+        actualLoad: '0',
+        actualRpe: '',
+        prescribedReps: '300s',
+        prescribedLoad: '0',
+        completed: true,
+        createdAt: DateTime.now().toUtc(),
+      );
+
+      final supersetLog = WorkoutSetLogData(
+        id: 2,
+        clientId: 'l2',
+        sessionClientId: 's1',
+        blockClientId: 'b2',
+        nodeTypeSlug: 'superset',
+        setIndex: 2,
+        actualReps: '5 / 8',
+        actualLoad: '0 / 32.5 kg',
+        actualRpe: '8.0',
+        prescribedReps: '5-8 / 5-8',
+        prescribedLoad: '0 / 30 kg',
+        completed: true,
+        createdAt: DateTime.now().toUtc(),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Scaffold(
+            body: Column(
+              children: [
+                SetLogCard(log: timedLog),
+                SetLogCard(log: supersetLog),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Duration: 300s'), findsOneWidget);
+      expect(find.text('0 / 32.5 kg × 5 / 8 reps'), findsOneWidget);
+      expect(find.textContaining('1RM: 0.0'), findsNothing);
     });
   });
 }

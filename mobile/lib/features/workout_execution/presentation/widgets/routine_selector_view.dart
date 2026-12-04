@@ -518,6 +518,8 @@ class RoutineSelectorView extends ConsumerWidget {
                   selectedSection.title.toUpperCase().contains('GZCLP')
                       ? 'START WORKOUT A (GZCLP HYBRID)'
                       : 'START ${selectedSection.title.toUpperCase()}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primaryContainer,

@@ -9,14 +9,17 @@ class SetLogCard extends StatelessWidget {
 
   const SetLogCard({super.key, required this.log});
 
+  bool get _isTimed =>
+      log.nodeTypeSlug == 'exercise_timed' || log.actualReps.trim().endsWith('s');
+
   @override
   Widget build(BuildContext context) {
-    // Statistical Consensus 1RM Calculation (repengine_core)
-    final actualLoadNum = double.tryParse(log.actualLoad) ?? 0.0;
-    final actualRepsNum = int.tryParse(log.actualReps) ?? 0;
+    final cleanLoad = log.actualLoad.replaceAll(RegExp(r'\s*kg$', caseSensitive: false), '').trim();
+    final actualLoadNum = double.tryParse(cleanLoad) ?? 0.0;
+    final actualRepsNum = int.tryParse(log.actualReps.trim()) ?? 0;
     final actualRpeNum = double.tryParse(log.actualRpe);
 
-    final oneRmResult = (actualLoadNum > 0 && actualRepsNum > 0)
+    final oneRmResult = (!_isTimed && actualLoadNum > 0 && actualRepsNum > 0)
         ? OneRepMaxCalculator.calculate(
             exerciseName: log.nodeTypeSlug,
             load: actualLoadNum,
@@ -25,9 +28,9 @@ class SetLogCard extends StatelessWidget {
           )
         : null;
 
-    final estimated1RM = oneRmResult != null
-        ? oneRmResult.consensus1RM.toStringAsFixed(1)
-        : actualLoadNum.toStringAsFixed(1);
+    final primaryText = _isTimed
+        ? 'Duration: ${log.actualReps}'
+        : '$cleanLoad kg × ${log.actualReps} reps';
 
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
@@ -39,7 +42,6 @@ class SetLogCard extends StatelessWidget {
       ),
       child: Row(
         children: [
-          // Set number
           Container(
             width: 32,
             height: 32,
@@ -60,53 +62,55 @@ class SetLogCard extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 10),
-          // Load x Reps & 1RM
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '${log.actualLoad} kg × ${log.actualReps} reps',
+                  primaryText,
                   style: AppTypography.titleMedium.copyWith(
                     fontSize: 15,
                     fontWeight: FontWeight.bold,
                     color: AppColors.onSurface,
                   ),
                 ),
-                const SizedBox(height: 3),
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: AppColors.primaryContainer.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        '1RM: $estimated1RM kg',
-                        style: AppTypography.labelSmall.copyWith(
-                          color: AppColors.primary,
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
+                if (oneRmResult != null || (log.actualRpe.isNotEmpty && !_isTimed)) ...[
+                  const SizedBox(height: 3),
+                  Row(
+                    children: [
+                      if (oneRmResult != null) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: AppColors.primaryContainer.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            '1RM: ${oneRmResult.consensus1RM.toStringAsFixed(1)} kg',
+                            style: AppTypography.labelSmall.copyWith(
+                              color: AppColors.primary,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                    if (log.actualRpe.isNotEmpty) ...[
-                      const SizedBox(width: 6),
-                      Text(
-                        '• RPE ${log.actualRpe}',
-                        style: AppTypography.labelSmall.copyWith(
-                          color: AppColors.onSurfaceVariant,
-                          fontSize: 11,
+                      ],
+                      if (log.actualRpe.isNotEmpty && !_isTimed) ...[
+                        if (oneRmResult != null) const SizedBox(width: 6),
+                        Text(
+                          '${oneRmResult != null ? '• ' : ''}RPE ${log.actualRpe}',
+                          style: AppTypography.labelSmall.copyWith(
+                            color: AppColors.onSurfaceVariant,
+                            fontSize: 11,
+                          ),
                         ),
-                      ),
+                      ],
                     ],
-                  ],
-                ),
+                  ),
+                ],
               ],
             ),
           ),
-          // Completion checkmark
           Container(
             padding: const EdgeInsets.all(5),
             decoration: BoxDecoration(
