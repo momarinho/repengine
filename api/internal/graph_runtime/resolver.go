@@ -92,6 +92,7 @@ func ResolveDay(graph *WorkflowGraph, state *GraphState, dayID string) (*Resolve
 
 	// Global equipment caps from start node if defined
 	equipmentCaps := make(map[string]float64)
+	sharedExercises := SharedExerciseNamesInGraph(graph)
 	for _, n := range graph.Nodes {
 		if n.Type == NodeStart {
 			if caps, ok := n.Data["equipment_caps"].(map[string]any); ok {
@@ -142,14 +143,14 @@ func ResolveDay(graph *WorkflowGraph, state *GraphState, dayID string) (*Resolve
 			}
 
 		case NodeExerciseBlock, NodeExercise:
-			item := buildResolvedExercise(currentNode, state, equipmentCaps, ctx)
+			item := buildResolvedExercise(currentNode, state, resDayID, sharedExercises, equipmentCaps, ctx)
 			resolvedDay.Items = append(resolvedDay.Items, item)
 			for _, edge := range outgoingEdges[currentID] {
 				queue = append(queue, edge.Target)
 			}
 
 		case NodeSuperset:
-			item := buildResolvedSuperset(currentNode, state, equipmentCaps)
+			item := buildResolvedSuperset(currentNode, state, resDayID, sharedExercises, equipmentCaps)
 			resolvedDay.Items = append(resolvedDay.Items, item)
 			for _, edge := range outgoingEdges[currentID] {
 				queue = append(queue, edge.Target)
@@ -290,7 +291,7 @@ func ResolveDay(graph *WorkflowGraph, state *GraphState, dayID string) (*Resolve
 	return resolvedDay, nil
 }
 
-func buildResolvedExercise(node *Node, state *GraphState, equipmentCaps map[string]float64, ctx NodeContext) ResolvedWorkoutItem {
+func buildResolvedExercise(node *Node, state *GraphState, dayID string, sharedExercises map[string]bool, equipmentCaps map[string]float64, ctx NodeContext) ResolvedWorkoutItem {
 	exName := ToString(node.Data["exercise_name"])
 	sets, _ := ToInt(node.Data["sets"])
 	if sets == 0 {
@@ -320,8 +321,8 @@ func buildResolvedExercise(node *Node, state *GraphState, equipmentCaps map[stri
 		targetLoad = ctx.CalculatedLoad
 	}
 
-	// Consult user progression state
-	if exState, exists := state.ExerciseStates[exName]; exists {
+	// Consult user progression state (strictly isolated by workout day when shared)
+	if exState, exists := GetDayExerciseState(state, dayID, exName, sharedExercises); exists {
 		if exState.Load > 0 {
 			targetLoad = exState.Load
 		}
@@ -396,7 +397,7 @@ func buildResolvedExercise(node *Node, state *GraphState, equipmentCaps map[stri
 	}
 }
 
-func buildResolvedSuperset(node *Node, state *GraphState, equipmentCaps map[string]float64) ResolvedWorkoutItem {
+func buildResolvedSuperset(node *Node, state *GraphState, dayID string, sharedExercises map[string]bool, equipmentCaps map[string]float64) ResolvedWorkoutItem {
 	exAName := ToString(node.Data["exercise_a_name"])
 	exBName := ToString(node.Data["exercise_b_name"])
 	sets, _ := ToInt(node.Data["sets"])
@@ -422,7 +423,7 @@ func buildResolvedSuperset(node *Node, state *GraphState, equipmentCaps map[stri
 	loadA, _ := ToFloat64(node.Data["start_load_a"])
 	loadB, _ := ToFloat64(node.Data["start_load_b"])
 
-	if exStateA, exists := state.ExerciseStates[exAName]; exists {
+	if exStateA, exists := GetDayExerciseState(state, dayID, exAName, sharedExercises); exists {
 		if exStateA.Load > 0 {
 			loadA = exStateA.Load
 		}
@@ -430,7 +431,7 @@ func buildResolvedSuperset(node *Node, state *GraphState, equipmentCaps map[stri
 			repsA = exStateA.Reps
 		}
 	}
-	if exStateB, exists := state.ExerciseStates[exBName]; exists {
+	if exStateB, exists := GetDayExerciseState(state, dayID, exBName, sharedExercises); exists {
 		if exStateB.Load > 0 {
 			loadB = exStateB.Load
 		}

@@ -84,6 +84,12 @@ func EvaluateSession(graph *WorkflowGraph, state *GraphState, logs []WorkoutSess
 		return nil, fmt.Errorf("no dayBlock found to evaluate")
 	}
 
+	resolvedDayID := ToString(dayNode.Data["day_id"])
+	if resolvedDayID == "" {
+		resolvedDayID = dayNode.ID
+	}
+	sharedExercises := SharedExerciseNamesInGraph(graph)
+
 	result := &EvaluationResult{
 		NextState:   nextState,
 		Transitions: make([]TransitionRecord, 0),
@@ -161,8 +167,8 @@ func EvaluateSession(graph *WorkflowGraph, state *GraphState, logs []WorkoutSess
 				log = l
 			}
 
-			// Update exercise state counters
-			exState := nextState.ExerciseStates[exName]
+			// Update exercise state counters (scoped per day when shared)
+			exState, _ := GetDayExerciseState(nextState, resolvedDayID, exName, sharedExercises)
 			if log != nil {
 				if log.ActualLoad > 0 {
 					exState.Load = log.ActualLoad
@@ -174,7 +180,7 @@ func EvaluateSession(graph *WorkflowGraph, state *GraphState, logs []WorkoutSess
 					exState.ConsecutiveSuccesses++
 					exState.ConsecutiveFailures = 0
 				}
-				nextState.ExerciseStates[exName] = exState
+				SetDayExerciseState(nextState, resolvedDayID, exName, exState, sharedExercises)
 			}
 
 			newCtx := EvalContext{
@@ -202,7 +208,7 @@ func EvaluateSession(graph *WorkflowGraph, state *GraphState, logs []WorkoutSess
 			}
 
 			if logA != nil {
-				stA := nextState.ExerciseStates[exAName]
+				stA, _ := GetDayExerciseState(nextState, resolvedDayID, exAName, sharedExercises)
 				if logA.ActualLoad > 0 {
 					stA.Load = logA.ActualLoad
 				}
@@ -213,11 +219,11 @@ func EvaluateSession(graph *WorkflowGraph, state *GraphState, logs []WorkoutSess
 					stA.ConsecutiveSuccesses++
 					stA.ConsecutiveFailures = 0
 				}
-				nextState.ExerciseStates[exAName] = stA
+				SetDayExerciseState(nextState, resolvedDayID, exAName, stA, sharedExercises)
 			}
 
 			if logB != nil {
-				stB := nextState.ExerciseStates[exBName]
+				stB, _ := GetDayExerciseState(nextState, resolvedDayID, exBName, sharedExercises)
 				if logB.ActualLoad > 0 {
 					stB.Load = logB.ActualLoad
 				}
@@ -228,7 +234,7 @@ func EvaluateSession(graph *WorkflowGraph, state *GraphState, logs []WorkoutSess
 					stB.ConsecutiveSuccesses++
 					stB.ConsecutiveFailures = 0
 				}
-				nextState.ExerciseStates[exBName] = stB
+				SetDayExerciseState(nextState, resolvedDayID, exBName, stB, sharedExercises)
 			}
 
 			activeLog := logB
@@ -371,7 +377,7 @@ func EvaluateSession(graph *WorkflowGraph, state *GraphState, logs []WorkoutSess
 				}
 			}
 
-			exState := nextState.ExerciseStates[exName]
+			exState, _ := GetDayExerciseState(nextState, resolvedDayID, exName, sharedExercises)
 			newLoad := exState.Load + delta
 			atCap := false
 			if capLoad > 0 && newLoad >= capLoad {
@@ -380,7 +386,7 @@ func EvaluateSession(graph *WorkflowGraph, state *GraphState, logs []WorkoutSess
 			}
 			exState.Load = newLoad
 			exState.AtEquipmentCap = atCap
-			nextState.ExerciseStates[exName] = exState
+			SetDayExerciseState(nextState, resolvedDayID, exName, exState, sharedExercises)
 
 			rationale := fmt.Sprintf("Adjusted weight for %s to %.1f kg (delta: %+.1f kg, at_cap: %t)", exName, newLoad, delta, atCap)
 			result.Transitions = append(result.Transitions, TransitionRecord{
@@ -440,7 +446,7 @@ func EvaluateSession(graph *WorkflowGraph, state *GraphState, logs []WorkoutSess
 				break
 			}
 			newStage := ToString(node.Data["new_stage"])
-			exState := nextState.ExerciseStates[exName]
+			exState, _ := GetDayExerciseState(nextState, resolvedDayID, exName, sharedExercises)
 			exState.Stage = newStage
 			if sets, ok := ToInt(node.Data["sets"]); ok && sets > 0 {
 				exState.Sets = sets
@@ -450,7 +456,7 @@ func EvaluateSession(graph *WorkflowGraph, state *GraphState, logs []WorkoutSess
 			}
 			exState.ConsecutiveFailures = 0
 			exState.ConsecutiveSuccesses = 0
-			nextState.ExerciseStates[exName] = exState
+			SetDayExerciseState(nextState, resolvedDayID, exName, exState, sharedExercises)
 
 			rationale := fmt.Sprintf("Changed stage for %s to %s (sets: %d, reps: %s)", exName, newStage, exState.Sets, exState.Reps)
 			result.Transitions = append(result.Transitions, TransitionRecord{
@@ -497,11 +503,11 @@ func EvaluateSession(graph *WorkflowGraph, state *GraphState, logs []WorkoutSess
 			factor := (100.0 - redPct) / 100.0
 
 			if exName != "" && exName != "all" {
-				exState := nextState.ExerciseStates[exName]
+				exState, _ := GetDayExerciseState(nextState, resolvedDayID, exName, sharedExercises)
 				newLoad := math.Round((exState.Load*factor)/2.5) * 2.5
 				exState.Load = newLoad
 				exState.ConsecutiveFailures = 0
-				nextState.ExerciseStates[exName] = exState
+				SetDayExerciseState(nextState, resolvedDayID, exName, exState, sharedExercises)
 			} else {
 				// Reduce all TMs
 				for k, tm := range nextState.TrainingMaxes {
@@ -666,6 +672,11 @@ func resolveOperand(key string, state *GraphState, signal *WorkoutSessionLog) an
 	}
 	if strings.Contains(clean, ".load") {
 		ex := strings.TrimSuffix(clean, ".load")
+		if scoped := ScopedExerciseStateKey(state.CurrentDayID, ex); scoped != "" {
+			if es, exists := state.ExerciseStates[scoped]; exists && es.Load > 0 {
+				return es.Load
+			}
+		}
 		if es, exists := state.ExerciseStates[ex]; exists && es.Load > 0 {
 			return es.Load
 		}

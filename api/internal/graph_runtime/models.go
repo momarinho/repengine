@@ -1,6 +1,7 @@
 package graph_runtime
 
 import (
+	"strings"
 	"time"
 )
 
@@ -153,4 +154,141 @@ type EvaluationResult struct {
 	NextState   *GraphState        `json:"next_state"`
 	Transitions []TransitionRecord `json:"transitions"`
 	Milestones  []string           `json:"milestones,omitempty"`
+}
+
+// ScopedExerciseStateKey returns the day-isolated key for an exercise's progression state.
+func ScopedExerciseStateKey(dayID, exName string) string {
+	cleanDay := strings.TrimSpace(dayID)
+	cleanEx := strings.TrimSpace(exName)
+	if cleanDay != "" && cleanEx != "" {
+		return cleanDay + "::" + cleanEx
+	}
+	return cleanEx
+}
+
+// SharedExerciseNamesInGraph returns lowercased exercise names that appear in more than one workout day.
+func SharedExerciseNamesInGraph(graph *WorkflowGraph) map[string]bool {
+	shared := make(map[string]bool)
+	if graph == nil {
+		return shared
+	}
+
+	nodeMap := make(map[string]*Node, len(graph.Nodes))
+	outgoing := make(map[string][]string)
+	dayNodes := make([]Node, 0)
+	for i := range graph.Nodes {
+		n := &graph.Nodes[i]
+		nodeMap[n.ID] = n
+		if n.Type == NodeDayBlock {
+			dayNodes = append(dayNodes, *n)
+		}
+	}
+	for _, e := range graph.Edges {
+		outgoing[e.Source] = append(outgoing[e.Source], e.Target)
+	}
+
+	daysByExercise := make(map[string]map[string]struct{})
+	recordExercise := func(dayKey, exName string) {
+		clean := strings.ToLower(strings.TrimSpace(exName))
+		if clean == "" {
+			return
+		}
+		if daysByExercise[clean] == nil {
+			daysByExercise[clean] = make(map[string]struct{})
+		}
+		daysByExercise[clean][dayKey] = struct{}{}
+	}
+
+	for _, day := range dayNodes {
+		dayKey := ToString(day.Data["day_id"])
+		if dayKey == "" {
+			dayKey = day.ID
+		}
+
+		// Collect nodes reachable via edges OR nested under day.ID via ParentID
+		visited := make(map[string]bool)
+		queue := []string{day.ID}
+		for _, n := range graph.Nodes {
+			if n.ParentID == day.ID && !visited[n.ID] {
+				queue = append(queue, n.ID)
+			}
+		}
+
+		for len(queue) > 0 {
+			currID := queue[0]
+			queue = queue[1:]
+			if visited[currID] {
+				continue
+			}
+			visited[currID] = true
+
+			n := nodeMap[currID]
+			if n == nil {
+				continue
+			}
+			if currID != day.ID && n.Type == NodeDayBlock {
+				continue
+			}
+
+			switch n.Type {
+			case NodeExercise, NodeExerciseBlock, "linear_progression":
+				recordExercise(dayKey, ToString(n.Data["exercise_name"]))
+			case NodeSuperset:
+				recordExercise(dayKey, ToString(n.Data["exercise_a_name"]))
+				recordExercise(dayKey, ToString(n.Data["exercise_b_name"]))
+			case NodeExerciseTimed:
+				recordExercise(dayKey, ToString(n.Data["exercise_name"]))
+			}
+
+			for _, nextID := range outgoing[currID] {
+				if !visited[nextID] {
+					queue = append(queue, nextID)
+				}
+			}
+		}
+	}
+
+	for ex, daySet := range daysByExercise {
+		if len(daySet) > 1 {
+			shared[ex] = true
+		}
+	}
+	return shared
+}
+
+// GetDayExerciseState resolves the day-scoped ExerciseState first, falling back to the
+// legacy unscoped name key only when the exercise is not shared across multiple workout days.
+func GetDayExerciseState(state *GraphState, dayID, exName string, shared map[string]bool) (ExerciseState, bool) {
+	if state == nil || exName == "" {
+		return ExerciseState{}, false
+	}
+	scopedKey := ScopedExerciseStateKey(dayID, exName)
+	if scopedKey != "" {
+		if st, ok := state.ExerciseStates[scopedKey]; ok {
+			return st, true
+		}
+	}
+	if shared != nil && shared[strings.ToLower(strings.TrimSpace(exName))] {
+		return ExerciseState{}, false
+	}
+	st, ok := state.ExerciseStates[exName]
+	return st, ok
+}
+
+// SetDayExerciseState persists the progression state under the day-scoped key, and also
+// keeps the legacy unscoped key updated when the exercise is unique to a single day.
+func SetDayExerciseState(state *GraphState, dayID, exName string, exState ExerciseState, shared map[string]bool) {
+	if state == nil || exName == "" {
+		return
+	}
+	if state.ExerciseStates == nil {
+		state.ExerciseStates = make(map[string]ExerciseState)
+	}
+	scopedKey := ScopedExerciseStateKey(dayID, exName)
+	if scopedKey != "" {
+		state.ExerciseStates[scopedKey] = exState
+	}
+	if shared == nil || !shared[strings.ToLower(strings.TrimSpace(exName))] {
+		state.ExerciseStates[exName] = exState
+	}
 }

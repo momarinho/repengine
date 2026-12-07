@@ -817,8 +817,8 @@ func TestRecommendedHomeGymGraph_ValidationAndBranching(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EvaluateSession on mixed superset outcome failed: %v", err)
 	}
-	if failRes.NextState.ExerciseStates["Ring Push-Up (Controlled Depth)"].Load != 12.5 {
-		t.Errorf("expected Ring Push-Up load to progress to 12.5, got %f", failRes.NextState.ExerciseStates["Ring Push-Up (Controlled Depth)"].Load)
+	if failRes.NextState.ExerciseStates["day_1::Ring Push-Up (Controlled Depth)"].Load != 12.5 {
+		t.Errorf("expected Ring Push-Up load on day_1 to progress to 12.5, got %f", failRes.NextState.ExerciseStates["day_1::Ring Push-Up (Controlled Depth)"].Load)
 	}
 	if failRes.NextState.ExerciseStates["Deadlift"].Load != 45.0 {
 		t.Errorf("expected Deadlift load to repeat at 45.0, got %f", failRes.NextState.ExerciseStates["Deadlift"].Load)
@@ -1064,5 +1064,77 @@ func TestConvertBlocksToGraph_GeneratesProgressionAndWaveNodes(t *testing.T) {
 	}
 	if !foundSupersetSlugs {
 		t.Errorf("expected exercise_a_slug and exercise_b_slug to survive ConvertBlocksToGraph -> ConvertGraphToBlocks round-trip")
+	}
+}
+
+func TestEvaluateAndResolve_IsolatesSameExerciseAcrossDifferentDays(t *testing.T) {
+	graph := &WorkflowGraph{
+		Version: "2.0",
+		Name:    "Multi-Day Shared Exercise Split",
+		Nodes: []Node{
+			{ID: "start", Type: NodeStart},
+			{ID: "day_1", Type: NodeDayBlock, Data: map[string]any{"day_id": "day_1", "name": "Day 1 - Heavy"}},
+			{ID: "d1_sq", Type: NodeExercise, ParentID: "day_1", Data: map[string]any{"exercise_name": "Barbell Squat", "target_load": 100.0, "sets": 3, "reps": "5"}},
+			{ID: "d1_adj", Type: NodeAdjustWeight, ParentID: "day_1", Data: map[string]any{"exercise_name": "Barbell Squat", "delta": 2.5}},
+			{ID: "day_3", Type: NodeDayBlock, Data: map[string]any{"day_id": "day_3", "name": "Day 3 - Volume"}},
+			{ID: "d3_sq", Type: NodeExercise, ParentID: "day_3", Data: map[string]any{"exercise_name": "Barbell Squat", "target_load": 60.0, "sets": 3, "reps": "10"}},
+			{ID: "d3_adj", Type: NodeAdjustWeight, ParentID: "day_3", Data: map[string]any{"exercise_name": "Barbell Squat", "delta": 2.5}},
+		},
+		Edges: []Edge{
+			{ID: "e1", Source: "day_1", Target: "d1_sq"},
+			{ID: "e2", Source: "d1_sq", Target: "d1_adj"},
+			{ID: "e3", Source: "day_3", Target: "d3_sq"},
+			{ID: "e4", Source: "d3_sq", Target: "d3_adj"},
+		},
+	}
+
+	// Simulate legacy state that already had an unscoped "Barbell Squat" = 65kg from Day 3.
+	// Day 1 must NOT inherit Day 3's 65kg — it must resolve its own 100kg!
+	state := &GraphState{
+		CurrentDayID: "day_3",
+		ExerciseStates: map[string]ExerciseState{
+			"Barbell Squat": {Load: 65.0},
+		},
+	}
+
+	resolvedDay1Initial, err := ResolveDay(graph, state, "day_1")
+	if err != nil {
+		t.Fatalf("ResolveDay(day_1) failed: %v", err)
+	}
+	if resolvedDay1Initial.Items[0].TargetLoad != 100.0 {
+		t.Fatalf("expected Day 1 Barbell Squat to resolve 100.0 kg (not Day 3 legacy 65.0), got %.1f", resolvedDay1Initial.Items[0].TargetLoad)
+	}
+
+	// Complete Day 3 at 60kg -> progresses day_3::Barbell Squat to 62.5kg
+	evalD3, err := EvaluateSession(graph, state, []WorkoutSessionLog{
+		{ExerciseName: "Barbell Squat", ActualLoad: 60.0, SetsCompleted: 3, SetsPrescribed: 3, Failed: false},
+	})
+	if err != nil {
+		t.Fatalf("EvaluateSession(day_3) failed: %v", err)
+	}
+
+	// Complete Day 1 at 100kg -> progresses day_1::Barbell Squat to 102.5kg without touching Day 3
+	evalD3.NextState.CurrentDayID = "day_1"
+	evalD1, err := EvaluateSession(graph, evalD3.NextState, []WorkoutSessionLog{
+		{ExerciseName: "Barbell Squat", ActualLoad: 100.0, SetsCompleted: 3, SetsPrescribed: 3, Failed: false},
+	})
+	if err != nil {
+		t.Fatalf("EvaluateSession(day_1) failed: %v", err)
+	}
+
+	resD1, err := ResolveDay(graph, evalD1.NextState, "day_1")
+	if err != nil {
+		t.Fatalf("ResolveDay(day_1 after eval) failed: %v", err)
+	}
+	resD3, err := ResolveDay(graph, evalD1.NextState, "day_3")
+	if err != nil {
+		t.Fatalf("ResolveDay(day_3 after eval) failed: %v", err)
+	}
+
+	if resD1.Items[0].TargetLoad != 102.5 {
+		t.Fatalf("expected Day 1 Barbell Squat = 102.5 kg, got %.1f", resD1.Items[0].TargetLoad)
+	}
+	if resD3.Items[0].TargetLoad != 62.5 {
+		t.Fatalf("expected Day 3 Barbell Squat = 62.5 kg, got %.1f", resD3.Items[0].TargetLoad)
 	}
 }
