@@ -21,11 +21,18 @@ func TestOfficialTemplateSeeds_AreValidAgainstNodeTypeSchemas(t *testing.T) {
 	}
 
 	var foundHomeGym bool
+	var foundGzclpHomeGym bool
 	for _, tpl := range seeds {
-		if tpl.Name != "The Recommended Routine (Home Gym Barbell + Rings)" {
+		if tpl.Name != "The Recommended Routine (Home Gym Barbell + Rings)" &&
+			tpl.Name != "GZCLP Home Gym (4-Day 3x5+ / 3x12+)" {
 			continue
 		}
-		foundHomeGym = true
+		if tpl.Name == "The Recommended Routine (Home Gym Barbell + Rings)" {
+			foundHomeGym = true
+		}
+		if tpl.Name == "GZCLP Home Gym (4-Day 3x5+ / 3x12+)" {
+			foundGzclpHomeGym = true
+		}
 		if tpl.Category != "hybrid" {
 			t.Fatalf("expected category 'hybrid', got %q", tpl.Category)
 		}
@@ -48,5 +55,8 @@ func TestOfficialTemplateSeeds_AreValidAgainstNodeTypeSchemas(t *testing.T) {
 
 	if !foundHomeGym {
 		t.Fatal("expected 'The Recommended Routine (Home Gym Barbell + Rings)' in officialTemplateSeeds")
+	}
+	if !foundGzclpHomeGym {
+		t.Fatal("expected 'GZCLP Home Gym (4-Day 3x5+ / 3x12+)' in officialTemplateSeeds")
 	}
 }

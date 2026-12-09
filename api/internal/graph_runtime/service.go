@@ -55,9 +55,16 @@ func (s *Service) GetWorkflowGraph(ctx context.Context, userID, workflowID int) 
 		}
 	}
 
-	// If no graph_data, check if this is the official Recommended Home Gym routine
+	// If no graph_data, check official Graph v2 presets
 	if strings.Contains(name, "Home Gym Barbell + Rings") {
 		graph := RecommendedHomeGymGraph()
+		if rawJSON, err := json.Marshal(graph); err == nil {
+			_, _ = s.pool.Exec(ctx, `UPDATE workflows SET graph_data = $1 WHERE id = $2`, rawJSON, workflowID)
+		}
+		return graph, nil
+	}
+	if strings.Contains(name, "GZCLP Home Gym") {
+		graph := GzclpHomeGymGraph()
 		if rawJSON, err := json.Marshal(graph); err == nil {
 			_, _ = s.pool.Exec(ctx, `UPDATE workflows SET graph_data = $1 WHERE id = $2`, rawJSON, workflowID)
 		}

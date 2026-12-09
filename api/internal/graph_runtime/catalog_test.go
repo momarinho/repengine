@@ -17,16 +17,17 @@ func TestResolveExerciseSlugAndGraphParity(t *testing.T) {
 		}
 	}
 
-	graph := RecommendedHomeGymGraph()
-	for _, node := range graph.Nodes {
-		switch node.Type {
-		case NodeExerciseBlock, NodeExercise, NodeExerciseTimed:
-			if ToString(node.Data["exercise_slug"]) == "" {
-				t.Errorf("node %s (%s) missing exercise_slug for %q", node.ID, node.Type, ToString(node.Data["exercise_name"]))
-			}
-		case NodeSuperset:
-			if ToString(node.Data["exercise_a_slug"]) == "" || ToString(node.Data["exercise_b_slug"]) == "" {
-				t.Errorf("superset node %s missing exercise_a_slug or exercise_b_slug", node.ID)
+	for _, graph := range []*WorkflowGraph{RecommendedHomeGymGraph(), GzclpHomeGymGraph()} {
+		for _, node := range graph.Nodes {
+			switch node.Type {
+			case NodeExerciseBlock, NodeExercise, NodeExerciseTimed:
+				if ToString(node.Data["exercise_slug"]) == "" {
+					t.Errorf("graph %q node %s (%s) missing exercise_slug for %q", graph.Name, node.ID, node.Type, ToString(node.Data["exercise_name"]))
+				}
+			case NodeSuperset:
+				if ToString(node.Data["exercise_a_slug"]) == "" || ToString(node.Data["exercise_b_slug"]) == "" {
+					t.Errorf("graph %q superset node %s missing exercise_a_slug or exercise_b_slug", graph.Name, node.ID)
+				}
 			}
 		}
 	}
@@ -48,7 +49,7 @@ func TestResolveExerciseSlugAndGraphParity(t *testing.T) {
 		t.Fatalf("expected converted graph to retain exercise_slugs (pull_up=%v, plank=%v)", sawPullUp, sawPlank)
 	}
 
-	resolved, err := ResolveDay(graph, nil, "day_a")
+	resolved, err := ResolveDay(RecommendedHomeGymGraph(), nil, "day_a")
 	if err != nil {
 		t.Fatalf("ResolveDay failed: %v", err)
 	}

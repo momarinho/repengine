@@ -941,6 +941,50 @@ func recommendedHomeGymBlocks() []templateBlockSeed {
 	return blocks
 }
 
+func gzclpHomeGymBlocks() []templateBlockSeed {
+	return []templateBlockSeed{
+		// Day 1
+		sectionBlock("Day 1 - Squat T1 & Dips T2", "Barbell Squat (3x5+), Dips (3x8-10), Inverted Row & Lunges (3x12+)", "day"),
+		doubleProgressionBlockWithCap("Barbell Squat", "5-8", 3, 40.0, 2.5, 120, 72.0, "expand_reps", "T1: 3x5+ (last set AMRAP). 2min rest. At 72kg cap, expand reps or add pause."),
+		restBlock(120),
+		calisthenicsDoubleProgressionBlock("Dips", "8-10", 3, 90, "T2: 3x8-10 controlled depth. 90s rest. Add belt weight once hitting 3x10."),
+		restBlock(90),
+		calisthenicsDoubleProgressionBlock("Inverted Row (Rings)", "12-18", 3, 60, "T3 Main: 3x12+ (last set AMRAP). 60s rest."),
+		restBlock(60),
+		doubleProgressionBlockWithCap("Lunges", "12-18", 3, 0.0, 2.5, 60, 72.0, "expand_reps", "T3 Leg Complement: 3x12+ per leg. 60s rest."),
+
+		// Day 2
+		sectionBlock("Day 2 - OHP T1 & RDL T2", "Overhead Press (3x5+), RDL (3x8-10), Chin-Up & Lateral Raise (3x12+)", "day"),
+		doubleProgressionBlockWithCap("Overhead Press (OHP)", "5-8", 3, 30.0, 2.5, 120, 72.0, "expand_reps", "T1: 3x5+ strict standing OHP. 2min rest."),
+		restBlock(120),
+		doubleProgressionBlockWithCap("Romanian Deadlift (RDL)", "8-10", 3, 40.0, 2.5, 90, 72.0, "expand_reps", "T2: 3x8-10 controlled eccentric hinge. 90s rest."),
+		restBlock(90),
+		calisthenicsDoubleProgressionBlock("Chin-Up (Supinated Grip)", "12-18", 3, 60, "T3 Main: 3x12+ (band-assisted or bodyweight/weighted). 60s rest."),
+		restBlock(60),
+		calisthenicsDoubleProgressionBlock("Lateral Raise", "12-18", 3, 60, "T3 Shoulder Complement: 3x12+ with band or light plates. 60s rest."),
+
+		// Day 3
+		sectionBlock("Day 3 - Floor Press T1 & Squat T2", "Barbell Floor Press (3x5+), Barbell Squat (3x8-10), Inverted Row & Ring Push-Up (3x12+)", "day"),
+		doubleProgressionBlockWithCap("Barbell Floor Press", "5-8", 3, 40.0, 2.5, 120, 72.0, "expand_reps", "T1: 3x5+ with 1s controlled pause on floor. 2min rest."),
+		restBlock(120),
+		doubleProgressionBlockWithCap("Barbell Squat", "8-10", 3, 30.0, 2.5, 90, 72.0, "expand_reps", "T2: 3x8-10 volume squats (independent progression from Day 1). 90s rest."),
+		restBlock(90),
+		calisthenicsDoubleProgressionBlock("Inverted Row (Rings)", "12-18", 3, 60, "T3 Main: 3x12+ full scapular retraction. 60s rest."),
+		restBlock(60),
+		calisthenicsDoubleProgressionBlock("Ring Push-Up", "12-18", 3, 60, "T3 Chest/Triceps Complement: 3x12+ squeezing rings at top. 60s rest."),
+
+		// Day 4
+		sectionBlock("Day 4 - Deadlift T1 & OHP T2", "Deadlift (3x5+), OHP (3x8-10), Pull-Up & Ab Wheel Rollout (3x12+)", "day"),
+		doubleProgressionBlockWithCap("Deadlift", "5-8", 3, 50.0, 2.5, 120, 72.0, "expand_reps", "T1: 3x5+ conventional deadlift. 2min rest. At 72kg cap, expand reps or use paused reps."),
+		restBlock(120),
+		doubleProgressionBlockWithCap("Overhead Press (OHP)", "8-10", 3, 20.0, 2.5, 90, 72.0, "expand_reps", "T2: 3x8-10 volume OHP (independent progression from Day 2). 90s rest."),
+		restBlock(90),
+		calisthenicsDoubleProgressionBlock("Pull-Up (Pronated Grip)", "12-18", 3, 60, "T3 Main: 3x12+ pronated pull-ups (band-assisted or weighted). 60s rest."),
+		restBlock(60),
+		calisthenicsDoubleProgressionBlock("Ab Wheel Rollout", "12-18", 3, 60, "T3 Core Complement: 3x12+ controlled anti-extension rollouts. 60s rest."),
+	}
+}
+
 func officialTemplateSeeds() []templateSeed {
 	return []templateSeed{
 		{
@@ -1151,6 +1195,20 @@ func officialTemplateSeeds() []templateSeed {
 			},
 			Blocks:    recommendedHomeGymBlocks(),
 			GraphData: graph_runtime.RecommendedHomeGymGraph(),
+		},
+		{
+			Name:        "GZCLP Home Gym (4-Day 3x5+ / 3x12+)",
+			Description: "4-day GZCLP adapted for home gym (72kg barbell cap + rings/bands): T1 3x5+ (2min rest), T2 3x8-10 (90s rest) with Dips & RDL, and two 3x12+ T3 exercises per day (main + day-matched complement).",
+			Category:    "hybrid",
+			IsOfficial:  true,
+			Metadata: map[string]any{
+				"duration":  "12 weeks",
+				"frequency": "4 days/week",
+				"level":     "all_levels",
+				"equipment": "Barbell (up to 72kg), Gymnastic Rings, Dip Belt, Resistance Band, Ab Wheel",
+			},
+			Blocks:    gzclpHomeGymBlocks(),
+			GraphData: graph_runtime.GzclpHomeGymGraph(),
 		},
 	}
 }

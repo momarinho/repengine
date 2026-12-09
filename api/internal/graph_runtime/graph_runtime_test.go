@@ -1138,3 +1138,61 @@ func TestEvaluateAndResolve_IsolatesSameExerciseAcrossDifferentDays(t *testing.T
 		t.Fatalf("expected Day 3 Barbell Squat = 62.5 kg, got %.1f", resD3.Items[0].TargetLoad)
 	}
 }
+
+func TestGzclpHomeGymGraph_ValidationResolutionAndDayIsolation(t *testing.T) {
+	graph := GzclpHomeGymGraph()
+	if err := ValidateGraph(graph); err != nil {
+		t.Fatalf("GzclpHomeGymGraph validation failed: %v", err)
+	}
+
+	expectedDays := []struct {
+		dayID string
+		ex0   string
+		ex1   string
+		ex2   string
+		ex3   string
+	}{
+		{"day_1", "Barbell Squat", "Dips", "Inverted Row (Rings)", "Lunges"},
+		{"day_2", "Overhead Press (OHP)", "Romanian Deadlift (RDL)", "Chin-Up (Supinated Grip)", "Lateral Raise"},
+		{"day_3", "Barbell Floor Press", "Barbell Squat", "Inverted Row (Rings)", "Ring Push-Up"},
+		{"day_4", "Deadlift", "Overhead Press (OHP)", "Pull-Up (Pronated Grip)", "Ab Wheel Rollout"},
+	}
+
+	for _, exp := range expectedDays {
+		res, err := ResolveDay(graph, nil, exp.dayID)
+		if err != nil {
+			t.Fatalf("ResolveDay(%s) failed: %v", exp.dayID, err)
+		}
+		if len(res.Items) != 4 {
+			t.Fatalf("%s expected 4 items, got %d", exp.dayID, len(res.Items))
+		}
+		if res.Items[0].ExerciseName != exp.ex0 || res.Items[0].RestSeconds != 120 || res.Items[0].TargetReps != "5+" {
+			t.Fatalf("%s T1 mismatch: %+v", exp.dayID, res.Items[0])
+		}
+		if res.Items[1].ExerciseName != exp.ex1 || res.Items[1].RestSeconds != 90 || res.Items[1].TargetReps != "8-10" {
+			t.Fatalf("%s T2 mismatch: %+v", exp.dayID, res.Items[1])
+		}
+		if res.Items[2].ExerciseName != exp.ex2 || res.Items[2].RestSeconds != 60 || res.Items[2].TargetReps != "12+" {
+			t.Fatalf("%s T3a mismatch: %+v", exp.dayID, res.Items[2])
+		}
+		if res.Items[3].ExerciseName != exp.ex3 || res.Items[3].RestSeconds != 60 || res.Items[3].TargetReps != "12+" {
+			t.Fatalf("%s T3b mismatch: %+v", exp.dayID, res.Items[3])
+		}
+	}
+
+	// Verify Day 1 Squat progression does not overwrite Day 3 Squat
+	evalD1, err := EvaluateSession(graph, &GraphState{CurrentDayID: "day_1"}, []WorkoutSessionLog{
+		{ExerciseName: "Barbell Squat", ActualLoad: 40.0, SetsCompleted: 3, SetsPrescribed: 3, Failed: false},
+	})
+	if err != nil {
+		t.Fatalf("EvaluateSession(day_1) failed: %v", err)
+	}
+	resD1, _ := ResolveDay(graph, evalD1.NextState, "day_1")
+	resD3, _ := ResolveDay(graph, evalD1.NextState, "day_3")
+	if resD1.Items[0].TargetLoad != 42.5 {
+		t.Fatalf("expected Day 1 Squat progressed to 42.5 kg, got %.1f", resD1.Items[0].TargetLoad)
+	}
+	if resD3.Items[1].TargetLoad != 30.0 {
+		t.Fatalf("expected Day 3 T2 Squat to stay isolated at 30.0 kg, got %.1f", resD3.Items[1].TargetLoad)
+	}
+}
