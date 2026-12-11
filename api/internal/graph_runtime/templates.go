@@ -1353,7 +1353,7 @@ func GzclpHomeGymGraph() *WorkflowGraph {
 
 		prevNodeID := dayNodeID
 		y := 240.0
-		for _, ex := range day.Exercises {
+		for i, ex := range day.Exercises {
 			prefix := day.DayID + "_" + ex.Key
 			exID := prefix + "_ex"
 			chkID := prefix + "_check_failed"
@@ -1441,8 +1441,26 @@ func GzclpHomeGymGraph() *WorkflowGraph {
 			addEdge(succID, mergeID, "output")
 			addEdge(failID, mergeID, "output")
 
-			prevNodeID = mergeID
-			y += 500.0
+			if i < len(day.Exercises)-1 {
+				restID := prefix + "_rest"
+				g.Nodes = append(g.Nodes, Node{
+					ID:       restID,
+					Type:     NodeRest,
+					ParentID: dayNodeID,
+					Position: Position{X: day.X + 30, Y: y + 472},
+					Data: map[string]any{
+						"duration":         ex.RestSeconds,
+						"duration_seconds": ex.RestSeconds,
+						"rest_seconds":     ex.RestSeconds,
+					},
+				})
+				addEdge(mergeID, restID, "output")
+				prevNodeID = restID
+				y += 580.0
+			} else {
+				prevNodeID = mergeID
+				y += 500.0
+			}
 		}
 
 		endID := day.DayID + "_end"

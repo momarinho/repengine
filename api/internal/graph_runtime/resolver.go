@@ -178,6 +178,12 @@ func ResolveDay(graph *WorkflowGraph, state *GraphState, dayID string) (*Resolve
 
 		case NodeRest:
 			dur, _ := ToInt(currentNode.Data["duration"])
+			if dur == 0 {
+				dur, _ = ToInt(currentNode.Data["duration_seconds"])
+			}
+			if dur == 0 {
+				dur, _ = ToInt(currentNode.Data["rest_seconds"])
+			}
 			item := ResolvedWorkoutItem{
 				NodeID:      currentNode.ID,
 				Type:        "rest",

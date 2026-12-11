@@ -1163,20 +1163,29 @@ func TestGzclpHomeGymGraph_ValidationResolutionAndDayIsolation(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ResolveDay(%s) failed: %v", exp.dayID, err)
 		}
-		if len(res.Items) != 4 {
-			t.Fatalf("%s expected 4 items, got %d", exp.dayID, len(res.Items))
+		if len(res.Items) != 7 {
+			t.Fatalf("%s expected 7 items (4 exercises + 3 inter-exercise rests), got %d", exp.dayID, len(res.Items))
 		}
 		if res.Items[0].ExerciseName != exp.ex0 || res.Items[0].RestSeconds != 120 || res.Items[0].TargetReps != "5+" {
 			t.Fatalf("%s T1 mismatch: %+v", exp.dayID, res.Items[0])
 		}
-		if res.Items[1].ExerciseName != exp.ex1 || res.Items[1].RestSeconds != 90 || res.Items[1].TargetReps != "8-10" {
-			t.Fatalf("%s T2 mismatch: %+v", exp.dayID, res.Items[1])
+		if res.Items[1].Type != "rest" || res.Items[1].RestSeconds != 120 {
+			t.Fatalf("%s rest after T1 mismatch: %+v", exp.dayID, res.Items[1])
 		}
-		if res.Items[2].ExerciseName != exp.ex2 || res.Items[2].RestSeconds != 60 || res.Items[2].TargetReps != "12+" {
-			t.Fatalf("%s T3a mismatch: %+v", exp.dayID, res.Items[2])
+		if res.Items[2].ExerciseName != exp.ex1 || res.Items[2].RestSeconds != 90 || res.Items[2].TargetReps != "8-10" {
+			t.Fatalf("%s T2 mismatch: %+v", exp.dayID, res.Items[2])
 		}
-		if res.Items[3].ExerciseName != exp.ex3 || res.Items[3].RestSeconds != 60 || res.Items[3].TargetReps != "12+" {
-			t.Fatalf("%s T3b mismatch: %+v", exp.dayID, res.Items[3])
+		if res.Items[3].Type != "rest" || res.Items[3].RestSeconds != 90 {
+			t.Fatalf("%s rest after T2 mismatch: %+v", exp.dayID, res.Items[3])
+		}
+		if res.Items[4].ExerciseName != exp.ex2 || res.Items[4].RestSeconds != 60 || res.Items[4].TargetReps != "12+" {
+			t.Fatalf("%s T3a mismatch: %+v", exp.dayID, res.Items[4])
+		}
+		if res.Items[5].Type != "rest" || res.Items[5].RestSeconds != 60 {
+			t.Fatalf("%s rest after T3a mismatch: %+v", exp.dayID, res.Items[5])
+		}
+		if res.Items[6].ExerciseName != exp.ex3 || res.Items[6].RestSeconds != 60 || res.Items[6].TargetReps != "12+" {
+			t.Fatalf("%s T3b mismatch: %+v", exp.dayID, res.Items[6])
 		}
 	}
 
@@ -1192,7 +1201,7 @@ func TestGzclpHomeGymGraph_ValidationResolutionAndDayIsolation(t *testing.T) {
 	if resD1.Items[0].TargetLoad != 42.5 {
 		t.Fatalf("expected Day 1 Squat progressed to 42.5 kg, got %.1f", resD1.Items[0].TargetLoad)
 	}
-	if resD3.Items[1].TargetLoad != 30.0 {
-		t.Fatalf("expected Day 3 T2 Squat to stay isolated at 30.0 kg, got %.1f", resD3.Items[1].TargetLoad)
+	if resD3.Items[2].TargetLoad != 30.0 {
+		t.Fatalf("expected Day 3 T2 Squat to stay isolated at 30.0 kg, got %.1f", resD3.Items[2].TargetLoad)
 	}
 }
