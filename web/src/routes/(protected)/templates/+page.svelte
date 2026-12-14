@@ -38,7 +38,7 @@
 				</a>
 				<a
 					href="/dashboard/new"
-					class="btn-primary-gradient flex-1 sm:flex-initial rounded-xl px-4 py-2 text-center text-xs sm:text-sm font-bold text-on-primary-fixed shadow-md hover:brightness-110 active:scale-95 transition-all"
+					class="btn-primary-gradient flex-1 sm:flex-initial rounded-xl px-4 py-2 text-center text-xs sm:text-sm font-bold shadow-md hover:brightness-110 active:scale-95 transition-all"
 				>
 					New Routine
 				</a>
@@ -54,7 +54,7 @@
 		{/if}
 
 		<!-- Filter Bar -->
-		<section class="mb-6 sm:mb-8 rounded-2xl border border-white/5 bg-surface-container-low p-4 sm:p-6">
+		<section class="mb-6 sm:mb-8 rounded-2xl border border-outline-variant/20 bg-surface-container-low p-4 sm:p-6">
 			<div class="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
 				<div class="max-w-2xl">
 					<p class="text-xs sm:text-sm text-on-surface-variant leading-relaxed">
@@ -67,7 +67,7 @@
 							href={filter.key ? `/templates?category=${filter.key}` : '/templates'}
 							class={`rounded-full px-3.5 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold transition-all ${
 								data.category === filter.key
-									? 'bg-primary text-on-primary-fixed shadow-sm'
+									? 'bg-primary text-on-primary shadow-sm'
 									: 'bg-surface-container text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'
 							}`}
 						>
@@ -87,7 +87,7 @@
 		{:else}
 			<div class="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-2">
 				{#each data.templates as template}
-					<article class="glass-panel flex h-full flex-col rounded-2xl border border-white/5 p-4 sm:p-6 min-w-0 shadow-lg">
+					<article class="glass-panel flex h-full flex-col rounded-2xl border border-outline-variant/20 p-4 sm:p-6 min-w-0 shadow-lg">
 						<div class="mb-4 sm:mb-5 flex items-start justify-between gap-3">
 							<div class="min-w-0 flex-1">
 								<p class="text-[10px] font-bold uppercase tracking-[0.2em] text-tertiary">{template.category}</p>
@@ -122,7 +122,7 @@
 							</span>
 						</div>
 
-						<div class="mt-auto flex items-center justify-between border-t border-white/5 pt-4">
+						<div class="mt-auto flex items-center justify-between border-t border-outline-variant/20 pt-4">
 							<span class="text-xs text-on-surface-variant/70 font-mono">#{template.id}</span>
 							<a
 								href={`/templates/${template.id}`}

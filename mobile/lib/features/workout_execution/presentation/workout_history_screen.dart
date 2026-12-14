@@ -215,7 +215,7 @@ class _HistorySessionCardState extends ConsumerState<_HistorySessionCard> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.error,
-              foregroundColor: Colors.white,
+              foregroundColor: AppColors.onError,
             ),
             onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text('Delete'),

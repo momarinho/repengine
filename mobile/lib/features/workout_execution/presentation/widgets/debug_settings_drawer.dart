@@ -292,19 +292,19 @@ class _DiagnosticsSettingsListViewState extends ConsumerState<DiagnosticsSetting
   Widget _buildConnectionStatusCard(ServerConnectionState health) {
     final (Color badgeBg, Color badgeColor, IconData icon, String title) = switch (health.state) {
       ConnectionStateEnum.online => (
-          const Color(0x2298BB6C),
+          AppColors.success.withValues(alpha: 0.14),
           AppColors.success,
           Icons.check_circle_rounded,
           'Docker Active on PC',
         ),
       ConnectionStateEnum.offline => (
-          const Color(0x22EB6F92),
+          AppColors.primaryContainer.withValues(alpha: 0.14),
           AppColors.primary,
           Icons.wifi_off_rounded,
           'PC Offline / Disconnected',
         ),
       ConnectionStateEnum.checking => (
-          const Color(0x227AA89F),
+          AppColors.tertiary.withValues(alpha: 0.14),
           AppColors.secondary,
           Icons.sync_rounded,
           'Checking connection...',
@@ -441,7 +441,7 @@ class _DiagnosticsSettingsListViewState extends ConsumerState<DiagnosticsSetting
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
                   color: isAuthenticated
-                      ? const Color(0x2298BB6C)
+                      ? AppColors.success.withValues(alpha: 0.14)
                       : AppColors.surfaceContainerHigh,
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
@@ -541,7 +541,7 @@ class _DiagnosticsSettingsListViewState extends ConsumerState<DiagnosticsSetting
                 filled: true,
                 fillColor: AppColors.surfaceContainerLowest,
                 prefixIcon: const Icon(Icons.email_outlined, size: 18, color: AppColors.onSurfaceVariant),
-                hintText: 'atleta@repengine.com',
+                hintText: 'athlete@repengine.com',
                 hintStyle: AppTypography.bodyMedium.copyWith(color: AppColors.outline),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),

@@ -114,7 +114,7 @@ class SetLogCard extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(5),
             decoration: BoxDecoration(
-              color: const Color(0x2298BB6C),
+              color: AppColors.success.withValues(alpha: 0.14),
               shape: BoxShape.circle,
               border: Border.all(color: AppColors.success.withValues(alpha: 0.3)),
             ),

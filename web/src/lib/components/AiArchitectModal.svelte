@@ -226,7 +226,7 @@
 
 {#if open}
 	<div
-		class="fixed inset-0 z-50 flex items-center justify-center bg-surface-lowest/80 p-4 backdrop-blur-sm"
+		class="fixed inset-0 z-50 flex items-center justify-center bg-surface-container-lowest/80 p-4 backdrop-blur-sm"
 		role="presentation"
 		tabindex="-1"
 		onclick={handleBackdrop}
@@ -569,7 +569,7 @@
 					</button>
 					<button
 						type="button"
-						class="btn-primary-gradient flex items-center gap-2 rounded-md px-5 py-2.5 text-xs font-semibold text-on-primary-fixed shadow-md transition-opacity hover:opacity-90 disabled:opacity-50"
+						class="btn-primary-gradient flex items-center gap-2 rounded-md px-5 py-2.5 text-xs font-semibold shadow-md transition-opacity hover:opacity-90 disabled:opacity-50"
 						onclick={generate}
 						disabled={!prompt.trim() || isGenerating}
 					>
@@ -594,7 +594,7 @@
 
 					<button
 						type="button"
-						class="btn-primary-gradient flex items-center gap-2 rounded-md px-5 py-2.5 text-xs font-semibold text-on-primary-fixed shadow-md transition-opacity hover:opacity-90 disabled:opacity-50"
+						class="btn-primary-gradient flex items-center gap-2 rounded-md px-5 py-2.5 text-xs font-semibold shadow-md transition-opacity hover:opacity-90 disabled:opacity-50"
 						onclick={handleApply}
 						disabled={isCreatingRoutine}
 					>

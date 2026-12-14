@@ -16,10 +16,13 @@
 		currentTheme = theme;
 		if (browser) {
 			localStorage.setItem('theme', theme);
+			const metaTheme = document.querySelector('meta[name="theme-color"]');
 			if (theme === 'dark') {
 				document.documentElement.classList.add('dark');
+				if (metaTheme) metaTheme.setAttribute('content', '#14121e');
 			} else {
 				document.documentElement.classList.remove('dark');
+				if (metaTheme) metaTheme.setAttribute('content', '#fcfbfe');
 			}
 		}
 	}
@@ -97,7 +100,7 @@
 		<div class="mb-8 flex flex-wrap items-start justify-between gap-4">
 			<div>
 				<a href="/dashboard" class="text-xs font-bold uppercase tracking-[0.2em] text-tertiary">Back to dashboard</a>
-				<h1 class="mt-3 text-3xl font-bold tracking-tight text-on-background">Account settings</h1>
+				<h1 class="mt-3 font-headline text-3xl font-bold tracking-tight text-on-background">Account settings</h1>
 				<p class="mt-2 text-sm text-on-surface-variant">
 					Changing email or password invalidates the current session and requires a fresh login.
 				</p>
@@ -112,9 +115,9 @@
 			<div class="grid gap-6 lg:grid-cols-2">
 				<!-- Left Column: Profile & Security -->
 				<div class="space-y-6">
-					<section class="rounded-2xl border border-white/5 bg-surface-container p-6 shadow-xl">
+					<section class="rounded-2xl border border-outline-variant/20 bg-surface-container p-6 shadow-xl">
 						<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-on-surface-variant">Profile</p>
-						<h2 class="mt-2 text-2xl font-bold text-on-surface">{data.account.email}</h2>
+						<h2 class="mt-2 font-headline text-2xl font-bold text-on-surface">{data.account.email}</h2>
 						<p class="mt-2 text-sm text-on-surface-variant">Created {new Date(data.account.created_at).toLocaleString()}</p>
 
 						<form method="POST" action="?/profile" class="mt-6 space-y-4" use:enhance>
@@ -148,9 +151,9 @@
 						</form>
 					</section>
 
-					<section class="rounded-2xl border border-white/5 bg-surface-container p-6 shadow-xl">
+					<section class="rounded-2xl border border-outline-variant/20 bg-surface-container p-6 shadow-xl">
 						<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-on-surface-variant">Security</p>
-						<h2 class="mt-2 text-2xl font-bold text-on-surface">Change password</h2>
+						<h2 class="mt-2 font-headline text-2xl font-bold text-on-surface">Change password</h2>
 						<p class="mt-2 text-sm text-on-surface-variant">Use a new password with at least 8 characters.</p>
 
 						<form method="POST" action="?/password" class="mt-6 space-y-4" use:enhance>
@@ -183,9 +186,9 @@
 						</form>
 					</section>
 
-					<section class="rounded-2xl border border-white/5 bg-surface-container p-6 shadow-xl">
+					<section class="rounded-2xl border border-outline-variant/20 bg-surface-container p-6 shadow-xl">
 						<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-on-surface-variant">Interface</p>
-						<h2 class="mt-2 text-2xl font-bold text-on-surface">Theme preference</h2>
+						<h2 class="mt-2 font-headline text-2xl font-bold text-on-surface">Theme preference</h2>
 						<p class="mt-2 text-sm text-on-surface-variant font-body">Choose your visual theme for the application.</p>
 
 						<div class="mt-6 flex gap-4">
@@ -210,10 +213,10 @@
 				</div>
 
 				<!-- Right Column: Training Maxes -->
-				<section class="rounded-2xl border border-white/5 bg-surface-container p-6 shadow-xl flex flex-col justify-between">
+				<section class="rounded-2xl border border-outline-variant/20 bg-surface-container p-6 shadow-xl flex flex-col justify-between">
 					<div>
 						<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-on-surface-variant">Base Performance</p>
-						<h2 class="mt-2 text-2xl font-bold text-on-surface">Training Maxes</h2>
+						<h2 class="mt-2 font-headline text-2xl font-bold text-on-surface">Training Maxes</h2>
 						<p class="mt-2 text-sm text-on-surface-variant">Set baseline performance loads used to calculate dynamic routine progressions (e.g. 5/3/1 wave percentages).</p>
 
 						<!-- TM List -->
@@ -326,7 +329,7 @@
 
 				<section class="rounded-2xl border border-error/20 bg-error/10 p-6 shadow-xl lg:col-span-2">
 					<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-error">Danger zone</p>
-					<h2 class="mt-2 text-2xl font-bold text-on-surface">Delete account</h2>
+					<h2 class="mt-2 font-headline text-2xl font-bold text-on-surface">Delete account</h2>
 					<p class="mt-2 text-sm text-on-surface-variant">
 						This removes workflows, sessions, progression states, and any pending password reset tokens.
 					</p>

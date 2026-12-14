@@ -160,7 +160,7 @@
 		}}
 	>
 		<div
-			class="relative max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-white/10 bg-surface-container p-6 shadow-2xl custom-scrollbar"
+			class="relative max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-outline-variant/25 bg-surface-container p-6 shadow-2xl custom-scrollbar"
 			role="dialog"
 			aria-modal="true"
 			aria-labelledby="play-modal-title"
@@ -216,10 +216,10 @@
 			{:else if routine && routine.sections.length > 0}
 				<!-- Active session alert if one is in progress -->
 				{#if activeSession}
-					<div class="mb-5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
+					<div class="mb-5 rounded-xl border border-warning/30 bg-warning/10 p-4">
 						<div class="flex flex-wrap items-center justify-between gap-3">
 							<div>
-								<span class="text-[10px] font-bold uppercase tracking-wider text-amber-400">
+								<span class="text-[10px] font-bold uppercase tracking-wider text-warning">
 									Active session in progress
 								</span>
 								<p class="text-sm font-bold text-on-surface">
@@ -228,7 +228,7 @@
 							</div>
 							<a
 								href={`/workflows/${routineId}/play`}
-								class="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:brightness-110"
+								class="rounded-lg bg-warning px-3 py-1.5 text-xs font-bold text-on-warning hover:brightness-110"
 								onclick={onclose}
 							>
 								Resume Workout
@@ -277,7 +277,7 @@
 						{:else if previews.length > 0}
 							<div class="mt-3 flex flex-wrap gap-1.5">
 								{#each previews as exercise}
-									<span class="rounded-md border border-white/5 bg-surface-container-lowest/60 px-2 py-1 text-[11px] text-on-surface">
+									<span class="rounded-md border border-outline-variant/20 bg-surface-container-lowest/60 px-2 py-1 text-[11px] text-on-surface">
 										{exercise}
 									</span>
 								{/each}
@@ -289,10 +289,10 @@
 							</div>
 						{/if}
 
-						<div class="mt-4 pt-4 border-t border-white/5 flex items-center justify-between">
+						<div class="mt-4 pt-4 border-t border-outline-variant/20 flex items-center justify-between">
 							<a
 								href={`/workflows/${routineId}/play?section=${encodeURIComponent(next.id)}`}
-								class="btn-primary-gradient w-full text-on-primary-fixed font-headline font-bold text-sm py-3 px-5 rounded-xl shadow-md flex items-center justify-center gap-2 hover:brightness-110 active:scale-[0.98] transition-all text-center"
+								class="btn-primary-gradient w-full font-headline font-bold text-sm py-3 px-5 rounded-xl shadow-md flex items-center justify-center gap-2 hover:brightness-110 active:scale-[0.98] transition-all text-center"
 							>
 								<span class="material-symbols-outlined text-xl">play_arrow</span>
 								Continue to Next: {next.title}
@@ -355,7 +355,7 @@
 									{#if progressions.length > 0}
 										<div class="mt-2.5 flex flex-wrap gap-1.5">
 											{#each progressions as p}
-												<span class="rounded-md border border-white/5 bg-surface-container-lowest/70 px-2 py-0.5 text-[10px] text-on-surface">
+												<span class="rounded-md border border-outline-variant/20 bg-surface-container-lowest/70 px-2 py-0.5 text-[10px] text-on-surface">
 													<span class="text-on-surface-variant">{p.title}:</span> <strong class="text-primary font-bold">{p.suggestedLoad || p.currentLoad}</strong>
 													{#if p.outcome === 'increase'}
 														<span class="text-primary font-bold"> ↗</span>
@@ -370,7 +370,7 @@
 									{/if}
 								</div>
 
-								<div class="mt-3 pt-2.5 border-t border-white/5 flex items-center justify-between text-xs text-primary font-semibold">
+								<div class="mt-3 pt-2.5 border-t border-outline-variant/20 flex items-center justify-between text-xs text-primary font-semibold">
 									<span>{section.blockCount} blocks</span>
 									<span class="inline-flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
 										Start <span class="material-symbols-outlined text-sm">arrow_forward</span>
@@ -381,7 +381,7 @@
 					</div>
 				</div>
 
-				<div class="mt-6 pt-4 border-t border-white/10 flex items-center justify-between">
+				<div class="mt-6 pt-4 border-t border-outline-variant/25 flex items-center justify-between">
 					<button
 						type="button"
 						class="text-xs font-semibold text-on-surface-variant hover:text-on-surface transition-colors"

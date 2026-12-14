@@ -164,7 +164,7 @@ export const NODE_CATALOG: NodeMeta[] = [
 		description: 'A discrete workout session container',
 		category: 'structural',
 		icon: 'calendar',
-		defaultData: { day_id: 'day_1', name: 'Dia 1', subtitle: '', estimated_minutes: 60 }
+		defaultData: { day_id: 'day_1', name: 'Day 1', subtitle: '', estimated_minutes: 60 }
 	},
 	{
 		type: 'exerciseBlock',

@@ -242,7 +242,7 @@ export function applyGraphHydration(
 						avg_actual_rir: prev?.avg_actual_rir ?? '',
 						last_session_id: prev?.last_session_id ?? 0,
 						last_log_count: prev?.last_log_count ?? 0,
-						summary: atCapA || atCapB ? 'Graph Engine • Cap atingido' : 'Atualizado pelo Graph Engine v2',
+						summary: atCapA || atCapB ? 'Graph Engine • Cap reached' : 'Updated by Graph Engine v2',
 						metadata: meta,
 						created_at: prev?.created_at ?? nowIso,
 						updated_at: nowIso
@@ -315,10 +315,10 @@ export function applyGraphHydration(
 						last_session_id: prev?.last_session_id ?? 0,
 						last_log_count: prev?.last_log_count ?? 0,
 						summary: exState?.stage
-							? `Estágio ${exState.stage} • ${nextSets ?? ''}x${nextReps ?? ''}`
+							? `Stage ${exState.stage} • ${nextSets ?? ''}x${nextReps ?? ''}`
 							: atCap
-								? 'Graph Engine • Cap atingido'
-								: 'Atualizado pelo Graph Engine v2',
+								? 'Graph Engine • Cap reached'
+								: 'Updated by Graph Engine v2',
 						metadata: meta,
 						created_at: prev?.created_at ?? nowIso,
 						updated_at: nowIso

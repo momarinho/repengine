@@ -9,6 +9,6 @@
 	});
 </script>
 
-<div class="min-h-screen bg-surface-dark flex items-center justify-center p-8">
-	<p class="text-text-muted text-sm">Redirecting to Routine Studio...</p>
+<div class="min-h-screen bg-background flex items-center justify-center p-8">
+	<p class="text-on-surface-variant text-sm">Redirecting to Routine Studio...</p>
 </div>

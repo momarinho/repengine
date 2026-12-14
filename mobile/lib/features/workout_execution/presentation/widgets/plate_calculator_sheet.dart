@@ -260,7 +260,7 @@ class _PlateCalculatorSheetState extends State<PlateCalculatorSheet> {
                               Text(
                                 '${count}x  ${_formatWeight(plateWeight)} kg',
                                 style: TextStyle(
-                                  color: isLightColor ? Colors.white : color,
+                                  color: isLightColor ? AppColors.onSurface : color,
                                   fontWeight: FontWeight.bold,
                                   fontSize: 13,
                                 ),

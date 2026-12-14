@@ -1152,7 +1152,7 @@ class _SubtleSyncDotPill extends StatelessWidget {
       }
       if (health.state == ConnectionStateEnum.offline) {
         if (pendingCount > 0) {
-          return (const Color(0xFFE6C384), '$pendingCount pending');
+          return (AppColors.warning, '$pendingCount pending');
         }
         return (AppColors.outline, 'Offline');
       }

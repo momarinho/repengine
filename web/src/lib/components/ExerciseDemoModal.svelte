@@ -53,7 +53,7 @@
 		}}
 	>
 		<div
-			class="relative max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-white/10 bg-surface-container p-4 sm:p-6 shadow-2xl custom-scrollbar"
+			class="relative max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-outline-variant/25 bg-surface-container p-4 sm:p-6 shadow-2xl custom-scrollbar"
 			role="dialog"
 			aria-modal="true"
 			aria-labelledby="exercise-demo-title"
@@ -102,7 +102,7 @@
 								class={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
 									flipbookMode
 										? 'border-primary/40 bg-primary/15 text-primary'
-										: 'border-white/10 bg-surface-container-lowest text-on-surface-variant hover:text-on-surface'
+										: 'border-outline-variant/25 bg-surface-container-lowest text-on-surface-variant hover:text-on-surface'
 								}`}
 								onclick={() => {
 									flipbookMode = !flipbookMode;
@@ -119,12 +119,12 @@
 
 					{#if flipbookMode && resolved.demo.images.length > 1}
 						{@const frame = resolved.demo.images[activeFrameIndex] ?? resolved.demo.images[0]}
-						<div class="mx-auto max-w-sm rounded-xl border border-white/10 bg-white p-3">
+						<div class="mx-auto max-w-sm rounded-xl border border-outline-variant/25 bg-white p-3">
 							<div class="mb-1.5 flex items-center justify-between">
-								<span class="rounded-md bg-slate-900/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-700">
+								<span class="rounded-md bg-black/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-black/75">
 									{frame.label}
 								</span>
-								<span class="text-[10px] font-semibold text-slate-500">
+								<span class="text-[10px] font-semibold text-black/55">
 									{activeFrameIndex + 1} / {resolved.demo.images.length}
 								</span>
 							</div>
@@ -137,9 +137,9 @@
 					{:else}
 						<div class={`grid gap-3 ${resolved.demo.images.length > 1 ? 'grid-cols-2' : 'grid-cols-1 max-w-xs mx-auto'}`}>
 							{#each resolved.demo.images as frame}
-								<div class="rounded-xl border border-white/10 bg-white p-2.5">
+								<div class="rounded-xl border border-outline-variant/25 bg-white p-2.5">
 									<div class="mb-1 flex items-center justify-between">
-										<span class="rounded-md bg-slate-900/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-700">
+										<span class="rounded-md bg-black/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-black/75">
 											{frame.label}
 										</span>
 									</div>
@@ -164,7 +164,7 @@
 							</span>
 						{/each}
 						{#each resolved.demo.secondaryMuscles as muscle}
-							<span class="rounded-full border border-white/10 bg-surface-container-lowest px-2.5 py-0.5 text-[10px] font-semibold text-on-surface-variant">
+							<span class="rounded-full border border-outline-variant/25 bg-surface-container-lowest px-2.5 py-0.5 text-[10px] font-semibold text-on-surface-variant">
 								{formatMuscleLabel(muscle)}
 							</span>
 						{/each}
@@ -173,7 +173,7 @@
 
 				<!-- Instructions -->
 				{#if resolved.demo.instructions.length > 0}
-					<div class="mb-4 rounded-xl border border-white/5 bg-surface-container-lowest/80 p-3.5">
+					<div class="mb-4 rounded-xl border border-outline-variant/20 bg-surface-container-lowest/80 p-3.5">
 						<h4 class="mb-2 text-[11px] font-bold uppercase tracking-wider text-on-surface-variant">
 							Execution Steps
 						</h4>
@@ -206,7 +206,7 @@
 					</div>
 				{/if}
 			{:else}
-				<div class="mb-4 rounded-xl border border-white/10 bg-surface-container-lowest p-5 text-center">
+				<div class="mb-4 rounded-xl border border-outline-variant/25 bg-surface-container-lowest p-5 text-center">
 					<span class="material-symbols-outlined text-3xl text-on-surface-variant">fitness_center</span>
 					<p class="mt-2 text-sm font-semibold text-on-surface">
 						No built-in illustration for this custom movement.
@@ -218,7 +218,7 @@
 			{/if}
 
 			<!-- Footer: Attribution & YouTube fallback/video lookup -->
-			<div class="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3">
+			<div class="flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/25 pt-3">
 				<p class="text-[11px] text-on-surface-variant">
 					{#if resolved.demo}
 						Exercise data by
@@ -239,9 +239,9 @@
 					href={resolved.youtubeSearchUrl}
 					target="_blank"
 					rel="noopener noreferrer"
-					class="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-surface-container-high px-3 py-1.5 text-xs font-bold text-on-surface transition-colors hover:border-primary/40 hover:text-primary"
+					class="inline-flex items-center gap-1.5 rounded-xl border border-outline-variant/30 bg-surface-container-high px-3 py-1.5 text-xs font-bold text-on-surface transition-colors hover:border-primary/40 hover:text-primary"
 				>
-					<span class="material-symbols-outlined text-base text-rose-400">smart_display</span>
+					<span class="material-symbols-outlined text-base text-primary-container">smart_display</span>
 					<span>Watch on YouTube</span>
 				</a>
 			</div>

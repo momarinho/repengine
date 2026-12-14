@@ -53,7 +53,7 @@
 			</div>
 			<div class="mt-2 space-y-1.5">
 				<!-- Exercise A -->
-				<div class="flex items-center justify-between gap-2 text-xs sm:text-sm font-semibold text-on-surface bg-surface-container/30 rounded-lg px-2.5 py-1.5 border border-white/5">
+				<div class="flex items-center justify-between gap-2 text-xs sm:text-sm font-semibold text-on-surface bg-surface-container/30 rounded-lg px-2.5 py-1.5 border border-outline-variant/20">
 					<div class="flex items-center gap-2 min-w-0">
 						<span class="text-primary font-bold">1.</span>
 						<span class="truncate">{exA}</span>
@@ -65,7 +65,7 @@
 					</div>
 					<div class="flex items-center gap-1.5 shrink-0">
 						{#if maxLoadA !== null}
-							<span class="rounded bg-amber-500/10 text-amber-400 border border-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold">Max: {maxLoadA} {unitA}</span>
+							<span class="rounded bg-warning/10 text-warning border border-warning/25 px-1.5 py-0.5 text-[10px] font-bold">Max: {maxLoadA} {unitA}</span>
 						{/if}
 						<span class="rounded bg-surface-container-high px-2 py-0.5 text-xs text-on-surface-variant font-medium">{repsA} reps</span>
 						{#if progTypeA === 'double'}
@@ -80,7 +80,7 @@
 				</div>
 
 				<!-- Exercise B -->
-				<div class="flex items-center justify-between gap-2 text-xs sm:text-sm font-semibold text-on-surface bg-surface-container/30 rounded-lg px-2.5 py-1.5 border border-white/5">
+				<div class="flex items-center justify-between gap-2 text-xs sm:text-sm font-semibold text-on-surface bg-surface-container/30 rounded-lg px-2.5 py-1.5 border border-outline-variant/20">
 					<div class="flex items-center gap-2 min-w-0">
 						<span class="text-secondary font-bold">2.</span>
 						<span class="truncate">{exB}</span>
@@ -92,7 +92,7 @@
 					</div>
 					<div class="flex items-center gap-1.5 shrink-0">
 						{#if maxLoadB !== null}
-							<span class="rounded bg-amber-500/10 text-amber-400 border border-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold">Max: {maxLoadB} {unitB}</span>
+							<span class="rounded bg-warning/10 text-warning border border-warning/25 px-1.5 py-0.5 text-[10px] font-bold">Max: {maxLoadB} {unitB}</span>
 						{/if}
 						<span class="rounded bg-surface-container-high px-2 py-0.5 text-xs text-on-surface-variant font-medium">{repsB} reps</span>
 						{#if progTypeB === 'double'}
@@ -110,7 +110,7 @@
 	</div>
 
 	{#if notes}
-		<p class="text-[11px] text-on-surface-variant/90 break-words leading-relaxed border-t border-white/5 pt-1.5">
+		<p class="text-[11px] text-on-surface-variant/90 break-words leading-relaxed border-t border-outline-variant/20 pt-1.5">
 			{notes}
 		</p>
 	{/if}

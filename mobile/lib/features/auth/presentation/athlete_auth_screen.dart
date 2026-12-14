@@ -106,7 +106,7 @@ class _AthleteAuthScreenState extends ConsumerState<AthleteAuthScreen> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.error,
-              foregroundColor: Colors.white,
+              foregroundColor: AppColors.onError,
             ),
             onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text('Log Out'),
@@ -220,19 +220,18 @@ class _AthleteAuthScreenState extends ConsumerState<AthleteAuthScreen> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
-                  color: const Color(0x2298BB6C),
+                  color: AppColors.success.withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(color: AppColors.success.withValues(alpha: 0.4)),
                 ),
-                child: const Row(
+                child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.check_circle, size: 14, color: AppColors.success),
-                    SizedBox(width: 6),
+                    const Icon(Icons.check_circle, size: 14, color: AppColors.success),
+                    const SizedBox(width: 6),
                     Text(
                       'Account Connected & Active',
-                      style: TextStyle(
-                        fontSize: 11,
+                      style: AppTypography.labelSmall.copyWith(
                         color: AppColors.success,
                         fontWeight: FontWeight.bold,
                       ),
@@ -278,7 +277,7 @@ class _AthleteAuthScreenState extends ConsumerState<AthleteAuthScreen> {
                     ? const SizedBox(
                         width: 16,
                         height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black87),
+                        child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.onPrimary),
                       )
                     : const Icon(Icons.sync_rounded, size: 18),
                 label: Text(_isSyncing ? 'Syncing...' : 'Sync Routines Now'),
@@ -370,7 +369,7 @@ class _AthleteAuthScreenState extends ConsumerState<AthleteAuthScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
-              color: const Color(0x22E82424),
+              color: AppColors.errorContainer.withValues(alpha: 0.45),
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: AppColors.error.withValues(alpha: 0.5)),
             ),
@@ -425,7 +424,6 @@ class _AthleteAuthScreenState extends ConsumerState<AthleteAuthScreen> {
           decoration: const InputDecoration(
             labelText: 'Email Address',
             prefixIcon: Icon(Icons.email_outlined),
-            border: OutlineInputBorder(),
           ),
         ),
         const SizedBox(height: 14),
@@ -439,7 +437,6 @@ class _AthleteAuthScreenState extends ConsumerState<AthleteAuthScreen> {
               icon: Icon(_obscurePassword ? Icons.visibility_off : Icons.visibility),
               onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
             ),
-            border: const OutlineInputBorder(),
           ),
         ),
 
@@ -498,11 +495,15 @@ class _AthleteAuthScreenState extends ConsumerState<AthleteAuthScreen> {
               ? const SizedBox(
                   width: 20,
                   height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black87),
+                  child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.onPrimary),
                 )
-              : const Text(
+              : Text(
                   'Log In & Sync',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                  style: AppTypography.labelLarge.copyWith(
+                    fontFamily: AppTypography.headlineFont,
+                    color: AppColors.onPrimary,
+                    fontSize: 15,
+                  ),
                 ),
         ),
 
@@ -558,7 +559,6 @@ class _AthleteAuthScreenState extends ConsumerState<AthleteAuthScreen> {
                   controller: _serverController,
                   decoration: const InputDecoration(
                     hintText: 'https://your-domain.com/api or http://192.168.x.x:8080',
-                    border: OutlineInputBorder(),
                     isDense: true,
                   ),
                 ),

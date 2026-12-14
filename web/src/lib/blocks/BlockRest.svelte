@@ -15,7 +15,7 @@
 		<span class="material-symbols-outlined text-sm text-secondary shrink-0">timer_pause</span>
 		<span class="font-medium text-on-surface-variant">Rest interval</span>
 	</div>
-	<span class="font-mono text-[11px] font-bold text-on-surface shrink-0 bg-surface-container-high px-2 py-0.5 rounded-md border border-white/5">
+	<span class="font-mono text-[11px] font-bold text-on-surface shrink-0 bg-surface-container-high px-2 py-0.5 rounded-md border border-outline-variant/20">
 		{duration}s recovery
 	</span>
 </div>

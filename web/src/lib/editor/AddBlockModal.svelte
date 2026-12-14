@@ -24,7 +24,7 @@
 
 {#if open}
 	<div
-		class="fixed inset-0 z-50 bg-surface-lowest/80 backdrop-blur-sm"
+		class="fixed inset-0 z-50 bg-surface-container-lowest/80 backdrop-blur-sm"
 		role="presentation"
 		tabindex="-1"
 		onclick={handleBackdrop}

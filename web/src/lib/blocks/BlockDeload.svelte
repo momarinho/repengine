@@ -37,7 +37,7 @@
 			<div class="flex items-center gap-2">
 				<p class="text-sm sm:text-base font-bold text-on-surface break-words leading-snug">{title}</p>
 				{#if isActive}
-					<span class="rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 px-2 py-0.2 text-[10px] font-bold uppercase tracking-wider">
+					<span class="rounded bg-success/20 text-success border border-success/30 px-2 py-0.2 text-[10px] font-bold uppercase tracking-wider">
 						Active Now
 					</span>
 				{:else}
@@ -48,14 +48,14 @@
 			</div>
 			<p class="text-[11px] text-on-surface-variant">Scheduled fatigue dissipation & active recovery</p>
 		</div>
-		<span class="material-symbols-outlined text-emerald-400 shrink-0 text-xl">battery_charging_full</span>
+		<span class="material-symbols-outlined text-success shrink-0 text-xl">battery_charging_full</span>
 	</div>
 
 	<div class="flex flex-wrap gap-1.5 text-xs">
 		<span class="rounded bg-surface-container-high px-2 py-0.5 font-semibold text-on-surface">
 			Every {frequencyWeeks} weeks
 		</span>
-		<span class="rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 px-2 py-0.5 font-bold uppercase tracking-wide">
+		<span class="rounded bg-success/10 text-success border border-success/20 px-2 py-0.5 font-bold uppercase tracking-wide">
 			{strategy} strategy
 		</span>
 		{#if strategy === 'volume' || strategy === 'hybrid'}
@@ -74,7 +74,7 @@
 	</div>
 
 	{#if notes}
-		<p class="text-xs text-on-surface-variant/90 break-words leading-relaxed border-t border-white/5 pt-1.5">
+		<p class="text-xs text-on-surface-variant/90 break-words leading-relaxed border-t border-outline-variant/20 pt-1.5">
 			{notes}
 		</p>
 	{/if}

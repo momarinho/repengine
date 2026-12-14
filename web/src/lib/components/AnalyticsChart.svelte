@@ -140,7 +140,7 @@
 	}
 </script>
 
-<div class="rounded-2xl border border-white/5 bg-surface-container p-6 shadow-xl">
+<div class="rounded-2xl border border-outline-variant/20 bg-surface-container p-6 shadow-xl">
 	<div class="mb-6 flex flex-wrap items-center justify-between gap-4">
 		<div>
 			<h3 class="text-lg font-bold text-on-surface font-headline">Progression Analytics</h3>
@@ -264,7 +264,7 @@
 				{@const percentX = (tooltipX / width) * 100}
 				{@const percentY = (tooltipY / height) * 100}
 				<div
-					class="absolute z-10 -translate-x-1/2 -translate-y-[calc(100%+12px)] rounded-xl border border-white/10 bg-surface-container-highest px-3.5 py-2.5 shadow-xl transition-all duration-150 pointer-events-none"
+					class="absolute z-10 -translate-x-1/2 -translate-y-[calc(100%+12px)] rounded-xl border border-outline-variant/25 bg-surface-container-highest px-3.5 py-2.5 shadow-xl transition-all duration-150 pointer-events-none"
 					style="left: {percentX}%; top: {percentY}%;"
 				>
 					<p class="text-[9px] font-black uppercase tracking-wider text-on-surface-variant">

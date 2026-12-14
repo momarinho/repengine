@@ -3,18 +3,21 @@
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+		<meta name="text-scale" content="scale" />
+		<meta name="theme-color" content="#14121e" />
 		<script>
 			(function() {
 				const theme = localStorage.getItem('theme') || 'dark';
+				const metaTheme = document.querySelector('meta[name="theme-color"]');
 				if (theme === 'dark') {
 					document.documentElement.classList.add('dark');
+					if (metaTheme) metaTheme.setAttribute('content', '#14121e');
 				} else {
 					document.documentElement.classList.remove('dark');
+					if (metaTheme) metaTheme.setAttribute('content', '#fcfbfe');
 				}
 			})();
 		</script>
-		<meta name="text-scale" content="scale" />
-		<meta name="theme-color" content="#0f172a" />
 		<meta name="application-name" content="RepEngine" />
 		<meta name="mobile-web-app-capable" content="yes" />
 		<meta name="apple-mobile-web-app-capable" content="yes" />

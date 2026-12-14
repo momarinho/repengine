@@ -44,6 +44,14 @@
   --color-error-container: #93000a;
   --color-on-error: #690005;
   --color-on-error-container: #ffdad6;
+  --color-success: #98bb6c;
+  --color-success-container: #1f3314;
+  --color-on-success: #1b2e10;
+  --color-on-success-container: #c5e898;
+  --color-warning: #e6c384;
+  --color-warning-container: #382c14;
+  --color-on-warning: #2b1d04;
+  --color-on-warning-container: #ffdfaa;
   --color-outline: #a38b8f;
   --color-outline-variant: #554246;
 
@@ -141,6 +149,14 @@ html:not(.dark) {
   --color-error-container: #ffdad6;
   --color-on-error: #ffffff;
   --color-on-error-container: #410002;
+  --color-success: #4e7a27;
+  --color-success-container: #dff2cc;
+  --color-on-success: #ffffff;
+  --color-on-success-container: #1b3207;
+  --color-warning: #9a6b16;
+  --color-warning-container: #ffefd2;
+  --color-on-warning: #ffffff;
+  --color-on-warning-container: #352100;
   --color-outline: #7f7b8c;
   --color-outline-variant: #c0bdcc;
 }

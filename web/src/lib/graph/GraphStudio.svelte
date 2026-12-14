@@ -190,21 +190,21 @@
 			case 'superset':
 				return { stripe: 'bg-primary-container', icon: 'sync_alt', badgeBg: 'bg-primary-container/20', badgeText: 'text-primary' };
 			case 'dayEnd':
-				return { stripe: 'bg-emerald-400', icon: 'flag', badgeBg: 'bg-emerald-500/15', badgeText: 'text-emerald-300' };
+				return { stripe: 'bg-success', icon: 'flag', badgeBg: 'bg-success/15', badgeText: 'text-success' };
 			case 'ifCondition':
 			case 'switchCase':
-				return { stripe: 'bg-amber-400', icon: 'call_split', badgeBg: 'bg-amber-500/15', badgeText: 'text-amber-300' };
+				return { stripe: 'bg-warning', icon: 'call_split', badgeBg: 'bg-warning/15', badgeText: 'text-warning' };
 			case 'ifFailed':
 				return { stripe: 'bg-error', icon: 'warning', badgeBg: 'bg-error/15', badgeText: 'text-error' };
 			case 'waveLoad':
 				return { stripe: 'bg-tertiary', icon: 'ssid_chart', badgeBg: 'bg-tertiary/15', badgeText: 'text-tertiary' };
 			case 'adjustWeight':
 			case 'adjustTM':
-				return { stripe: 'bg-emerald-400', icon: 'trending_up', badgeBg: 'bg-emerald-500/15', badgeText: 'text-emerald-300' };
+				return { stripe: 'bg-success', icon: 'trending_up', badgeBg: 'bg-success/15', badgeText: 'text-success' };
 			case 'changeStage':
 				return { stripe: 'bg-secondary', icon: 'layers', badgeBg: 'bg-secondary/15', badgeText: 'text-secondary' };
 			case 'warmupSets':
-				return { stripe: 'bg-amber-500', icon: 'local_fire_department', badgeBg: 'bg-amber-500/15', badgeText: 'text-amber-300' };
+				return { stripe: 'bg-warning', icon: 'local_fire_department', badgeBg: 'bg-warning/15', badgeText: 'text-warning' };
 			case 'deload':
 				return { stripe: 'bg-tertiary', icon: 'battery_low', badgeBg: 'bg-tertiary/15', badgeText: 'text-tertiary' };
 			case 'testMax':
@@ -479,7 +479,7 @@
 				id: edge.id,
 				d: geom.d,
 				isFailedBranch,
-				strokeColor: isFailedBranch ? '#ffb4ab' : isSuccessBranch ? '#6dd58c' : '#e2b6ff',
+				strokeColor: isFailedBranch ? 'var(--color-error)' : isSuccessBranch ? 'var(--color-success)' : 'var(--color-secondary)',
 				markerId: isFailedBranch
 					? 'url(#edge-arrow-failed)'
 					: isSuccessBranch
@@ -569,7 +569,7 @@
 
 		graph = clonePlain(newGraph);
 		selectedNodeIds = new Set();
-		saveMessage = 'Layout organizado com sucesso!';
+		saveMessage = 'Layout organized!';
 		setTimeout(() => (saveMessage = null), 3000);
 
 		requestAnimationFrame(() => {
@@ -1026,7 +1026,7 @@
 		if (meta.type === 'dayBlock') {
 			const dayCount = graph.nodes.filter((n) => n.type === 'dayBlock').length;
 			data.day_id = `day_${dayCount + 1}`;
-			data.name = `Dia ${dayCount + 1}`;
+			data.name = `Day ${dayCount + 1}`;
 			data.width = 380;
 			data.height = 480;
 		}
@@ -1106,7 +1106,7 @@
 				body: JSON.stringify(graph)
 			});
 			if (res.ok) {
-				saveMessage = 'Rotina salva com sucesso!';
+				saveMessage = 'Routine saved successfully!';
 				onSaveSuccess?.();
 				setTimeout(() => (saveMessage = null), 4000);
 			} else {
@@ -1179,10 +1179,10 @@
 			<a
 				href="/dashboard"
 				class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-outline-variant/20 bg-surface-container text-xs font-semibold text-on-surface hover:bg-surface-container-high transition-colors"
-				title="Voltar ao Painel"
+				title="Back to Dashboard"
 			>
 				<span class="material-symbols-outlined text-base">arrow_back</span>
-				<span class="hidden sm:inline">Painel</span>
+				<span class="hidden sm:inline">Dashboard</span>
 			</a>
 
 			<div class="h-5 w-px bg-outline-variant/30"></div>
@@ -1218,7 +1218,7 @@
 			<button
 				class="flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-outline-variant/25 bg-surface-container hover:bg-surface-container-high text-xs text-on-surface-variant hover:text-on-surface transition-colors"
 				onclick={() => (showShortcutsModal = true)}
-				title="Atalhos do Teclado (?)"
+				title="Keyboard Shortcuts (?)"
 			>
 				<span class="material-symbols-outlined text-base">keyboard</span>
 			</button>
@@ -1246,7 +1246,7 @@
 			</div>
 
 			<button
-				class="btn-primary-gradient inline-flex h-9 items-center gap-1.5 rounded-xl px-4 text-xs font-bold text-on-primary-fixed shadow-md hover:brightness-110 active:scale-95 transition-all disabled:opacity-50"
+				class="btn-primary-gradient inline-flex h-9 items-center gap-1.5 rounded-xl px-4 text-xs font-bold shadow-md hover:brightness-110 active:scale-95 transition-all disabled:opacity-50"
 				onclick={saveGraph}
 				disabled={isSaving}
 			>
@@ -1291,7 +1291,7 @@
 					</div>
 
 					<div>
-						<h4 class="text-[10px] font-bold text-amber-300 uppercase tracking-wider px-2 mb-2 flex items-center gap-1">
+						<h4 class="text-[10px] font-bold text-warning uppercase tracking-wider px-2 mb-2 flex items-center gap-1">
 							<span class="material-symbols-outlined text-sm">alt_route</span>
 							Flow Control
 						</h4>
@@ -1299,14 +1299,14 @@
 							{#each NODE_CATALOG.filter((n) => n.category === 'flow') as item}
 								{@const visual = getNodeVisual(item.type)}
 								<button
-									class="w-full text-left px-3 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high border border-outline-variant/20 hover:border-amber-400/40 transition-all flex items-start gap-2.5 group"
+									class="w-full text-left px-3 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high border border-outline-variant/20 hover:border-warning/40 transition-all flex items-start gap-2.5 group"
 									onclick={() => addNodeFromPalette(item)}
 								>
-									<span class="material-symbols-outlined text-base text-amber-300 mt-0.5 group-hover:scale-110 transition-transform">
+									<span class="material-symbols-outlined text-base text-warning mt-0.5 group-hover:scale-110 transition-transform">
 										{visual.icon}
 									</span>
 									<div class="min-w-0 flex-1">
-										<div class="text-xs font-bold text-on-surface group-hover:text-amber-300 transition-colors">{item.label}</div>
+										<div class="text-xs font-bold text-on-surface group-hover:text-warning transition-colors">{item.label}</div>
 										<div class="text-[10px] text-on-surface-variant truncate">{item.description}</div>
 									</div>
 								</button>
@@ -1355,7 +1355,7 @@
 				<svg class="absolute inset-0 w-full h-full pointer-events-none opacity-25">
 					<defs>
 						<pattern id="rep-grid" width="28" height="28" patternUnits="userSpaceOnUse">
-							<circle cx="14" cy="14" r="1.2" fill="#554246" />
+							<circle cx="14" cy="14" r="1.2" fill="var(--color-outline-variant)" />
 						</pattern>
 					</defs>
 					<rect width="100%" height="100%" fill="url(#rep-grid)" />
@@ -1366,7 +1366,7 @@
 					<div class="absolute top-4 left-1/2 -translate-x-1/2 bg-surface-container-high/95 backdrop-blur border border-primary/40 rounded-2xl px-4 py-2 flex items-center gap-3 text-xs shadow-2xl z-30 animate-fade-in">
 						<div class="flex items-center gap-1.5 font-bold text-primary">
 							<span class="material-symbols-outlined text-base">check_box</span>
-							<span>{selectedNodeIds.size} selecionados</span>
+							<span>{selectedNodeIds.size} selected</span>
 						</div>
 
 						<div class="h-4 w-px bg-outline-variant/30"></div>
@@ -1374,34 +1374,34 @@
 						<button
 							class="px-2.5 py-1 rounded-lg bg-surface-container hover:bg-surface-container-highest text-on-surface font-semibold flex items-center gap-1 transition-colors"
 							onclick={duplicateSelectedNodes}
-							title="Duplicar selecionados (Ctrl+D)"
+							title="Duplicate selected (Ctrl+D)"
 						>
 							<span class="material-symbols-outlined text-sm">content_copy</span>
-							<span>Duplicar</span>
+							<span>Duplicate</span>
 						</button>
 
 						<button
 							class="px-2.5 py-1 rounded-lg bg-tertiary/20 hover:bg-tertiary/30 text-tertiary font-semibold flex items-center gap-1 transition-colors"
 							onclick={handleAutoLayout}
-							title="Organizar selecionados (Shift+L)"
+							title="Arrange selected (Shift+L)"
 						>
 							<span class="material-symbols-outlined text-sm">auto_fix_high</span>
-							<span>Organizar</span>
+							<span>Arrange</span>
 						</button>
 
 						<button
 							class="px-2.5 py-1 rounded-lg bg-error/15 hover:bg-error/25 text-error font-semibold flex items-center gap-1 transition-colors"
 							onclick={deleteSelectedNodes}
-							title="Excluir selecionados (Del)"
+							title="Delete selected (Del)"
 						>
 							<span class="material-symbols-outlined text-sm">delete</span>
-							<span>Excluir</span>
+							<span>Delete</span>
 						</button>
 
 						<button
 							class="p-1 rounded-lg hover:bg-surface-container text-on-surface-variant hover:text-on-surface transition-colors"
 							onclick={() => (selectedNodeIds = new Set())}
-							title="Limpar seleção (Esc)"
+							title="Clear selection (Esc)"
 						>
 							<span class="material-symbols-outlined text-base">close</span>
 						</button>
@@ -1507,13 +1507,13 @@
 					<svg class="absolute top-0 left-0 w-px h-px pointer-events-none overflow-visible" style="z-index: 5;">
 						<defs>
 							<marker id="edge-arrow" viewBox="0 0 10 10" refX="13" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
-								<path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#e2b6ff" />
+								<path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--color-secondary)" />
 							</marker>
 							<marker id="edge-arrow-success" viewBox="0 0 10 10" refX="13" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
-								<path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#6dd58c" />
+								<path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--color-success)" />
 							</marker>
 							<marker id="edge-arrow-failed" viewBox="0 0 10 10" refX="13" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
-								<path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#ffb4ab" />
+								<path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--color-error)" />
 							</marker>
 						</defs>
 
@@ -1538,8 +1538,8 @@
 											width="40"
 											height="18"
 											rx="6"
-											fill={edge.isFailedBranch ? '#410e0b' : '#1b2e27'}
-											stroke={edge.isFailedBranch ? '#ffb4ab' : '#6dd58c'}
+											fill={edge.isFailedBranch ? 'var(--color-error-container)' : 'var(--color-success-container)'}
+											stroke={edge.isFailedBranch ? 'var(--color-error)' : 'var(--color-success)'}
 											stroke-width="1"
 										/>
 										<text
@@ -1548,7 +1548,7 @@
 											text-anchor="middle"
 											font-size="9"
 											font-weight="800"
-											fill={edge.isFailedBranch ? '#ffb4ab' : '#6dd58c'}
+											fill={edge.isFailedBranch ? 'var(--color-error)' : 'var(--color-success)'}
 										>
 											{edge.label}
 										</text>
@@ -1565,7 +1565,7 @@
 								{@const x1 = port.x}
 								{@const y1 = port.y}
 								{@const hLower = (connectingSourceHandle || 'output').toLowerCase()}
-								{@const previewColor = hLower === 'failed' || hLower === 'false' ? '#ffb4ab' : hLower === 'success' || hLower === 'true' ? '#6dd58c' : '#ffb1c3'}
+								{@const previewColor = hLower === 'failed' || hLower === 'false' ? 'var(--color-error)' : hLower === 'success' || hLower === 'true' ? 'var(--color-success)' : 'var(--color-primary)'}
 								{@const previewPath = port.side === 'right'
 									? `M ${x1} ${y1} C ${x1 + 50} ${y1}, ${connectMouseX - 50} ${connectMouseY}, ${connectMouseX} ${connectMouseY}`
 									: `M ${x1} ${y1} C ${x1} ${y1 + 40}, ${connectMouseX} ${connectMouseY - 40}, ${connectMouseX} ${connectMouseY}`}
@@ -1590,8 +1590,8 @@
 								y={ry}
 								width={rw}
 								height={rh}
-								fill="rgba(255, 177, 195, 0.12)"
-								stroke="#ffb1c3"
+								fill="color-mix(in srgb, var(--color-primary) 12%, transparent)"
+								stroke="var(--color-primary)"
 								stroke-width="1.5"
 								stroke-dasharray="4"
 								rx="6"
@@ -1644,12 +1644,12 @@
 							{#if node.type === 'ifFailed'}
 								<button
 									type="button"
-									class="absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-emerald-400 hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
+									class="absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-success hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
 									title="Success / Hit Targets (connect down)"
 									onmousedown={(e) => startConnection(e, node.id, 'success')}
 									onclick={(e) => e.stopPropagation()}
 								>
-									<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+									<span class="w-1.5 h-1.5 rounded-full bg-success"></span>
 								</button>
 							{:else if node.type !== 'dayEnd' && node.type !== 'ifCondition'}
 								<button
@@ -1677,12 +1677,12 @@
 							{:else if node.type === 'ifCondition'}
 								<button
 									type="button"
-									class="absolute -right-2 top-4 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-emerald-400 hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
+									class="absolute -right-2 top-4 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-success hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
 									title="True branch (drag or click to connect)"
 									onmousedown={(e) => startConnection(e, node.id, 'true')}
 									onclick={(e) => e.stopPropagation()}
 								>
-									<span class="w-1 h-1 rounded-full bg-emerald-400"></span>
+									<span class="w-1 h-1 rounded-full bg-success"></span>
 								</button>
 								<button
 									type="button"
@@ -1706,7 +1706,7 @@
 											{node.type}
 										</span>
 										{#if node.data?.tier}
-											<span class="text-[10px] font-black px-1.5 py-0.2 rounded bg-amber-400 text-black">
+											<span class="text-[10px] font-black px-1.5 py-0.2 rounded bg-warning text-on-warning">
 												{node.data.tier}
 											</span>
 										{/if}
@@ -1727,23 +1727,23 @@
 								<!-- Title / Name -->
 								{#if node.type === 'start'}
 									<div class="font-headline font-bold text-sm text-on-surface leading-snug">
-										Início do Treino
+										Workout Start
 									</div>
 								{:else if node.type === 'rest'}
 									<div class="font-headline font-bold text-sm text-on-surface leading-snug">
-										Descanso • {node.data.duration_seconds || node.data.duration || node.data.rest_seconds || 90}s
+										Rest • {node.data.duration_seconds || node.data.duration || node.data.rest_seconds || 90}s
 									</div>
 								{:else if node.type === 'superset'}
 									<div class="font-headline font-bold text-sm text-on-surface leading-snug">
 										{node.data.name || 'Superset'}
 									</div>
 								{:else if node.type === 'dayEnd'}
-									<div class="font-headline font-bold text-sm text-emerald-300 leading-snug">
-										{node.data.label || 'Fim do Treino'}
+									<div class="font-headline font-bold text-sm text-success leading-snug">
+										{node.data.label || 'Day Complete'}
 									</div>
 								{:else if node.type === 'exerciseBlock' || node.type === 'exercise' || node.type === 'exercise_timed'}
 									<div class="font-headline font-bold text-sm leading-snug break-words {node.data.exercise_name || node.data.name ? 'text-on-surface' : 'text-on-surface-variant/60 italic'}">
-										{node.data.exercise_name || node.data.name || 'Nome do Exercício'}
+										{node.data.exercise_name || node.data.name || 'Exercise Name'}
 									</div>
 								{:else}
 									<div class="font-headline font-bold text-sm text-on-surface leading-snug break-words">
@@ -1774,10 +1774,10 @@
 								{:else if node.type === 'superset'}
 									<div class="space-y-0.5 text-xs pt-0.5">
 										<div class="text-[11px] font-medium truncate {node.data.exercise_a_name ? 'text-on-surface' : 'text-on-surface-variant/60 italic'}">
-											A: {node.data.exercise_a_name || 'Exercício A'} ({node.data.reps_a || '8-12'} reps)
+											A: {node.data.exercise_a_name || 'Exercise A'} ({node.data.reps_a || '8-12'} reps)
 										</div>
 										<div class="text-[11px] font-medium truncate {node.data.exercise_b_name ? 'text-on-surface' : 'text-on-surface-variant/60 italic'}">
-											B: {node.data.exercise_b_name || 'Exercício B'} ({node.data.reps_b || '8-12'} reps)
+											B: {node.data.exercise_b_name || 'Exercise B'} ({node.data.reps_b || '8-12'} reps)
 										</div>
 									</div>
 								{:else if node.type === 'start'}
@@ -1785,7 +1785,7 @@
 										Root configuration • Barbell cap: 72kg
 									</div>
 								{:else if node.type === 'dayEnd'}
-									<div class="text-[11px] text-emerald-300 font-semibold">
+									<div class="text-[11px] text-success font-semibold">
 										Session Complete • Advances state
 									</div>
 								{:else if node.type === 'rest'}
@@ -1793,11 +1793,11 @@
 										Rest {node.data.duration_seconds || node.data.rest_seconds || 90}s
 									</div>
 								{:else if node.type === 'ifCondition'}
-									<div class="rounded-lg bg-surface-container-high p-1.5 font-mono text-[11px] text-amber-300 border border-amber-500/20">
+									<div class="rounded-lg bg-surface-container-high p-1.5 font-mono text-[11px] text-warning border border-warning/25">
 										{node.data.left_operand} {node.data.operator} {node.data.right_operand}
 									</div>
 								{:else if node.type === 'adjustWeight'}
-									<div class="text-xs text-emerald-300 font-semibold">
+									<div class="text-xs text-success font-semibold">
 										{node.data.exercise_name || 'Exercise'}: {node.data.delta > 0 ? '+' : ''}{node.data.delta} kg
 									</div>
 								{:else if node.type === 'waveLoad'}
@@ -1834,7 +1834,7 @@
 						title="Auto Layout (Shift+L)"
 					>
 						<span class="material-symbols-outlined text-sm">auto_fix_high</span>
-						<span>Organizar</span>
+						<span>Arrange</span>
 					</button>
 
 					<div class="h-4 w-px bg-outline-variant/30"></div>
@@ -1842,7 +1842,7 @@
 					<button
 						class="flex items-center gap-1 px-2 py-1 bg-surface-container hover:bg-surface-container-high rounded-lg text-on-surface-variant hover:text-on-surface text-[11px]"
 						onclick={() => (showShortcutsModal = true)}
-						title="Atalhos do Teclado (?)"
+						title="Keyboard Shortcuts (?)"
 					>
 						<span class="material-symbols-outlined text-sm">keyboard</span>
 					</button>
@@ -1919,7 +1919,7 @@
 										<div class="flex justify-end px-1">
 											<button
 												type="button"
-												class="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-surface-container-high px-2 py-0.5 text-[10px] font-semibold text-primary hover:border-primary/40 cursor-pointer"
+												class="inline-flex items-center gap-1 rounded-lg border border-outline-variant/30 bg-surface-container-high px-2 py-0.5 text-[10px] font-semibold text-primary hover:border-primary/40 cursor-pointer"
 												onclick={() => openExerciseDemo(currentName, 'custom')}
 											>
 												<span class="material-symbols-outlined text-xs">accessibility_new</span>
@@ -1992,7 +1992,7 @@
 								</div>
 							</div>
 							<div class="p-2.5 rounded-xl bg-surface-container border border-outline-variant/20 text-[11px] text-on-surface-variant">
-								Progressão e limites de carga são configurados conectando nós de <span class="text-amber-300 font-semibold">Flow Control</span> e <span class="text-emerald-300 font-semibold">Progression</span> após este exercício.
+								Progression and load caps are configured by connecting <span class="text-warning font-semibold">Flow Control</span> and <span class="text-success font-semibold">Progression</span> nodes after this exercise.
 							</div>
 
 						{:else if selectedNode.type === 'exercise_timed'}
@@ -2054,7 +2054,7 @@
 								</div>
 							</div>
 							<div class="p-2.5 rounded-xl bg-surface-container border border-outline-variant/20 text-[11px] text-on-surface-variant">
-								Progressão e limites de carga são configurados conectando nós de <span class="text-amber-300 font-semibold">Flow Control</span> e <span class="text-emerald-300 font-semibold">Progression</span> após o superset.
+								Progression and load caps are configured by connecting <span class="text-warning font-semibold">Flow Control</span> and <span class="text-success font-semibold">Progression</span> nodes after this superset.
 							</div>
 
 						{:else if selectedNode.type === 'ifCondition'}
@@ -2126,11 +2126,11 @@
 							<div class="grid grid-cols-2 gap-2">
 								<div>
 									<span class="text-on-surface-variant block mb-1 font-medium">Weight Delta (kg)</span>
-									<input type="number" step="0.5" bind:value={selectedNode.data.delta} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-emerald-300 font-bold focus:border-primary" />
+									<input type="number" step="0.5" bind:value={selectedNode.data.delta} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-success font-bold focus:border-primary" />
 								</div>
 								<div>
 									<span class="text-on-surface-variant block mb-1 font-medium">Equipment Cap (kg)</span>
-									<input type="number" step="0.5" bind:value={selectedNode.data.equipment_cap} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-amber-300 font-bold focus:border-primary" placeholder="72" />
+									<input type="number" step="0.5" bind:value={selectedNode.data.equipment_cap} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-warning font-bold focus:border-primary" placeholder="72" />
 								</div>
 							</div>
 
@@ -2141,7 +2141,7 @@
 							</div>
 							<div>
 								<span class="text-on-surface-variant block mb-1 font-medium">TM Delta (kg)</span>
-								<input type="number" step="0.5" bind:value={selectedNode.data.delta} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-emerald-300 font-bold focus:border-primary" />
+								<input type="number" step="0.5" bind:value={selectedNode.data.delta} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-success font-bold focus:border-primary" />
 							</div>
 
 						{:else if selectedNode.type === 'changeStage'}
@@ -2224,7 +2224,7 @@
 										const cap = Number((e.currentTarget as HTMLInputElement).value) || 0;
 										selectedNode.data.equipment_caps = { ...(selectedNode.data.equipment_caps || {}), barbell: cap };
 									}}
-									class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-amber-300 font-bold focus:border-primary"
+									class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-warning font-bold focus:border-primary"
 								/>
 							</div>
 						{/if}
@@ -2290,7 +2290,7 @@
 									<div class="text-right">
 										<div class="font-bold text-primary font-mono">{item.target_load || item.target_load_a || 0} kg</div>
 										{#if item.warmup_sets && item.warmup_sets.length > 0}
-											<div class="text-[10px] text-amber-300">+{item.warmup_sets.length} warmups</div>
+											<div class="text-[10px] text-warning">+{item.warmup_sets.length} warmups</div>
 										{/if}
 									</div>
 								</div>
@@ -2357,8 +2357,8 @@
 					<div class="flex items-center gap-2.5">
 						<span class="material-symbols-outlined text-primary text-2xl">keyboard</span>
 						<div>
-							<h3 class="font-headline font-bold text-base">Atalhos do Teclado & Gestos</h3>
-							<p class="text-xs text-on-surface-variant">Produtividade e controle total do Canvas</p>
+							<h3 class="font-headline font-bold text-base">Keyboard Shortcuts & Gestures</h3>
+							<p class="text-xs text-on-surface-variant">Productivity and full canvas control</p>
 						</div>
 					</div>
 					<button
@@ -2371,14 +2371,14 @@
 
 				<div class="grid grid-cols-2 gap-4 text-xs">
 					<div class="space-y-2">
-						<h4 class="text-[11px] font-bold text-primary uppercase tracking-wider">Navegação & Zoom</h4>
+						<h4 class="text-[11px] font-bold text-primary uppercase tracking-wider">Navigation & Zoom</h4>
 						<div class="space-y-1.5">
 							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
 								<span>Zoom In / Out</span>
-								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-tertiary">+ / - ou Scroll</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-tertiary">+ / - or Scroll</span>
 							</div>
 							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
-								<span>Ajustar à tela</span>
+								<span>Fit to screen</span>
 								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-tertiary">Ctrl + 0</span>
 							</div>
 							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
@@ -2386,25 +2386,25 @@
 								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-tertiary">Ctrl + 1</span>
 							</div>
 							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
-								<span>Mover tela (Hand)</span>
-								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-tertiary">Espaço + Arrastar</span>
+								<span>Pan canvas (Hand)</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-tertiary">Space + Drag</span>
 							</div>
 						</div>
 					</div>
 
 					<div class="space-y-2">
-						<h4 class="text-[11px] font-bold text-secondary uppercase tracking-wider">Seleção & Organização</h4>
+						<h4 class="text-[11px] font-bold text-secondary uppercase tracking-wider">Selection & Layout</h4>
 						<div class="space-y-1.5">
 							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
-								<span>Seleção em Caixa</span>
-								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-secondary">Arrastar no fundo</span>
+								<span>Box Selection</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-secondary">Drag background</span>
 							</div>
 							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
-								<span>Multi-seleção</span>
-								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-secondary">Shift + Clique</span>
+								<span>Multi-select</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-secondary">Shift + Click</span>
 							</div>
 							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
-								<span>Selecionar tudo</span>
+								<span>Select all</span>
 								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-secondary">Ctrl + A</span>
 							</div>
 							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
@@ -2415,18 +2415,18 @@
 					</div>
 
 					<div class="col-span-2 space-y-2 pt-2 border-t border-outline-variant/20">
-						<h4 class="text-[11px] font-bold text-tertiary uppercase tracking-wider">Edição</h4>
+						<h4 class="text-[11px] font-bold text-tertiary uppercase tracking-wider">Editing</h4>
 						<div class="grid grid-cols-3 gap-2">
 							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
-								<span>Duplicar</span>
+								<span>Duplicate</span>
 								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-on-surface">Ctrl + D</span>
 							</div>
 							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
-								<span>Copiar / Colar</span>
+								<span>Copy / Paste</span>
 								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-on-surface">Ctrl+C / Ctrl+V</span>
 							</div>
 							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
-								<span>Excluir</span>
+								<span>Delete</span>
 								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-error">Delete / Backspace</span>
 							</div>
 						</div>
@@ -2438,7 +2438,7 @@
 						class="px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:brightness-110 transition-all"
 						onclick={() => (showShortcutsModal = false)}
 					>
-						Entendido
+						Got it
 					</button>
 				</div>
 			</div>

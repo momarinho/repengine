@@ -2853,7 +2853,7 @@
 {#if !routine}
 	<div class="min-h-screen bg-background px-8 py-16 text-on-background">
 		<div class="mx-auto max-w-3xl rounded-2xl border border-error/30 bg-error/10 px-6 py-8">
-			<h1 class="text-2xl font-bold text-error">Workout unavailable</h1>
+			<h1 class="font-headline text-2xl font-bold text-error">Workout unavailable</h1>
 			<p class="mt-3 text-sm text-error/90">{data.error ?? 'This workflow cannot be rendered in the player right now.'}</p>
 			<a
 				href="/dashboard"
@@ -2875,7 +2875,7 @@
 							<span class="text-outline-variant/40">·</span>
 							<a href={`/workflows/${routine.id}/edit`} class="text-tertiary hover:underline">Edit routine</a>
 						</div>
-						<h1 class="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-on-background break-words">{routine.name}</h1>
+						<h1 class="mt-1 font-headline text-2xl sm:text-3xl font-bold tracking-tight text-on-background break-words">{routine.name}</h1>
 						<p class="mt-1 text-xs sm:text-sm text-on-surface-variant">{routine.description || 'Choose a day to train today or continue to the next scheduled day in your cycle.'}</p>
 					</div>
 
@@ -2883,7 +2883,7 @@
 						{#if hasActiveSavedRun}
 							<button
 								type="button"
-								class="flex-1 sm:flex-initial rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs sm:text-sm font-bold text-amber-400 transition-colors hover:bg-amber-500/20 cursor-pointer"
+								class="flex-1 sm:flex-initial rounded-xl border border-warning/40 bg-warning/10 px-3.5 py-2 text-xs sm:text-sm font-bold text-warning transition-colors hover:bg-warning/20 cursor-pointer"
 								onclick={resumeSavedSession}
 							>
 								Resume workout
@@ -2908,14 +2908,14 @@
 
 				<!-- Active In-Progress Banner -->
 				{#if hasActiveSavedRun && activeSection}
-					<div class="mb-6 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-5 shadow-lg">
+					<div class="mb-6 rounded-2xl border border-warning/30 bg-warning/10 p-5 shadow-lg">
 						<div class="flex flex-wrap items-center justify-between gap-4">
 							<div>
-								<div class="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-400">
+								<div class="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-warning">
 									<span class="material-symbols-outlined text-base">pause_circle</span>
 									Active session in progress
 								</div>
-								<h3 class="mt-1 text-lg font-bold text-on-surface">
+								<h3 class="mt-1 font-headline text-lg font-bold text-on-surface">
 									{activeSection.title}
 								</h3>
 								<p class="text-xs text-on-surface-variant">
@@ -2925,7 +2925,7 @@
 							<div class="flex items-center gap-3">
 								<button
 									type="button"
-									class="rounded-xl bg-amber-500 px-4 py-2.5 text-xs sm:text-sm font-bold text-slate-950 shadow hover:brightness-110 active:scale-[0.98] transition-all flex items-center gap-1.5 cursor-pointer"
+									class="rounded-xl bg-warning px-4 py-2.5 text-xs sm:text-sm font-bold text-on-warning shadow hover:brightness-110 active:scale-[0.98] transition-all flex items-center gap-1.5 cursor-pointer"
 									onclick={resumeSavedSession}
 								>
 									<span class="material-symbols-outlined text-base">play_arrow</span>
@@ -2983,7 +2983,7 @@
 								{:else if previews.length > 0}
 									<div class="mt-2.5 flex flex-wrap gap-1.5">
 										{#each previews as exercise}
-											<span class="rounded-lg border border-white/10 bg-surface-container-lowest/60 px-2 py-0.5 text-xs text-on-surface">
+											<span class="rounded-lg border border-outline-variant/25 bg-surface-container-lowest/60 px-2 py-0.5 text-xs text-on-surface">
 												{exercise}
 											</span>
 										{/each}
@@ -2996,10 +2996,10 @@
 								{/if}
 							</div>
 
-							<div class="pt-3 border-t border-white/5">
+							<div class="pt-3 border-t border-outline-variant/20">
 								<button
 									type="button"
-									class="btn-primary-gradient w-full text-on-primary-fixed font-headline font-bold text-sm sm:text-base py-3 px-5 rounded-xl shadow-lg shadow-primary/20 flex items-center justify-center gap-2 text-center hover:brightness-110 active:scale-[0.98] transition-all cursor-pointer"
+									class="btn-primary-gradient w-full text-on-primary font-headline font-bold text-sm sm:text-base py-3 px-5 rounded-xl shadow-lg shadow-primary/20 flex items-center justify-center gap-2 text-center hover:brightness-110 active:scale-[0.98] transition-all cursor-pointer"
 									onclick={() => openLoadPreview(next)}
 									disabled={isSyncingSession}
 								>
@@ -3062,7 +3062,7 @@
 								{#if progressions.length > 0}
 									<div class="mb-4 flex flex-wrap gap-1.5">
 										{#each progressions as p}
-											<span class="rounded-md border border-white/5 bg-surface-container-low px-2 py-0.5 text-[11px] text-on-surface">
+											<span class="rounded-md border border-outline-variant/20 bg-surface-container-low px-2 py-0.5 text-[11px] text-on-surface">
 												<span class="text-on-surface-variant">{p.title}:</span> <strong class="text-primary font-bold">{p.suggestedLoad || p.currentLoad}</strong>
 												{#if p.outcome === 'increase'}
 													<span class="rounded bg-primary/20 px-1 py-0.2 text-[9px] font-bold text-primary">↗</span>
@@ -3073,7 +3073,7 @@
 								{:else if exercises.length > 0}
 									<div class="mb-4 flex flex-wrap gap-1.5">
 										{#each exercises as exercise}
-											<span class="rounded border border-white/5 bg-surface-container-low px-2 py-0.5 text-[11px] text-on-surface-variant">
+											<span class="rounded border border-outline-variant/20 bg-surface-container-low px-2 py-0.5 text-[11px] text-on-surface-variant">
 												{exercise}
 											</span>
 										{/each}
@@ -3114,7 +3114,7 @@
 							</span>
 						{/if}
 					</div>
-					<h1 class="mt-1 text-xl sm:text-2xl font-bold tracking-tight text-on-background">Adjust Load Overrides</h1>
+					<h1 class="mt-1 font-headline text-xl sm:text-2xl font-bold tracking-tight text-on-background">Adjust Load Overrides</h1>
 					<p class="mt-1 text-xs text-on-surface-variant">
 						Customize starting loads for weighted progression exercises. Remaining exercises (supersets, bodyweight, timed intervals) will execute as scheduled.
 					</p>
@@ -3124,7 +3124,7 @@
 					{#each previewBlocks as block}
 						{@const prevLogs = getLastSessionLogs(block)}
 						{@const suggested = getResolvedPrescribedLoad(block)}
-						<div class="rounded-2xl border border-white/5 bg-surface-container p-3.5 sm:p-5 shadow-sm">
+						<div class="rounded-2xl border border-outline-variant/20 bg-surface-container p-3.5 sm:p-5 shadow-sm">
 							<div class="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
 								<div class="min-w-0">
 									<div class="flex flex-wrap items-center gap-2">
@@ -3205,7 +3205,7 @@
 											inputmode="decimal"
 											autocomplete="off"
 											enterkeyhint="done"
-											class="h-10 w-20 sm:w-28 rounded-lg border border-white/10 bg-surface-container-lowest text-center text-xs sm:text-sm font-bold text-on-surface focus:ring-1 focus:ring-primary/50 outline-none"
+											class="h-10 w-20 sm:w-28 rounded-lg border border-outline-variant/25 bg-surface-container-lowest text-center text-xs sm:text-sm font-bold text-on-surface focus:ring-1 focus:ring-primary/50 outline-none"
 											value={overrideLoads[block.id] ?? ''}
 											oninput={(event) => {
 												overrideLoads = {
@@ -3257,7 +3257,7 @@
 							</div>
 
 							{#if prevLogs.length > 0}
-								<div class="mt-4 border-t border-white/5 pt-3">
+								<div class="mt-4 border-t border-outline-variant/20 pt-3">
 									<p class="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant/70">Last Session Logs</p>
 									<div class="mt-2 flex flex-wrap gap-2">
 										{#each prevLogs as log}
@@ -3275,7 +3275,7 @@
 				<div class="mt-8 flex justify-end">
 					<button
 						type="button"
-						class="btn-primary-gradient w-full sm:w-auto rounded-xl px-8 py-3.5 text-sm sm:text-base font-bold text-on-primary-fixed shadow-lg hover:brightness-110 active:scale-[0.98] transition-all focus:outline-none disabled:opacity-50 cursor-pointer border-0 flex items-center justify-center gap-2"
+						class="btn-primary-gradient w-full sm:w-auto rounded-xl px-8 py-3.5 text-sm sm:text-base font-bold text-on-primary shadow-lg hover:brightness-110 active:scale-[0.98] transition-all focus:outline-none disabled:opacity-50 cursor-pointer border-0 flex items-center justify-center gap-2"
 						onclick={() => {
 							isPreviewingLoads = false;
 							void startSection(previewSection);
@@ -3292,32 +3292,32 @@
 		<div class="min-h-screen px-3 sm:px-6 py-8 sm:py-16">
 			<div class="mx-auto max-w-3xl rounded-2xl border border-primary/20 bg-surface-container p-4 sm:p-8 shadow-xl">
 				<p class="text-[10px] font-bold uppercase tracking-[0.2em] text-primary">Session complete</p>
-				<h1 class="mt-3 text-2xl sm:text-3xl font-bold tracking-tight text-on-background text-center">
+				<h1 class="mt-3 font-headline text-2xl sm:text-3xl font-bold tracking-tight text-on-background text-center">
 					{activeSection?.title ?? routine.name} finished
 				</h1>
 				<p class="mt-2 text-sm text-on-surface-variant text-center">
 					{activeSection?.subtitle || 'This selected section has been completed.'}
 				</p>
 				<div class="mt-6 sm:mt-8 grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-4">
-					<div class="rounded-xl border border-white/5 bg-surface-container-low p-3.5 sm:p-4 text-center">
+					<div class="rounded-xl border border-outline-variant/20 bg-surface-container-low p-3.5 sm:p-4 text-center">
 						<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-on-surface-variant">Duration</p>
 						<p class="mt-1 sm:mt-2 text-xl sm:text-2xl font-bold text-on-surface">{formatClock(sessionElapsedSeconds)}</p>
 					</div>
-					<div class="rounded-xl border border-white/5 bg-surface-container-low p-3.5 sm:p-4 text-center">
+					<div class="rounded-xl border border-outline-variant/20 bg-surface-container-low p-3.5 sm:p-4 text-center">
 						<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-on-surface-variant">Blocks</p>
 						<p class="mt-1 sm:mt-2 text-xl sm:text-2xl font-bold text-on-surface">{completedBlockCount}</p>
 					</div>
-					<div class="rounded-xl border border-white/5 bg-surface-container-low p-3.5 sm:p-4 text-center">
+					<div class="rounded-xl border border-outline-variant/20 bg-surface-container-low p-3.5 sm:p-4 text-center">
 						<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-on-surface-variant">Sets</p>
 						<p class="mt-1 sm:mt-2 text-xl sm:text-2xl font-bold text-on-surface">{summarySetCount}</p>
 					</div>
-					<div class="rounded-xl border border-white/5 bg-surface-container-low p-3.5 sm:p-4 text-center">
+					<div class="rounded-xl border border-outline-variant/20 bg-surface-container-low p-3.5 sm:p-4 text-center">
 						<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-on-surface-variant">Notes</p>
 						<p class="mt-1 sm:mt-2 text-xl sm:text-2xl font-bold text-on-surface">{noteCount}</p>
 					</div>
 				</div>
 				{#if recentActivity.length > 0}
-					<div class="mt-8 rounded-xl border border-white/5 bg-surface-container-low p-5">
+					<div class="mt-8 rounded-xl border border-outline-variant/20 bg-surface-container-low p-5">
 						<div class="flex items-center justify-between gap-4">
 							<h2 class="text-sm font-bold uppercase tracking-[0.18em] text-on-surface-variant">Recent activity</h2>
 							<span class="text-xs text-on-surface-variant">
@@ -3326,7 +3326,7 @@
 						</div>
 						<div class="mt-4 space-y-3">
 							{#each recentActivity as entry}
-								<div class="rounded-lg border border-white/5 bg-surface-container px-4 py-3">
+								<div class="rounded-lg border border-outline-variant/20 bg-surface-container px-4 py-3">
 									<div class="flex items-center justify-between gap-4">
 										<p class="text-sm font-semibold text-on-surface">{entry.blockTitle}</p>
 										<span class="text-[10px] uppercase tracking-[0.18em] text-on-surface-variant">{formatActivityTime(entry.createdAt)}</span>
@@ -3342,12 +3342,12 @@
 					</div>
 				{/if}
 				{#if completedSessionSummary?.graph_evaluation?.milestones?.length}
-					<div class="mt-6 rounded-xl border border-amber-400/30 bg-amber-500/10 p-5">
-						<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-300">Milestones</p>
+					<div class="mt-6 rounded-xl border border-warning/30 bg-warning/10 p-5">
+						<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-warning">Milestones</p>
 						<ul class="mt-3 space-y-2">
 							{#each completedSessionSummary.graph_evaluation.milestones as milestone}
 								<li class="flex items-center gap-2.5 text-sm font-semibold text-on-surface">
-									<span class="material-symbols-outlined text-base text-amber-300">emoji_events</span>
+									<span class="material-symbols-outlined text-base text-warning">emoji_events</span>
 									<span>{milestone}</span>
 								</li>
 							{/each}
@@ -3364,7 +3364,7 @@
 						</p>
 						<div class="mt-3 space-y-2">
 							{#each activeTransitions as tr}
-								<div class="flex items-start justify-between gap-3 rounded-lg border border-white/5 bg-surface-container px-3.5 py-2.5 text-xs">
+								<div class="flex items-start justify-between gap-3 rounded-lg border border-outline-variant/20 bg-surface-container px-3.5 py-2.5 text-xs">
 									<span class="text-on-surface">{tr.rationale}</span>
 									<span class="shrink-0 rounded bg-secondary/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-secondary">
 										{tr.action}
@@ -3375,12 +3375,12 @@
 					</div>
 				{/if}
 				{#if completedSessionSummary?.graph_evaluation_error}
-					<div class="mt-6 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+					<div class="mt-6 rounded-xl border border-warning/30 bg-warning/10 px-4 py-3 text-xs text-warning">
 						Workout saved, but Graph Engine progression could not be evaluated: {completedSessionSummary.graph_evaluation_error}
 					</div>
 				{/if}
 				{#if completedSessionSummary}
-					<div class="mt-8 rounded-xl border border-white/5 bg-surface-container-low p-5">
+					<div class="mt-8 rounded-xl border border-outline-variant/20 bg-surface-container-low p-5">
 						<div class="flex flex-wrap items-center justify-between gap-4">
 							<div>
 								<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-on-surface-variant">Persisted session</p>
@@ -3402,7 +3402,7 @@
 					{#if nextCycleInfo.nextSection && nextCycleInfo.nextSection.id !== activeSection?.id}
 						<button
 							type="button"
-							class="btn-primary-gradient rounded-xl px-5 py-2.5 text-sm font-bold text-on-primary-fixed shadow-md hover:brightness-110 active:scale-[0.98] transition-all flex items-center gap-1.5 cursor-pointer"
+							class="btn-primary-gradient rounded-xl px-5 py-2.5 text-sm font-bold text-on-primary shadow-md hover:brightness-110 active:scale-[0.98] transition-all flex items-center gap-1.5 cursor-pointer"
 							onclick={() => {
 								clearLocalSession({ autoStart: false, chooserOpen: false });
 								openLoadPreview(nextCycleInfo.nextSection);
@@ -3463,7 +3463,7 @@
 					</a>
 					<a
 						href="/dashboard"
-						class="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-on-primary-fixed transition-opacity hover:opacity-90"
+						class="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-on-primary transition-opacity hover:opacity-90"
 					>
 						Dashboard
 					</a>
@@ -3471,7 +3471,7 @@
 			</div>
 		</div>
 	{:else if currentBlock}
-	<header class="fixed top-0 left-0 z-40 w-full border-b border-white/5 bg-background/95 backdrop-blur-xl">
+	<header class="fixed top-0 left-0 z-40 w-full border-b border-outline-variant/20 bg-background/95 backdrop-blur-xl">
 		<div class="mx-auto flex h-14 max-w-2xl items-center justify-between px-3 sm:px-4 gap-2">
 			<!-- Left: Back button + Section/Routine pill -->
 			<div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
@@ -3501,7 +3501,7 @@
 				{/if}
 
 				{#if isDeloadActive}
-					<span class="hidden sm:inline-flex rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider items-center gap-0.5 shrink-0">
+					<span class="hidden sm:inline-flex rounded bg-success/20 text-success border border-success/30 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider items-center gap-0.5 shrink-0">
 						<span class="material-symbols-outlined text-[10px]">battery_charging_full</span>
 						<span>Deload</span>
 					</span>
@@ -3535,7 +3535,7 @@
 					title="Finish workout and record progress"
 				>
 					<span class="material-symbols-outlined text-sm">flag</span>
-					<span class="hidden sm:inline">Finalizar</span>
+					<span class="hidden sm:inline">Finish</span>
 				</button>
 
 				<a
@@ -3556,7 +3556,7 @@
 		</div>
 
 		{#if syncQueue.length > 0}
-			<div class="mx-auto max-w-2xl w-full bg-amber-400/10 border-t border-white/5 text-amber-400 px-3 py-1 text-center text-xs font-semibold flex items-center justify-center gap-1.5">
+			<div class="mx-auto max-w-2xl w-full bg-warning/10 border-t border-outline-variant/20 text-warning px-3 py-1 text-center text-xs font-semibold flex items-center justify-center gap-1.5">
 				<span class="material-symbols-outlined text-xs">cloud_off</span>
 				Offline: {syncQueue.length} set(s) pending sync. Saving automatically.
 			</div>
@@ -3572,7 +3572,7 @@
 					</div>
 				{/if}
 
-				<div class="rounded-2xl border border-white/5 bg-surface-container/90 p-3 sm:p-4 shadow-xl backdrop-blur-sm">
+				<div class="rounded-2xl border border-outline-variant/20 bg-surface-container/90 p-3 sm:p-4 shadow-xl backdrop-blur-sm">
 					<div class="mb-2 sm:mb-2.5 flex items-start justify-between gap-2">
 						<div class="min-w-0 flex-1">
 							<div class="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-tertiary">
@@ -3590,7 +3590,7 @@
 									{/if}
 								</span>
 							</div>
-							<h1 class="mt-0.5 text-lg sm:text-xl font-black tracking-tight text-on-surface break-words leading-tight">
+							<h1 class="mt-0.5 font-headline text-lg sm:text-xl font-black tracking-tight text-on-surface break-words leading-tight">
 								{currentBlock.title}
 							</h1>
 							{#if currentBlock.subtitle}
@@ -3638,7 +3638,7 @@
 						{@const isLinearIncrease = currentBlock.node_type_slug === 'linear_progression' && (progression?.outcome === 'increase' || (prevLoad && currentPrescribedLoad && prevLoad !== currentPrescribedLoad))}
 
 						<!-- 1. COMPACT CONTEXT STRIP (IMMEDIATELY VISIBLE AT THE TOP) -->
-						<div class="mb-2.5 rounded-xl border border-white/5 bg-surface-container-lowest/80 p-2 sm:p-2.5">
+						<div class="mb-2.5 rounded-xl border border-outline-variant/20 bg-surface-container-lowest/80 p-2 sm:p-2.5">
 							<div class="flex items-center justify-between gap-1.5 text-xs">
 								<!-- Previous session stats -->
 								<div class="flex items-center gap-1 min-w-0">
@@ -3671,7 +3671,7 @@
 							</div>
 
 							{#if progression?.metadata?.capped === true}
-								<div class="mt-1.5 flex items-center justify-between gap-2 rounded-lg bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 text-[11px] text-amber-400">
+								<div class="mt-1.5 flex items-center justify-between gap-2 rounded-lg bg-warning/10 border border-warning/25 px-2 py-0.5 text-[11px] text-warning">
 									<div class="flex items-center gap-1 font-bold">
 										<span class="material-symbols-outlined text-xs">fitness_center</span>
 										<span>Equipment Cap ({progression.metadata.max_load ? `${progression.metadata.max_load} ${currentBlock.loadUnit ?? 'kg'}` : currentPrescribedLoad}): Rep Mode</span>
@@ -3690,9 +3690,9 @@
 						</div>
 
 						<!-- 2. INTERACTIVE COMPARATIVE SET MATRIX -->
-						<div class="mb-3 rounded-xl border border-white/5 bg-surface-container-lowest/60 overflow-hidden">
+						<div class="mb-3 rounded-xl border border-outline-variant/20 bg-surface-container-lowest/60 overflow-hidden">
 							<!-- Table Header -->
-							<div class="grid grid-cols-[32px_1fr_1fr_auto] items-center gap-1.5 px-2.5 py-1 text-[9px] font-bold uppercase tracking-wider text-on-surface-variant/70 border-b border-white/5">
+							<div class="grid grid-cols-[32px_1fr_1fr_auto] items-center gap-1.5 px-2.5 py-1 text-[9px] font-bold uppercase tracking-wider text-on-surface-variant/70 border-b border-outline-variant/20">
 								<span>Set</span>
 								<span>Previous</span>
 								<span>Target</span>
@@ -3700,7 +3700,7 @@
 							</div>
 
 							<!-- Table Rows -->
-							<div class="divide-y divide-white/5">
+							<div class="divide-y divide-outline-variant/15">
 								{#each Array(currentBlockSets ?? 0) as _, index}
 									{@const setNum = index + 1}
 									{@const isPast = setNum < currentExerciseSet}
@@ -3721,7 +3721,7 @@
 												isPast
 													? 'bg-primary/20 text-primary'
 													: isCurrent
-														? 'bg-primary text-on-primary-fixed shadow-sm'
+														? 'bg-primary text-on-primary shadow-sm'
 														: 'bg-surface-variant/40 text-on-surface-variant'
 											}`}>
 												{#if isPast}
@@ -3775,14 +3775,14 @@
 									</div>
 
 									<div class="mt-2 my-1">
-										<span class={`font-display font-mono text-5xl sm:text-6xl font-black tabular-nums tracking-tight transition-colors ${
-											intraSetRest.remainingSeconds <= 5 ? 'text-amber-400 animate-pulse' : 'text-primary'
+										<span class={`font-headline font-mono text-5xl sm:text-6xl font-black tabular-nums tracking-tight transition-colors ${
+											intraSetRest.remainingSeconds <= 5 ? 'text-warning animate-pulse' : 'text-primary'
 										}`}>
 											{formatClock(intraSetRest.remainingSeconds)}
 										</span>
 									</div>
 
-									<div class="mt-2 w-full max-w-sm rounded-xl border border-white/10 bg-surface-container-lowest/80 p-2 text-center">
+									<div class="mt-2 w-full max-w-sm rounded-xl border border-outline-variant/25 bg-surface-container-lowest/80 p-2 text-center">
 										<span class="text-[9px] font-bold uppercase tracking-widest text-on-surface-variant">Up Next</span>
 										<p class="mt-0.5 text-xs sm:text-sm font-bold text-on-surface truncate">
 											{intraSetRest.nextLabel} • {currentBlock.title}
@@ -3795,7 +3795,7 @@
 									<div class="mt-2.5 flex items-center justify-center gap-2 w-full max-w-sm">
 										<button
 											type="button"
-											class="flex-1 h-9 flex items-center justify-center gap-1 rounded-xl border border-white/10 bg-surface-container hover:bg-surface-container-high active:scale-95 text-xs font-bold text-on-surface transition-all cursor-pointer"
+											class="flex-1 h-9 flex items-center justify-center gap-1 rounded-xl border border-outline-variant/25 bg-surface-container hover:bg-surface-container-high active:scale-95 text-xs font-bold text-on-surface transition-all cursor-pointer"
 											onclick={() => addIntraSetRestSeconds(-15)}
 											title="Subtract 15 seconds"
 										>
@@ -3813,7 +3813,7 @@
 										</button>
 										<button
 											type="button"
-											class="flex-[1.4] h-9 flex items-center justify-center gap-1 rounded-xl bg-primary px-3 text-xs font-black text-on-primary-fixed shadow-lg shadow-primary/25 hover:brightness-110 active:scale-95 transition-all cursor-pointer"
+											class="flex-[1.4] h-9 flex items-center justify-center gap-1 rounded-xl bg-primary px-3 text-xs font-black text-on-primary shadow-lg shadow-primary/25 hover:brightness-110 active:scale-95 transition-all cursor-pointer"
 											onclick={() => clearIntraSetRest(true)}
 											title="Skip rest and start next set"
 										>
@@ -3825,7 +3825,7 @@
 							</div>
 						{:else}
 							<!-- Zero-Keyboard Tactile Stepper Controls for Active Set -->
-							<div class="rounded-2xl border border-white/10 bg-surface-container-low/90 p-3 sm:p-4 shadow-xl backdrop-blur-md">
+							<div class="rounded-2xl border border-outline-variant/25 bg-surface-container-low/90 p-3 sm:p-4 shadow-xl backdrop-blur-md">
 								<div class="mb-2.5 flex items-center justify-between">
 									<div class="flex items-center gap-1.5">
 										<span class="flex h-5 w-5 items-center justify-center rounded-lg bg-primary/20 text-primary">
@@ -3860,7 +3860,7 @@
 								<!-- Steppers Grid -->
 								<div class="grid grid-cols-2 gap-2 sm:gap-3">
 									<!-- REPS STEPPER -->
-									<div class="rounded-xl border border-white/5 bg-surface-container-lowest p-2.5 flex flex-col justify-between">
+									<div class="rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-2.5 flex flex-col justify-between">
 										<div class="flex items-center justify-between mb-1">
 											<span class="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant">Reps</span>
 											<span class="text-[10px] font-semibold text-primary">Target: {currentBlockReps}</span>
@@ -3868,7 +3868,7 @@
 										<div class="flex items-center gap-1.5">
 											<button
 												type="button"
-												class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-container text-on-surface hover:bg-surface-container-high active:scale-90 transition-transform cursor-pointer border border-white/5"
+												class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-container text-on-surface hover:bg-surface-container-high active:scale-90 transition-transform cursor-pointer border border-outline-variant/20"
 												onclick={() => stepActiveBlockReps(-1)}
 												aria-label="Decrease reps"
 											>
@@ -3880,7 +3880,7 @@
 												inputmode="numeric"
 												autocomplete="off"
 												enterkeyhint="next"
-												class="w-full h-10 rounded-xl border border-white/10 bg-surface-container/60 px-1 text-center text-[16px] sm:text-base font-black text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:ring-1 focus:ring-primary/50"
+												class="w-full h-10 rounded-xl border border-outline-variant/25 bg-surface-container/60 px-1 text-center text-[16px] sm:text-base font-black text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:ring-1 focus:ring-primary/50"
 												placeholder={currentBlockReps ?? '10'}
 												value={actualRepsByBlock[currentBlock.id] ?? (currentBlockReps ? String(currentBlockReps).replace(/\+$/, '') : '')}
 												oninput={(event) => {
@@ -3902,7 +3902,7 @@
 									</div>
 
 									<!-- LOAD STEPPER -->
-									<div class="rounded-xl border border-white/5 bg-surface-container-lowest p-2.5 flex flex-col justify-between">
+									<div class="rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-2.5 flex flex-col justify-between">
 										<div class="flex items-center justify-between mb-1">
 											<span class="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant">Load ({currentBlock.loadUnit || 'kg'})</span>
 											<span class="text-[10px] font-semibold text-secondary">Target: {currentPrescribedLoad || '-'}</span>
@@ -3910,7 +3910,7 @@
 										<div class="flex items-center gap-1.5">
 											<button
 												type="button"
-												class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-container text-on-surface hover:bg-surface-container-high active:scale-90 transition-transform cursor-pointer border border-white/5"
+												class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-container text-on-surface hover:bg-surface-container-high active:scale-90 transition-transform cursor-pointer border border-outline-variant/20"
 												onclick={() => stepActiveBlockLoad(-2.5)}
 												aria-label="Decrease load by 2.5 kg"
 											>
@@ -3922,7 +3922,7 @@
 												inputmode="decimal"
 												autocomplete="off"
 												enterkeyhint="next"
-												class="w-full h-10 rounded-xl border border-white/10 bg-surface-container/60 px-1 text-center text-[16px] sm:text-base font-black text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:ring-1 focus:ring-primary/50"
+												class="w-full h-10 rounded-xl border border-outline-variant/25 bg-surface-container/60 px-1 text-center text-[16px] sm:text-base font-black text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:ring-1 focus:ring-primary/50"
 												placeholder={currentPrescribedLoad || '0 kg'}
 												value={actualLoadByBlock[currentBlock.id] ?? (currentPrescribedLoad ? currentPrescribedLoad.replace(/[^\d.]/g, '') : '')}
 												oninput={(event) => {
@@ -3951,14 +3951,14 @@
 										<div class="mt-1.5 flex items-center justify-center gap-1">
 											<button
 												type="button"
-												class="flex-1 py-0.5 rounded bg-surface-container hover:bg-surface-container-high text-[10px] font-bold text-on-surface-variant active:scale-95 transition-all text-center cursor-pointer border border-white/5"
+												class="flex-1 py-0.5 rounded bg-surface-container hover:bg-surface-container-high text-[10px] font-bold text-on-surface-variant active:scale-95 transition-all text-center cursor-pointer border border-outline-variant/20"
 												onclick={() => stepActiveBlockLoad(-5)}
 											>
 												-5
 											</button>
 											<button
 												type="button"
-												class="flex-1 py-0.5 rounded bg-surface-container hover:bg-surface-container-high text-[10px] font-bold text-on-surface-variant active:scale-95 transition-all text-center cursor-pointer border border-white/5"
+												class="flex-1 py-0.5 rounded bg-surface-container hover:bg-surface-container-high text-[10px] font-bold text-on-surface-variant active:scale-95 transition-all text-center cursor-pointer border border-outline-variant/20"
 												onclick={() => stepActiveBlockLoad(-2.5)}
 											>
 												-2.5
@@ -3982,7 +3982,7 @@
 								</div>
 
 								<!-- Optional RIR Quick Chips, RPE & Notes Section -->
-								<div class="mt-2.5 pt-2 border-t border-white/5 flex flex-wrap items-center justify-between gap-2">
+								<div class="mt-2.5 pt-2 border-t border-outline-variant/20 flex flex-wrap items-center justify-between gap-2">
 									<div class="flex items-center gap-1">
 										<span class="text-[9px] font-bold uppercase tracking-wider text-on-surface-variant">RIR:</span>
 										{#each ['0', '1', '2', '3+'] as rirOpt}
@@ -3990,7 +3990,7 @@
 												type="button"
 												class={`px-2 py-0.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
 													(actualRIRByBlock[currentBlock.id] ?? '') === rirOpt
-														? 'bg-primary text-on-primary-fixed shadow-md shadow-primary/20'
+														? 'bg-primary text-on-primary shadow-md shadow-primary/20'
 														: 'bg-surface-container hover:bg-surface-container-high text-on-surface-variant'
 												}`}
 												onclick={() => {
@@ -4012,7 +4012,7 @@
 											type="text"
 											inputmode="decimal"
 											autocomplete="off"
-											class="h-7 w-14 rounded-lg border border-white/10 bg-surface-container/60 px-1 text-center text-[13px] font-bold text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:ring-1 focus:ring-primary/50"
+											class="h-7 w-14 rounded-lg border border-outline-variant/25 bg-surface-container/60 px-1 text-center text-[13px] font-bold text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:ring-1 focus:ring-primary/50"
 											placeholder="RPE"
 											value={actualRPEByBlock[currentBlock.id] ?? ''}
 											oninput={(event) => {
@@ -4026,7 +4026,7 @@
 											id="actual-notes"
 											type="text"
 											autocomplete="off"
-											class="h-7 max-w-[120px] sm:max-w-[160px] flex-1 rounded-lg border border-white/10 bg-surface-container/60 px-2 text-[12px] text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:ring-1 focus:ring-primary/50 truncate"
+											class="h-7 max-w-[120px] sm:max-w-[160px] flex-1 rounded-lg border border-outline-variant/25 bg-surface-container/60 px-2 text-[12px] text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:ring-1 focus:ring-primary/50 truncate"
 											placeholder="Notes"
 											value={notesByBlock[currentBlock.id] ?? ''}
 											oninput={(event) => {
@@ -4062,7 +4062,7 @@
 						{@const targetRepsB = (typeof meta?.suggested_reps_b === 'string' ? meta.suggested_reps_b : null) ?? fallbackRepsB ?? currentBlock.data?.reps_b ?? '10'}
 
 						<!-- Compact Superset Context Banner -->
-						<div class="mb-2.5 rounded-xl border border-white/5 bg-surface-container-lowest/80 p-2 sm:p-2.5 space-y-1.5">
+						<div class="mb-2.5 rounded-xl border border-outline-variant/20 bg-surface-container-lowest/80 p-2 sm:p-2.5 space-y-1.5">
 							<div class="flex items-center justify-between text-xs">
 								<div class="flex items-center gap-1.5">
 									<span class="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">Superset:</span>
@@ -4074,7 +4074,7 @@
 								</div>
 							</div>
 							{#if lastLog}
-								<div class="flex items-center gap-1.5 text-[11px] text-on-surface-variant pt-1 border-t border-white/5">
+								<div class="flex items-center gap-1.5 text-[11px] text-on-surface-variant pt-1 border-t border-outline-variant/20">
 									<span class="material-symbols-outlined text-xs text-tertiary">history</span>
 									<span class="text-[10px] font-bold uppercase tracking-wider">Previous session:</span>
 									<span class="font-bold text-on-surface truncate">
@@ -4092,8 +4092,8 @@
 										<span class="text-[10px] font-black uppercase tracking-[0.2em] text-primary">Resting</span>
 									</div>
 									<div class="mt-2 my-1">
-										<span class={`font-display font-mono text-5xl sm:text-6xl font-black tabular-nums tracking-tight ${
-											intraSetRest.remainingSeconds <= 5 ? 'text-amber-400 animate-pulse' : 'text-primary'
+										<span class={`font-headline font-mono text-5xl sm:text-6xl font-black tabular-nums tracking-tight ${
+											intraSetRest.remainingSeconds <= 5 ? 'text-warning animate-pulse' : 'text-primary'
 										}`}>
 											{formatClock(intraSetRest.remainingSeconds)}
 										</span>
@@ -4109,7 +4109,7 @@
 										</button>
 										<button
 											type="button"
-											class="flex-[1.4] h-9 flex items-center justify-center gap-1 rounded-xl bg-primary text-xs font-black text-on-primary-fixed shadow-md hover:brightness-110 active:scale-95 transition-all cursor-pointer"
+											class="flex-[1.4] h-9 flex items-center justify-center gap-1 rounded-xl bg-primary text-xs font-black text-on-primary shadow-md hover:brightness-110 active:scale-95 transition-all cursor-pointer"
 											onclick={() => clearIntraSetRest(true)}
 										>
 											Start Now
@@ -4120,7 +4120,7 @@
 						{/if}
 
 						<!-- Superset Inputs Card -->
-						<div class="rounded-2xl border border-white/10 bg-surface-container-low/90 p-3 sm:p-4 shadow-xl space-y-3">
+						<div class="rounded-2xl border border-outline-variant/25 bg-surface-container-low/90 p-3 sm:p-4 shadow-xl space-y-3">
 							<div class="flex items-center justify-between">
 								<span class="text-xs font-bold uppercase tracking-wider text-on-surface">Log Set {currentExerciseSet}</span>
 								<button
@@ -4135,7 +4135,7 @@
 							</div>
 
 							<!-- Inputs for Exercise A -->
-							<div class="rounded-xl border border-white/5 bg-surface-container-lowest p-2.5 space-y-1.5">
+							<div class="rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-2.5 space-y-1.5">
 								<div class="flex items-center justify-between gap-2">
 									<p class="text-xs font-bold text-primary truncate">A: {currentBlock.data?.exercise_a_name || 'Exercise A'}</p>
 									<div class="flex items-center gap-1.5 shrink-0">
@@ -4156,7 +4156,7 @@
 									</div>
 								</div>
 								{#if meta?.exercise_a?.capped === true}
-									<div class="flex items-center justify-between gap-2 rounded-lg bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 text-[10px] text-amber-400">
+									<div class="flex items-center justify-between gap-2 rounded-lg bg-warning/10 border border-warning/25 px-2 py-0.5 text-[10px] text-warning">
 										<span class="flex items-center gap-1 font-bold">
 											<span class="material-symbols-outlined text-xs">fitness_center</span>
 											<span>Equipment Cap ({meta.exercise_a.max_load ? `${meta.exercise_a.max_load} ${currentBlock.data?.load_unit_a || 'kg'}` : prescribedLoadA}): Rep Mode</span>
@@ -4170,7 +4170,7 @@
 										<div class="flex items-center gap-1">
 											<button
 												type="button"
-												class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-surface-container text-on-surface hover:bg-surface-container-high active:scale-90 transition-transform cursor-pointer border border-white/5"
+												class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-surface-container text-on-surface hover:bg-surface-container-high active:scale-90 transition-transform cursor-pointer border border-outline-variant/20"
 												onclick={() => stepActiveBlockRepsA(-1)}
 											>
 												<span class="material-symbols-outlined text-base">remove</span>
@@ -4181,7 +4181,7 @@
 												inputmode="numeric"
 												autocomplete="off"
 												enterkeyhint="next"
-												class="w-full h-9 rounded-lg border border-white/10 bg-surface-container/60 px-1 text-center text-[15px] font-black text-on-surface focus:border-primary focus:ring-1 focus:ring-primary/50"
+												class="w-full h-9 rounded-lg border border-outline-variant/25 bg-surface-container/60 px-1 text-center text-[15px] font-black text-on-surface focus:border-primary focus:ring-1 focus:ring-primary/50"
 												placeholder={`${targetRepsA}`}
 												value={actualRepsAByBlock[currentBlock.id] ?? `${targetRepsA}`}
 												oninput={(event) => {
@@ -4205,7 +4205,7 @@
 										<div class="flex items-center gap-1">
 											<button
 												type="button"
-												class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-surface-container text-on-surface hover:bg-surface-container-high active:scale-90 transition-transform cursor-pointer border border-white/5"
+												class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-surface-container text-on-surface hover:bg-surface-container-high active:scale-90 transition-transform cursor-pointer border border-outline-variant/20"
 												onclick={() => stepActiveBlockLoadA(-2.5)}
 											>
 												<span class="material-symbols-outlined text-base">remove</span>
@@ -4216,7 +4216,7 @@
 												inputmode="decimal"
 												autocomplete="off"
 												enterkeyhint="next"
-												class="w-full h-9 rounded-lg border border-white/10 bg-surface-container/60 px-1 text-center text-[15px] font-black text-on-surface focus:border-primary focus:ring-1 focus:ring-primary/50"
+												class="w-full h-9 rounded-lg border border-outline-variant/25 bg-surface-container/60 px-1 text-center text-[15px] font-black text-on-surface focus:border-primary focus:ring-1 focus:ring-primary/50"
 												placeholder={prescribedLoadA !== '-' ? prescribedLoadA.replace(/[^\d.]/g, '') : '0'}
 												value={actualLoadAByBlock[currentBlock.id] ?? (prescribedLoadA !== '-' ? prescribedLoadA.replace(/[^\d.]/g, '') : '0')}
 												oninput={(event) => {
@@ -4239,7 +4239,7 @@
 							</div>
 
 							<!-- Inputs for Exercise B -->
-							<div class="rounded-xl border border-white/5 bg-surface-container-lowest p-2.5 space-y-1.5">
+							<div class="rounded-xl border border-outline-variant/20 bg-surface-container-lowest p-2.5 space-y-1.5">
 								<div class="flex items-center justify-between gap-2">
 									<p class="text-xs font-bold text-secondary truncate">B: {currentBlock.data?.exercise_b_name || 'Exercise B'}</p>
 									<div class="flex items-center gap-1.5 shrink-0">
@@ -4260,7 +4260,7 @@
 									</div>
 								</div>
 								{#if meta?.exercise_b?.capped === true}
-									<div class="flex items-center justify-between gap-2 rounded-lg bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 text-[10px] text-amber-400">
+									<div class="flex items-center justify-between gap-2 rounded-lg bg-warning/10 border border-warning/25 px-2 py-0.5 text-[10px] text-warning">
 										<span class="flex items-center gap-1 font-bold">
 											<span class="material-symbols-outlined text-xs">fitness_center</span>
 											<span>Equipment Cap ({meta.exercise_b.max_load ? `${meta.exercise_b.max_load} ${currentBlock.data?.load_unit_b || 'kg'}` : prescribedLoadB}): Rep Mode</span>
@@ -4274,7 +4274,7 @@
 										<div class="flex items-center gap-1">
 											<button
 												type="button"
-												class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-surface-container text-on-surface hover:bg-surface-container-high active:scale-90 transition-transform cursor-pointer border border-white/5"
+												class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-surface-container text-on-surface hover:bg-surface-container-high active:scale-90 transition-transform cursor-pointer border border-outline-variant/20"
 												onclick={() => stepActiveBlockRepsB(-1)}
 											>
 												<span class="material-symbols-outlined text-base">remove</span>
@@ -4285,7 +4285,7 @@
 												inputmode="numeric"
 												autocomplete="off"
 												enterkeyhint="next"
-												class="w-full h-9 rounded-lg border border-white/10 bg-surface-container/60 px-1 text-center text-[15px] font-black text-on-surface focus:border-secondary focus:ring-1 focus:ring-secondary/50"
+												class="w-full h-9 rounded-lg border border-outline-variant/25 bg-surface-container/60 px-1 text-center text-[15px] font-black text-on-surface focus:border-secondary focus:ring-1 focus:ring-secondary/50"
 												placeholder={`${targetRepsB}`}
 												value={actualRepsBByBlock[currentBlock.id] ?? `${targetRepsB}`}
 												oninput={(event) => {
@@ -4309,7 +4309,7 @@
 										<div class="flex items-center gap-1">
 											<button
 												type="button"
-												class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-surface-container text-on-surface hover:bg-surface-container-high active:scale-90 transition-transform cursor-pointer border border-white/5"
+												class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-surface-container text-on-surface hover:bg-surface-container-high active:scale-90 transition-transform cursor-pointer border border-outline-variant/20"
 												onclick={() => stepActiveBlockLoadB(-2.5)}
 											>
 												<span class="material-symbols-outlined text-base">remove</span>
@@ -4320,7 +4320,7 @@
 												inputmode="decimal"
 												autocomplete="off"
 												enterkeyhint="next"
-												class="w-full h-9 rounded-lg border border-white/10 bg-surface-container/60 px-1 text-center text-[15px] font-black text-on-surface focus:border-secondary focus:ring-1 focus:ring-secondary/50"
+												class="w-full h-9 rounded-lg border border-outline-variant/25 bg-surface-container/60 px-1 text-center text-[15px] font-black text-on-surface focus:border-secondary focus:ring-1 focus:ring-secondary/50"
 												placeholder={prescribedLoadB !== '-' ? prescribedLoadB.replace(/[^\d.]/g, '') : '0'}
 												value={actualLoadBByBlock[currentBlock.id] ?? (prescribedLoadB !== '-' ? prescribedLoadB.replace(/[^\d.]/g, '') : '0')}
 												oninput={(event) => {
@@ -4343,15 +4343,15 @@
 							</div>
 
 							<!-- Shared RPE/RIR -->
-							<div class="grid grid-cols-2 gap-2 pt-1 border-t border-white/5">
+							<div class="grid grid-cols-2 gap-2 pt-1 border-t border-outline-variant/20">
 								<input
 									id="superset-actual-rpe"
 									type="text"
 									inputmode="decimal"
 									autocomplete="off"
 									enterkeyhint="next"
-									class="w-full h-8 rounded-lg border border-white/10 bg-surface-container/60 px-2 text-center text-xs text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:ring-1 focus:ring-primary/50"
-									placeholder="RPE (ex: 8)"
+									class="w-full h-8 rounded-lg border border-outline-variant/25 bg-surface-container/60 px-2 text-center text-xs text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:ring-1 focus:ring-primary/50"
+									placeholder="RPE (e.g. 8)"
 									value={actualRPEByBlock[currentBlock.id] ?? ''}
 									oninput={(event) => {
 										actualRPEByBlock = {
@@ -4366,8 +4366,8 @@
 									inputmode="decimal"
 									autocomplete="off"
 									enterkeyhint="done"
-									class="w-full h-8 rounded-lg border border-white/10 bg-surface-container/60 px-2 text-center text-xs text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:ring-1 focus:ring-primary/50"
-									placeholder="RIR (ex: 2)"
+									class="w-full h-8 rounded-lg border border-outline-variant/25 bg-surface-container/60 px-2 text-center text-xs text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:ring-1 focus:ring-primary/50"
+									placeholder="RIR (e.g. 2)"
 									value={actualRIRByBlock[currentBlock.id] ?? ''}
 									oninput={(event) => {
 										actualRIRByBlock = {
@@ -4408,12 +4408,12 @@
 									<span class="text-[10px] font-bold uppercase tracking-widest text-primary">
 										{currentBlock.node_type_slug === 'rest' ? 'Rest' : 'Interval'}
 									</span>
-									<span class="font-display text-6xl font-bold">{formatClock(timerRemainingSeconds)}</span>
+									<span class="font-headline text-6xl font-bold">{formatClock(timerRemainingSeconds)}</span>
 								</div>
 							</div>
 						</div>
 
-						<div class="mt-4 grid gap-4 rounded-xl border border-white/5 bg-surface-container-low p-5 md:grid-cols-2">
+						<div class="mt-4 grid gap-4 rounded-xl border border-outline-variant/20 bg-surface-container-low p-5 md:grid-cols-2">
 							<div>
 								<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-on-surface-variant">Target</p>
 								<p class="mt-2 text-lg font-semibold text-on-surface">{currentBlock.reps ?? 'Controlled breathing'}</p>
@@ -4426,15 +4426,15 @@
 					{:else if currentBlock.node_type_slug === 'wave'}
 						<div class="space-y-6">
 							<div class="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-4">
-								<div class="rounded-xl border border-white/5 bg-surface-container-low p-3.5 sm:p-5">
+								<div class="rounded-xl border border-outline-variant/20 bg-surface-container-low p-3.5 sm:p-5">
 									<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-on-surface-variant">Current step</p>
 									<p class="mt-1 sm:mt-2 text-xl sm:text-2xl font-bold text-on-surface">{currentWaveWeek?.label}</p>
 								</div>
-								<div class="rounded-xl border border-white/5 bg-surface-container-low p-3.5 sm:p-5">
+								<div class="rounded-xl border border-outline-variant/20 bg-surface-container-low p-3.5 sm:p-5">
 									<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-on-surface-variant">Current set</p>
 									<p class="mt-1 sm:mt-2 text-xl sm:text-2xl font-bold text-on-surface">{currentWaveSetIndex + 1} / {currentWaveWeek?.prescriptions.length ?? 1}</p>
 								</div>
-								<div class="col-span-2 md:col-span-1 rounded-xl border border-white/5 bg-surface-container-low p-3.5 sm:p-5">
+								<div class="col-span-2 md:col-span-1 rounded-xl border border-outline-variant/20 bg-surface-container-low p-3.5 sm:p-5">
 									<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-on-surface-variant">Set prescription</p>
 									<p class="mt-1 sm:mt-2 text-base sm:text-lg font-semibold text-on-surface">
 										{currentWaveSet?.reps} reps • {currentWaveSet?.intensity}%
@@ -4446,7 +4446,7 @@
 								</div>
 							</div>
 
-							<div class="grid gap-3 sm:gap-4 rounded-xl border border-white/5 bg-surface-container-low p-3.5 sm:p-5 md:grid-cols-2">
+							<div class="grid gap-3 sm:gap-4 rounded-xl border border-outline-variant/20 bg-surface-container-low p-3.5 sm:p-5 md:grid-cols-2">
 								<div>
 									<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-on-surface-variant">Suggested rest</p>
 									<p class="mt-1 sm:mt-2 text-xl sm:text-2xl font-bold text-on-surface">{formatClock(currentBlock.restSeconds ?? 120)}</p>
@@ -4472,7 +4472,7 @@
 											<p class="mt-1 text-xs sm:text-sm font-medium text-on-surface-variant">Next: {intraSetRest.nextLabel}</p>
 										</div>
 										<div class="flex items-center justify-between sm:justify-end gap-3">
-											<p class="font-display text-3xl sm:text-4xl font-bold text-secondary font-mono tabular-nums">{formatClock(intraSetRest.remainingSeconds)}</p>
+											<p class="font-headline text-3xl sm:text-4xl font-bold text-secondary font-mono tabular-nums">{formatClock(intraSetRest.remainingSeconds)}</p>
 											<div class="flex items-center gap-1.5">
 												<button
 													type="button"
@@ -4496,7 +4496,7 @@
 								</div>
 							{/if}
 
-							<div class="rounded-xl border border-white/5 bg-surface-container-low p-3.5 sm:p-5">
+							<div class="rounded-xl border border-outline-variant/20 bg-surface-container-low p-3.5 sm:p-5">
 								<div class="mb-3 flex items-center justify-between">
 									<span class="text-[10px] font-bold uppercase tracking-[0.18em] text-on-surface-variant">Log Wave Set Results</span>
 									<button
@@ -4647,13 +4647,13 @@
 										{@const isPast = index < (resolveWaveWeekIndex(currentBlock) ?? 0)}
 										{@const weekHistory = getWaveWeekHistoryEntry(currentProgressionState, index)}
 										{@const calcLoad = calculateCalculatedLoad((currentBlock?.data?.exercise_name as string) || currentBlock?.title, step.intensity)}
-										<div class={`rounded-xl border p-4 transition-all ${isCurrent ? 'border-secondary/50 bg-secondary/10 shadow-md shadow-secondary/5 ring-1 ring-secondary/30' : isPast ? 'border-white/10 bg-surface-container/80' : 'border-white/5 bg-surface-container/40 opacity-70'}`}>
+										<div class={`rounded-xl border p-4 transition-all ${isCurrent ? 'border-secondary/50 bg-secondary/10 shadow-md shadow-secondary/5 ring-1 ring-secondary/30' : isPast ? 'border-outline-variant/25 bg-surface-container/80' : 'border-outline-variant/20 bg-surface-container/40 opacity-70'}`}>
 											<div class="flex items-center justify-between mb-2">
 												<p class="text-sm font-bold text-on-surface">{step.label}</p>
 												{#if isCurrent}
 													<span class="rounded bg-secondary/20 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-secondary">Active</span>
 												{:else if isPast}
-													<span class="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-on-surface-variant">Completed</span>
+													<span class="rounded bg-surface-container-highest px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-on-surface-variant">Completed</span>
 												{:else}
 													<span class="text-[10px] text-on-surface-variant font-medium">Upcoming</span>
 												{/if}
@@ -4666,7 +4666,7 @@
 												• RPE {step.rpe}
 											</p>
 											{#if weekHistory}
-												<div class="mt-3 rounded-lg border border-white/5 bg-background/50 px-3 py-2 text-xs">
+												<div class="mt-3 rounded-lg border border-outline-variant/20 bg-background/50 px-3 py-2 text-xs">
 													<div class="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-secondary mb-1">
 														<span>Logged Result</span>
 														{#if weekHistory.completed_at}
@@ -4695,7 +4695,7 @@
 							<!-- INTERACTIVE INTERVAL TIMER (JUMP ROPE / HIIT) -->
 							<div class="space-y-6">
 								<!-- ROUND HEADER & SOUND TOGGLE -->
-								<div class="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/5 bg-surface-container-low p-5">
+								<div class="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-outline-variant/20 bg-surface-container-low p-5">
 									<div class="flex items-center gap-3">
 										<div class="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/15 text-primary">
 											<span class="material-symbols-outlined">timer</span>
@@ -4714,7 +4714,7 @@
 											class={`flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors border ${
 												intervalSoundEnabled
 													? 'border-primary/30 bg-primary/10 text-primary hover:bg-primary/20'
-													: 'border-white/10 bg-surface-container text-on-surface-variant hover:text-on-surface'
+													: 'border-outline-variant/25 bg-surface-container text-on-surface-variant hover:text-on-surface'
 											}`}
 											onclick={() => {
 												intervalSoundEnabled = !intervalSoundEnabled;
@@ -4733,7 +4733,7 @@
 								</div>
 
 								<!-- ROUND PROGRESSION BAR -->
-								<div class="space-y-2 rounded-xl border border-white/5 bg-surface-container-low p-4">
+								<div class="space-y-2 rounded-xl border border-outline-variant/20 bg-surface-container-low p-4">
 									<div class="flex items-center justify-between text-xs">
 										<span class="font-bold uppercase tracking-wider text-on-surface-variant">Round Progression</span>
 										<span class="font-semibold text-primary">
@@ -4762,20 +4762,20 @@
 									<div
 										class={`relative overflow-hidden rounded-3xl border p-8 text-center transition-all duration-500 shadow-2xl ${
 											activeIntervalPhase.type === 'sprint'
-												? 'border-rose-500/40 bg-gradient-to-b from-rose-950/40 via-surface-container-low to-surface-container-low shadow-rose-950/30'
+												? 'border-primary-container/40 bg-gradient-to-b from-primary-container/15 via-surface-container-low to-surface-container-low'
 												: activeIntervalPhase.type === 'rest'
-													? 'border-zinc-500/30 bg-gradient-to-b from-zinc-900/40 via-surface-container-low to-surface-container-low'
-													: 'border-emerald-500/40 bg-gradient-to-b from-emerald-950/40 via-surface-container-low to-surface-container-low shadow-emerald-950/30'
+													? 'border-outline-variant/40 bg-gradient-to-b from-surface-container-high/60 via-surface-container-low to-surface-container-low'
+													: 'border-success/40 bg-gradient-to-b from-success/15 via-surface-container-low to-surface-container-low'
 										}`}
 									>
 										<!-- Background glow -->
 										<div
 											class={`pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 h-48 w-80 rounded-full blur-3xl opacity-20 ${
 												activeIntervalPhase.type === 'sprint'
-													? 'bg-rose-500'
+													? 'bg-primary-container'
 													: activeIntervalPhase.type === 'rest'
-														? 'bg-zinc-400'
-														: 'bg-emerald-500'
+														? 'bg-outline'
+														: 'bg-success'
 											}`}
 										></div>
 
@@ -4783,10 +4783,10 @@
 										<div
 											class={`relative mb-4 inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-black uppercase tracking-[0.22em] border shadow-lg ${
 												activeIntervalPhase.type === 'sprint'
-													? 'border-rose-500/60 bg-rose-500/20 text-rose-300 animate-pulse'
+													? 'border-primary-container/60 bg-primary-container/20 text-primary animate-pulse'
 													: activeIntervalPhase.type === 'rest'
-														? 'border-zinc-500/40 bg-zinc-800 text-zinc-300'
-														: 'border-emerald-500/60 bg-emerald-500/20 text-emerald-300'
+														? 'border-outline-variant/40 bg-surface-container-highest text-on-surface-variant'
+														: 'border-success/60 bg-success/20 text-success'
 											}`}
 										>
 											<span class="material-symbols-outlined text-sm">
@@ -4804,10 +4804,10 @@
 											<div
 												class={`font-mono text-7xl sm:text-8xl md:text-9xl font-black tracking-tighter tabular-nums ${
 													activeIntervalPhase.type === 'sprint'
-														? 'text-rose-400 drop-shadow-[0_0_24px_rgba(244,63,94,0.35)]'
+														? 'text-primary drop-shadow-[0_0_24px_color-mix(in_srgb,var(--color-primary-container)_35%,transparent)]'
 														: activeIntervalPhase.type === 'rest'
-															? 'text-zinc-300'
-															: 'text-emerald-400 drop-shadow-[0_0_24px_rgba(52,211,153,0.35)]'
+															? 'text-on-surface-variant'
+															: 'text-success drop-shadow-[0_0_24px_color-mix(in_srgb,var(--color-success)_35%,transparent)]'
 												}`}
 											>
 												{String(intervalPhaseSecondsLeft).padStart(2, '0')}
@@ -4821,10 +4821,10 @@
 												<div
 													class={`h-full transition-all duration-300 rounded-full ${
 														activeIntervalPhase.type === 'sprint'
-															? 'bg-rose-500'
+															? 'bg-primary-container'
 															: activeIntervalPhase.type === 'rest'
-																? 'bg-zinc-400'
-																: 'bg-emerald-500'
+																? 'bg-outline'
+																: 'bg-success'
 													}`}
 													style={`width: ${Math.min(100, Math.max(0, (intervalPhaseSecondsLeft / activeIntervalPhase.durationSeconds) * 100))}%`}
 												></div>
@@ -4833,7 +4833,7 @@
 
 										<!-- UP NEXT PREVIEW -->
 										{#if nextIntervalPhase}
-											<div class="mt-6 inline-flex items-center gap-2 rounded-full border border-white/5 bg-surface-container-lowest/80 px-4 py-1.5 text-xs text-on-surface-variant">
+											<div class="mt-6 inline-flex items-center gap-2 rounded-full border border-outline-variant/20 bg-surface-container-lowest/80 px-4 py-1.5 text-xs text-on-surface-variant">
 												<span class="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant/70">Up next:</span>
 												<span class="font-bold text-on-surface">{nextIntervalPhase.name}</span>
 												<span class="text-[11px] opacity-60">({nextIntervalPhase.durationSeconds}s)</span>
@@ -4845,7 +4845,7 @@
 											<!-- Restart Phase -->
 											<button
 												type="button"
-												class="flex items-center gap-1.5 rounded-xl border border-white/10 bg-surface-container px-4 py-3 text-xs font-bold text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface active:scale-95"
+												class="flex items-center gap-1.5 rounded-xl border border-outline-variant/25 bg-surface-container px-4 py-3 text-xs font-bold text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface active:scale-95"
 												onclick={restartIntervalPhase}
 												title="Restart phase or return to previous"
 											>
@@ -4858,7 +4858,7 @@
 												type="button"
 												class={`flex items-center gap-2.5 rounded-2xl px-8 py-3.5 text-sm font-black uppercase tracking-wider shadow-lg transition-all active:scale-95 ${
 													isIntervalTimerRunning
-														? 'border border-amber-500/40 bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
+														? 'border border-warning/40 bg-warning/20 text-warning hover:bg-warning/30'
 														: 'border border-primary bg-primary text-on-primary hover:brightness-110 shadow-primary/25'
 												}`}
 												onclick={toggleIntervalTimer}
@@ -4878,7 +4878,7 @@
 											<!-- Skip Phase -->
 											<button
 												type="button"
-												class="flex items-center gap-1.5 rounded-xl border border-white/10 bg-surface-container px-4 py-3 text-xs font-bold text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface active:scale-95"
+												class="flex items-center gap-1.5 rounded-xl border border-outline-variant/25 bg-surface-container px-4 py-3 text-xs font-bold text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface active:scale-95"
 												onclick={skipIntervalPhase}
 												title="Skip to next phase or round"
 											>
@@ -4896,23 +4896,23 @@
 											class={`flex items-center justify-between rounded-xl border p-3.5 transition-all ${
 												pIndex === activeIntervalPhaseIdx
 													? phase.type === 'sprint'
-														? 'border-rose-500/60 bg-rose-950/30 shadow-md'
+														? 'border-primary-container/60 bg-primary-container/15 shadow-md'
 														: phase.type === 'rest'
-															? 'border-zinc-400 bg-zinc-800/40 shadow-md'
-															: 'border-emerald-500/60 bg-emerald-950/30 shadow-md'
+															? 'border-outline/50 bg-surface-container-high shadow-md'
+															: 'border-success/60 bg-success/15 shadow-md'
 													: pIndex < activeIntervalPhaseIdx
-														? 'border-white/5 bg-surface-container-lowest opacity-50'
-														: 'border-white/5 bg-surface-container-low opacity-75'
+														? 'border-outline-variant/20 bg-surface-container-lowest opacity-50'
+														: 'border-outline-variant/20 bg-surface-container-low opacity-75'
 											}`}
 										>
 											<div class="flex items-center gap-2.5">
 												<div
 													class={`h-2.5 w-2.5 rounded-full ${
 														phase.type === 'sprint'
-															? 'bg-rose-500'
+															? 'bg-primary-container'
 															: phase.type === 'rest'
-																? 'bg-zinc-400'
-																: 'bg-emerald-500'
+																? 'bg-outline'
+																: 'bg-success'
 													}`}
 												></div>
 												<div>
@@ -4921,7 +4921,7 @@
 												</div>
 											</div>
 											{#if pIndex === activeIntervalPhaseIdx}
-												<span class="rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] font-black uppercase text-on-surface">Active</span>
+												<span class="rounded-md bg-surface-container-highest px-1.5 py-0.5 text-[10px] font-black uppercase text-on-surface">Active</span>
 											{:else if pIndex < activeIntervalPhaseIdx}
 												<span class="material-symbols-outlined text-sm text-primary">check</span>
 											{/if}
@@ -4930,7 +4930,7 @@
 								</div>
 
 								<!-- MANUAL LOGGING TOGGLE & DRAWER -->
-								<div class="rounded-xl border border-white/5 bg-surface-container-low p-4">
+								<div class="rounded-xl border border-outline-variant/20 bg-surface-container-low p-4">
 									<button
 										type="button"
 										class="flex w-full items-center justify-between text-left text-xs font-bold text-on-surface-variant hover:text-on-surface"
@@ -4948,7 +4948,7 @@
 									</button>
 
 									{#if showIntervalManualInputs}
-										<div class="mt-4 grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-4 border-t border-white/5 pt-4">
+										<div class="mt-4 grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-4 border-t border-outline-variant/20 pt-4">
 											<div>
 												<label for="repeat-actual-reps" class="text-[10px] font-bold uppercase tracking-[0.18em] text-on-surface-variant">Actual reps/jumps</label>
 												<input
@@ -5037,7 +5037,7 @@
 										</div>
 										<div class="grid gap-2 grid-cols-2 sm:grid-cols-3 md:grid-cols-4">
 											{#each getLastSessionLogs(currentBlock) as log}
-												<div class="rounded-lg border border-white/5 bg-surface-container-lowest p-3 text-center">
+												<div class="rounded-lg border border-outline-variant/20 bg-surface-container-lowest p-3 text-center">
 													<p class="text-[9px] font-bold uppercase tracking-wider text-on-surface-variant">Round {log.set_index}</p>
 													<p class="mt-1 text-base font-bold text-on-surface">
 														{log.actual_reps || '-'} <span class="text-xs font-normal text-on-surface-variant">reps</span>
@@ -5062,21 +5062,21 @@
 							<!-- STANDARD REPEAT BLOCK (NON-INTERVAL) -->
 							<div class="space-y-6">
 								<div class="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-4">
-									<div class="rounded-xl border border-white/5 bg-surface-container-low p-3.5 sm:p-5">
+									<div class="rounded-xl border border-outline-variant/20 bg-surface-container-low p-3.5 sm:p-5">
 										<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-on-surface-variant">Current round</p>
 										<p class="mt-1 sm:mt-2 text-3xl sm:text-4xl md:text-5xl font-bold text-primary">{currentRepeatRound}<span class="ml-1 text-base sm:text-xl font-light text-on-surface-variant">/ {currentBlock.rounds}</span></p>
 									</div>
-									<div class="rounded-xl border border-white/5 bg-surface-container-low p-3.5 sm:p-5">
+									<div class="rounded-xl border border-outline-variant/20 bg-surface-container-low p-3.5 sm:p-5">
 										<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-on-surface-variant">Prescription</p>
 										<p class="mt-1 sm:mt-2 text-xl sm:text-2xl font-bold text-on-surface truncate">{currentBlock.reps}</p>
 									</div>
-									<div class="col-span-2 md:col-span-1 rounded-xl border border-white/5 bg-surface-container-low p-3.5 sm:p-5">
+									<div class="col-span-2 md:col-span-1 rounded-xl border border-outline-variant/20 bg-surface-container-low p-3.5 sm:p-5">
 										<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-on-surface-variant">Flow</p>
 										<p class="mt-1 sm:mt-2 text-sm sm:text-lg font-semibold text-on-surface">Stay moving, short transitions</p>
 									</div>
 								</div>
 
-								<div class="rounded-xl border border-white/5 bg-surface-container-low p-3.5 sm:p-5">
+								<div class="rounded-xl border border-outline-variant/20 bg-surface-container-low p-3.5 sm:p-5">
 									<p class="text-xs font-bold uppercase tracking-widest text-on-surface-variant">Round completion</p>
 									<div class="mt-3 sm:mt-4 flex gap-2">
 										{#each Array(currentBlock.rounds ?? 0) as _, index}
@@ -5085,7 +5085,7 @@
 									</div>
 								</div>
 
-								<div class="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-4 rounded-xl border border-white/5 bg-surface-container-low p-3.5 sm:p-5">
+								<div class="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-4 rounded-xl border border-outline-variant/20 bg-surface-container-low p-3.5 sm:p-5">
 									<div>
 										<label for="repeat-actual-reps" class="text-[10px] font-bold uppercase tracking-[0.18em] text-on-surface-variant">Actual reps</label>
 										<input
@@ -5172,7 +5172,7 @@
 										</div>
 										<div class="grid gap-2 grid-cols-2 sm:grid-cols-3 md:grid-cols-4">
 											{#each getLastSessionLogs(currentBlock) as log}
-												<div class="rounded-lg border border-white/5 bg-surface-container-lowest p-3 text-center">
+												<div class="rounded-lg border border-outline-variant/20 bg-surface-container-lowest p-3 text-center">
 													<p class="text-[9px] font-bold uppercase tracking-wider text-on-surface-variant">Round {log.set_index}</p>
 													<p class="mt-1 text-base font-bold text-on-surface">
 														{log.actual_reps || '-'} <span class="text-xs font-normal text-on-surface-variant">reps</span>
@@ -5196,63 +5196,63 @@
 						{/if}
 					{:else if currentBlock.node_type_slug === 'deload'}
 						<div class="space-y-6">
-							<div class="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-6 sm:p-8 shadow-xl">
+							<div class="rounded-2xl border border-success/30 bg-success/10 p-6 sm:p-8 shadow-xl">
 								<div class="flex items-center gap-3">
-									<div class="flex h-12 w-12 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-400">
+									<div class="flex h-12 w-12 items-center justify-center rounded-xl bg-success/20 text-success">
 										<span class="material-symbols-outlined text-2xl">battery_charging_full</span>
 									</div>
 									<div>
-										<span class="rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider">
+										<span class="rounded bg-success/20 text-success border border-success/30 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider">
 											Active Recovery Protocol
 										</span>
-										<h3 class="text-xl sm:text-2xl font-black text-on-surface mt-1">
+										<h3 class="font-headline text-xl sm:text-2xl font-black text-on-surface mt-1">
 											{currentBlock.title || 'Deload & Recovery Protocol'}
 										</h3>
 									</div>
 								</div>
 
 								<div class="mt-6 grid grid-cols-2 md:grid-cols-4 gap-3">
-									<div class="rounded-xl border border-white/5 bg-surface-container-low p-3.5">
+									<div class="rounded-xl border border-outline-variant/20 bg-surface-container-low p-3.5">
 										<span class="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">Strategy</span>
-										<p class="text-base font-bold text-emerald-400 capitalize mt-1">
+										<p class="text-base font-bold text-success capitalize mt-1">
 											{currentBlock.data?.strategy || 'volume'}
 										</p>
 									</div>
-									<div class="rounded-xl border border-white/5 bg-surface-container-low p-3.5">
+									<div class="rounded-xl border border-outline-variant/20 bg-surface-container-low p-3.5">
 										<span class="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">Target RIR</span>
 										<p class="text-base font-bold text-on-surface mt-1">
 											RIR {currentBlock.data?.target_rir ?? 3} (Stop short of failure)
 										</p>
 									</div>
-									<div class="rounded-xl border border-white/5 bg-surface-container-low p-3.5">
+									<div class="rounded-xl border border-outline-variant/20 bg-surface-container-low p-3.5">
 										<span class="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">Volume Cap</span>
 										<p class="text-base font-bold text-on-surface mt-1">
 											-{currentBlock.data?.volume_reduction_percent ?? 40}% Sets
 										</p>
 									</div>
-									<div class="rounded-xl border border-white/5 bg-surface-container-low p-3.5">
+									<div class="rounded-xl border border-outline-variant/20 bg-surface-container-low p-3.5">
 										<span class="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">Baseline Status</span>
-										<p class="text-base font-bold text-emerald-400 mt-1">
+										<p class="text-base font-bold text-success mt-1">
 											Preserved (No reset)
 										</p>
 									</div>
 								</div>
 
 								{#if currentBlock.data?.notes}
-									<div class="mt-5 rounded-xl border border-white/5 bg-surface-container-low p-4 text-xs sm:text-sm text-on-surface-variant leading-relaxed">
+									<div class="mt-5 rounded-xl border border-outline-variant/20 bg-surface-container-low p-4 text-xs sm:text-sm text-on-surface-variant leading-relaxed">
 										<p class="font-bold text-on-surface mb-1">Coach Cues:</p>
 										{currentBlock.data.notes}
 									</div>
 								{/if}
 
-								<div class="mt-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pt-4 border-t border-emerald-500/20 text-xs text-on-surface-variant">
+								<div class="mt-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pt-4 border-t border-success/20 text-xs text-on-surface-variant">
 									<span>Training volume & loads will return to normal after this recovery block.</span>
-									<span class="font-bold text-emerald-400">Supercompensation Active</span>
+									<span class="font-bold text-success">Supercompensation Active</span>
 								</div>
 							</div>
 						</div>
 					{:else}
-						<div class="rounded-xl border border-white/5 bg-surface-container-low p-6">
+						<div class="rounded-xl border border-outline-variant/20 bg-surface-container-low p-6">
 							<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-on-surface-variant">Section objective</p>
 							<p class="mt-3 text-lg font-semibold text-on-surface">{currentBlock.subtitle}</p>
 							<p class="mt-2 text-sm text-on-surface-variant">
@@ -5261,14 +5261,14 @@
 						</div>
 					{/if}
 
-					<div class="mt-3 pt-2.5 border-t border-white/5">
+					<div class="mt-3 pt-2.5 border-t border-outline-variant/20">
 						<div class="flex items-center gap-1.5 mb-1 text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">
 							<span class="material-symbols-outlined text-xs">edit_note</span>
 							<span>Block notes (optional)</span>
 						</div>
 						<input
 							id="session-notes"
-							class="w-full rounded-xl border border-white/5 bg-surface-container-lowest px-3 py-1.5 text-xs text-on-surface placeholder:text-on-surface-variant/40 focus:ring-1 focus:ring-primary/50"
+							class="w-full rounded-xl border border-outline-variant/20 bg-surface-container-lowest px-3 py-1.5 text-xs text-on-surface placeholder:text-on-surface-variant/40 focus:ring-1 focus:ring-primary/50"
 							placeholder={currentBlock.notePlaceholder ?? 'Notes on form, fatigue, or adjustments...'}
 							value={notesByBlock[currentBlock.id] ?? ''}
 							oninput={(event) => {
@@ -5284,7 +5284,7 @@
 		</section>
 	</main>
 
-	<footer class="fixed bottom-0 left-0 z-50 w-full border-t border-white/5 bg-background/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-10px_30px_rgba(0,0,0,0.3)] backdrop-blur-2xl">
+	<footer class="fixed bottom-0 left-0 z-50 w-full border-t border-outline-variant/20 bg-background/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-10px_30px_rgba(0,0,0,0.3)] backdrop-blur-2xl">
 		<div class="mx-auto flex h-[calc(4.25rem+env(safe-area-inset-bottom))] sm:h-[calc(4.75rem+env(safe-area-inset-bottom))] max-w-2xl items-center justify-between px-3 sm:px-4 gap-2">
 			<div class="flex gap-1.5 shrink-0">
 				<button
@@ -5310,7 +5310,7 @@
 				{#if secondaryActionLabel}
 					<button
 						type="button"
-						class="h-10 sm:h-11 flex-1 min-w-0 rounded-xl border border-white/10 bg-surface-bright/20 px-2 sm:px-3 text-xs sm:text-sm font-bold text-on-background transition-all hover:bg-surface-bright/40 truncate cursor-pointer active:scale-[0.98]"
+						class="h-10 sm:h-11 flex-1 min-w-0 rounded-xl border border-outline-variant/25 bg-surface-bright/20 px-2 sm:px-3 text-xs sm:text-sm font-bold text-on-background transition-all hover:bg-surface-bright/40 truncate cursor-pointer active:scale-[0.98]"
 						onclick={runSecondaryAction}
 						disabled={isSyncingSession}
 					>
@@ -5319,7 +5319,7 @@
 				{/if}
 				<button
 					type="button"
-					class="h-10 sm:h-11 flex-[1.4] min-w-0 rounded-xl bg-primary px-3 sm:px-4 text-xs sm:text-sm font-bold text-on-primary-fixed shadow-lg shadow-primary/20 transition-all hover:brightness-110 active:scale-[0.98] truncate cursor-pointer"
+					class="h-10 sm:h-11 flex-[1.4] min-w-0 rounded-xl bg-primary px-3 sm:px-4 text-xs sm:text-sm font-bold text-on-primary shadow-lg shadow-primary/20 transition-all hover:brightness-110 active:scale-[0.98] truncate cursor-pointer"
 					onclick={runPrimaryAction}
 					disabled={isSyncingSession}
 				>
@@ -5343,7 +5343,7 @@
 
 	{#if mobileQueueOpen}
 		<div class="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm" role="presentation" onclick={() => (mobileQueueOpen = false)}></div>
-		<section class="custom-scrollbar fixed inset-x-0 bottom-0 z-50 max-h-[80vh] max-w-2xl mx-auto overflow-y-auto rounded-t-3xl border-t border-white/10 bg-surface-container px-4 sm:px-6 py-5 shadow-2xl">
+		<section class="custom-scrollbar fixed inset-x-0 bottom-0 z-50 max-h-[80vh] max-w-2xl mx-auto overflow-y-auto rounded-t-3xl border-t border-outline-variant/25 bg-surface-container px-4 sm:px-6 py-5 shadow-2xl">
 			<div class="mb-4 flex items-center justify-between">
 				<h3 class="text-sm font-bold text-on-surface flex items-center gap-1.5">
 					<span class="material-symbols-outlined text-primary text-base">format_list_bulleted</span>
@@ -5376,14 +5376,14 @@
 					<p class="mb-2 text-[10px] font-black uppercase tracking-[0.2em] text-on-surface-variant">Upcoming Blocks</p>
 					<div class="space-y-1.5">
 						{#if upcomingBlocks.length === 0}
-							<div class="rounded-xl border border-white/5 bg-surface-container-low/50 p-2.5 text-xs text-on-surface-variant">
+							<div class="rounded-xl border border-outline-variant/20 bg-surface-container-low/50 p-2.5 text-xs text-on-surface-variant">
 								No remaining blocks in this section.
 							</div>
 						{:else}
 							{#each upcomingBlocks as block}
 								<button
 									type="button"
-									class="flex w-full items-center gap-2.5 rounded-xl border border-white/5 bg-surface-container-low p-2.5 text-left transition-colors hover:bg-surface-container cursor-pointer"
+									class="flex w-full items-center gap-2.5 rounded-xl border border-outline-variant/20 bg-surface-container-low p-2.5 text-left transition-colors hover:bg-surface-container cursor-pointer"
 									onclick={() => {
 										mobileQueueOpen = false;
 										goToBlock(routine.blocks.findIndex((candidate) => candidate.id === block.id));
@@ -5406,12 +5406,12 @@
 					<p class="mb-2 text-[10px] font-black uppercase tracking-[0.2em] text-on-surface-variant">Completed</p>
 					<div class="space-y-1.5">
 						{#if completedBlocks.length === 0}
-							<div class="rounded-xl border border-white/5 bg-surface-container-low/50 p-2.5 text-xs text-on-surface-variant">
+							<div class="rounded-xl border border-outline-variant/20 bg-surface-container-low/50 p-2.5 text-xs text-on-surface-variant">
 								No blocks completed yet in this session.
 							</div>
 						{:else}
 							{#each completedBlocks as block}
-								<div class="flex items-center gap-2.5 rounded-xl border border-white/5 bg-surface-container-low/50 p-2.5">
+								<div class="flex items-center gap-2.5 rounded-xl border border-outline-variant/20 bg-surface-container-low/50 p-2.5">
 									<div class={`h-7 w-1 rounded-full ${queueBarTone(block.tone)}`}></div>
 									<div class="min-w-0 flex-1">
 										<p class="truncate text-xs font-semibold text-on-surface-variant line-through">{block.title}</p>
@@ -5427,7 +5427,7 @@
 				</div>
 
 				<!-- Session Stats & Sync in Drawer -->
-				<div class="rounded-2xl border border-white/5 bg-surface-container-low p-3 space-y-2.5">
+				<div class="rounded-2xl border border-outline-variant/20 bg-surface-container-low p-3 space-y-2.5">
 					<div class="flex items-center justify-between text-xs">
 						<span class="text-[10px] font-bold uppercase tracking-[0.18em] text-on-surface-variant">Workout Stats</span>
 						<span class="font-mono text-primary font-bold">{formatClock(sessionElapsedSeconds)}</span>
@@ -5446,7 +5446,7 @@
 							<span class="font-bold text-on-surface">{loggedRoundCount}</span>
 						</div>
 					</div>
-					<div class="flex items-center justify-between gap-2 pt-2 border-t border-white/5 text-xs">
+					<div class="flex items-center justify-between gap-2 pt-2 border-t border-outline-variant/20 text-xs">
 						<a
 							href={`/workflows/${routine.id}/history`}
 							class="text-xs font-semibold text-tertiary hover:underline"
@@ -5471,7 +5471,7 @@
 	{:else}
 		<div class="px-8 py-16">
 			<div class="mx-auto max-w-3xl rounded-2xl border border-error/30 bg-error/10 px-6 py-8">
-				<h1 class="text-2xl font-bold text-error">Workout unavailable</h1>
+				<h1 class="font-headline text-2xl font-bold text-error">Workout unavailable</h1>
 				<p class="mt-3 text-sm text-error/90">The player could not resolve the current block for this workflow.</p>
 				<a
 					href={`/workflows/${routine.id}/edit`}
@@ -5493,7 +5493,7 @@
 		}}
 	>
 		<div
-			class="w-full max-w-md rounded-2xl border border-white/10 bg-surface-container p-6 shadow-2xl"
+			class="w-full max-w-md rounded-2xl border border-outline-variant/25 bg-surface-container p-6 shadow-2xl"
 			role="dialog"
 			aria-modal="true"
 			aria-labelledby="finish-dialog-title"
@@ -5508,14 +5508,14 @@
 			<div class="mt-6 flex items-center justify-end gap-3">
 				<button
 					type="button"
-					class="rounded-xl border border-white/10 px-4 py-2.5 text-sm font-semibold text-on-surface-variant hover:bg-surface-container-high transition-colors cursor-pointer"
+					class="rounded-xl border border-outline-variant/25 px-4 py-2.5 text-sm font-semibold text-on-surface-variant hover:bg-surface-container-high transition-colors cursor-pointer"
 					onclick={() => (showFinishConfirmModal = false)}
 				>
 					Keep Training
 				</button>
 				<button
 					type="button"
-					class="btn-primary-gradient rounded-xl px-5 py-2.5 text-sm font-bold text-on-primary-fixed shadow-md hover:brightness-110 active:scale-[0.98] transition-all flex items-center gap-2 cursor-pointer"
+					class="btn-primary-gradient rounded-xl px-5 py-2.5 text-sm font-bold text-on-primary shadow-md hover:brightness-110 active:scale-[0.98] transition-all flex items-center gap-2 cursor-pointer"
 					onclick={() => void finishCurrentWorkoutEarly()}
 					disabled={isSyncingSession}
 				>

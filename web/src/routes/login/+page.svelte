@@ -20,7 +20,7 @@
 			<!-- Logo / Brand Header -->
 			<div class="text-center mb-6">
 				<h1 class="font-headline text-3xl font-bold text-on-surface tracking-tight">
-					RepEngine <span class="text-primary font-black">V2</span>
+					RepEngine
 				</h1>
 				<p class="text-on-surface-variant text-xs mt-1.5 font-label tracking-widest uppercase">The Kinetic Routine Studio</p>
 			</div>
@@ -39,7 +39,7 @@
 			</div>
 
 			<div class="mb-5">
-				<h2 class="text-lg font-bold text-on-surface">Welcome back</h2>
+				<h2 class="font-headline text-lg font-bold text-on-surface">Welcome back</h2>
 				<p class="text-xs text-on-surface-variant mt-0.5">Enter your credentials to access your routines and athlete logs.</p>
 			</div>
 

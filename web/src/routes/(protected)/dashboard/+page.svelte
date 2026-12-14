@@ -146,7 +146,7 @@
 				<span class="material-symbols-outlined text-sm">auto_awesome</span>
 				AI Architect
 			</button>
-			<a href="/dashboard/new" data-sveltekit-reload class="btn-primary-gradient text-on-primary-fixed font-body font-semibold px-4 py-2 sm:px-6 sm:py-2.5 rounded-md flex items-center gap-1.5 sm:gap-2 hover:opacity-90 transition-opacity text-xs sm:text-sm">
+			<a href="/dashboard/new" data-sveltekit-reload class="btn-primary-gradient font-body font-semibold px-4 py-2 sm:px-6 sm:py-2.5 rounded-md flex items-center gap-1.5 sm:gap-2 hover:opacity-90 transition-opacity text-xs sm:text-sm">
 				<span class="material-symbols-outlined text-sm">add</span>
 				New Routine
 			</a>
@@ -203,7 +203,7 @@
 					<div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
 						<a
 							href={`/workflows/${mostRecentWorkflow.id}/play`}
-							class="btn-primary-gradient text-on-primary-fixed font-headline font-bold text-base px-6 py-3.5 rounded-xl shadow-lg shadow-primary/20 flex items-center justify-center gap-2 hover:brightness-110 active:scale-[0.98] transition-all"
+							class="btn-primary-gradient font-headline font-bold text-base px-6 py-3.5 rounded-xl shadow-lg shadow-primary/20 flex items-center justify-center gap-2 hover:brightness-110 active:scale-[0.98] transition-all"
 							onclick={(e) => {
 								e.preventDefault();
 								playWorkflow = mostRecentWorkflow;
@@ -257,7 +257,7 @@
 						<span class="material-symbols-outlined text-sm">auto_awesome</span>
 						Generate with AI Architect
 					</button>
-					<a href="/dashboard/new" data-sveltekit-reload class="btn-primary-gradient text-on-primary-fixed font-body font-semibold px-6 py-2.5 rounded-md inline-flex items-center gap-2 hover:opacity-90 transition-opacity text-xs sm:text-sm">
+					<a href="/dashboard/new" data-sveltekit-reload class="btn-primary-gradient font-body font-semibold px-6 py-2.5 rounded-md inline-flex items-center gap-2 hover:opacity-90 transition-opacity text-xs sm:text-sm">
 						<span class="material-symbols-outlined text-sm">add</span>
 						New Routine
 					</a>
@@ -283,7 +283,7 @@
 						<div class="mb-5 flex flex-col gap-2.5">
 							<a
 								href={`/workflows/${workflow.id}/play`}
-								class="btn-primary-gradient text-on-primary-fixed font-headline font-bold text-xs sm:text-sm px-4 py-2.5 rounded-lg shadow-md flex items-center justify-center gap-1.5 hover:brightness-110 active:scale-[0.98] transition-all"
+								class="btn-primary-gradient font-headline font-bold text-xs sm:text-sm px-4 py-2.5 rounded-lg shadow-md flex items-center justify-center gap-1.5 hover:brightness-110 active:scale-[0.98] transition-all"
 								onclick={(e) => {
 									e.preventDefault();
 									playWorkflow = workflow;
@@ -360,13 +360,3 @@
 		onclose={() => { showJsonModal = false; jsonWorkflow = null; jsonWorkflowBlocks = []; }}
 	/>
 </div>
-
-<style>
-	.btn-primary-gradient {
-		background: linear-gradient(135deg, #ffb1c3, #eb6f92);
-	}
-	.glass-panel {
-		background-color: rgba(31, 29, 46, 0.6);
-		backdrop-filter: blur(12px);
-	}
-</style>

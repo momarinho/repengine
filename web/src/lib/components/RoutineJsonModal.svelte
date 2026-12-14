@@ -128,7 +128,7 @@
 		const k = customApiKey.trim();
 		if (!k) return null;
 		if (k.startsWith('sk-') || k.startsWith('org-') || k.startsWith('proj_')) {
-			return { name: 'OpenAI (GPT-4o mini)', icon: 'bolt', color: 'text-emerald-400' };
+			return { name: 'OpenAI (GPT-4o mini)', icon: 'bolt', color: 'text-success' };
 		}
 		return { name: 'Google (Gemini 2.5 / 2.0 Flash)', icon: 'auto_awesome', color: 'text-primary' };
 	});
@@ -429,7 +429,7 @@
 
 {#if open}
 	<div
-		class="fixed inset-0 z-50 flex items-center justify-center bg-surface-lowest/80 p-4 backdrop-blur-sm"
+		class="fixed inset-0 z-50 flex items-center justify-center bg-surface-container-lowest/80 p-4 backdrop-blur-sm"
 		role="presentation"
 		tabindex="-1"
 		onclick={handleBackdrop}
@@ -506,7 +506,7 @@
 					onclick={() => (activeTab = 'scan')}
 				>
 					<span class="material-symbols-outlined text-base">document_scanner</span>
-					Scan com IA
+					AI Scan
 				</button>
 
 				<button
@@ -800,8 +800,8 @@
 								<div class="relative mb-3 max-h-48 overflow-hidden rounded-lg border border-outline-variant/30 shadow-md">
 									<img src={selectedImagePreview} alt="Selected routine" class="max-h-48 object-contain" />
 									{#if isScanning}
-										<div class="absolute inset-0 flex items-center justify-center bg-surface-lowest/70 backdrop-blur-xs">
-											<span class="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-on-primary-fixed shadow">
+										<div class="absolute inset-0 flex items-center justify-center bg-surface-container-lowest/70 backdrop-blur-xs">
+											<span class="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-on-primary shadow">
 												<span class="material-symbols-outlined animate-spin text-sm">sync</span>
 												Analyzing with AI...
 											</span>
@@ -820,7 +820,7 @@
 							<div class="mt-4 flex flex-wrap items-center justify-center gap-3">
 								<button
 									type="button"
-									class="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-xs sm:text-sm font-bold text-on-primary-fixed shadow-lg shadow-primary/20 transition-all hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+									class="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-xs sm:text-sm font-bold text-on-primary shadow-lg shadow-primary/20 transition-all hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
 									onclick={() => cameraInputRef?.click()}
 									disabled={isScanning}
 								>
@@ -899,7 +899,7 @@
 						type="button"
 						onclick={handleConfirmImport}
 						disabled={!validationResult.success || isSubmitting}
-						class="inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-bold text-on-primary-fixed shadow-lg shadow-primary/20 transition-all hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed"
+						class="inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-bold text-on-primary shadow-lg shadow-primary/20 transition-all hover:brightness-110 disabled:opacity-40 disabled:cursor-not-allowed"
 					>
 						<span class="material-symbols-outlined text-base">
 							{isSubmitting ? 'sync' : 'check'}
@@ -910,7 +910,7 @@
 					<button
 						type="button"
 						onclick={copyExportedJson}
-						class="inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-bold text-on-primary-fixed shadow-lg shadow-primary/20 transition-all hover:brightness-110"
+						class="inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-bold text-on-primary shadow-lg shadow-primary/20 transition-all hover:brightness-110"
 					>
 						<span class="material-symbols-outlined text-base">content_copy</span>
 						{copySuccess ? 'Copied to Clipboard!' : 'Copy JSON'}
@@ -919,7 +919,7 @@
 					<button
 						type="button"
 						onclick={copyAiPrompt}
-						class="inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-bold text-on-primary-fixed shadow-lg shadow-primary/20 transition-all hover:brightness-110"
+						class="inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-bold text-on-primary shadow-lg shadow-primary/20 transition-all hover:brightness-110"
 					>
 						<span class="material-symbols-outlined text-base">content_copy</span>
 						{promptCopySuccess ? 'Prompt Copied!' : 'Copy AI Prompt'}
@@ -929,7 +929,7 @@
 						type="button"
 						onclick={() => handleScanWithAi(undefined, scanText)}
 						disabled={!scanText.trim() || isScanning}
-						class="inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-bold text-on-primary-fixed shadow-lg shadow-primary/20 transition-all hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+						class="inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-bold text-on-primary shadow-lg shadow-primary/20 transition-all hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
 					>
 						<span class="material-symbols-outlined text-base">{isScanning ? 'sync' : 'auto_awesome'}</span>
 						{isScanning ? 'Processing...' : 'Process text'}

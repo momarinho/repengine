@@ -30,11 +30,16 @@ abstract final class AppColors {
   static const tertiary = Color(0xFF9CCFD8);
   static const tertiaryContainer = Color(0xFF6EA0A8);
   static const onTertiary = Color(0xFF00363D);
+  static const onTertiaryContainer = Color(0xFF00363C);
 
   // Text & Highlights
   static const onBackground = Color(0xFFE5E0F3);
   static const onSurface = Color(0xFFE5E0F3);
   static const onSurfaceVariant = Color(0xFFDBC0C4);
+  static const surfaceTint = Color(0xFFFFB1C3);
+  static const inverseSurface = Color(0xFFE5E0F3);
+  static const onInverseSurface = Color(0xFF312F3D);
+  static const inversePrimary = Color(0xFFA3375A);
 
   // Borders & Dividers
   static const outline = Color(0xFFA38B8F);
@@ -44,5 +49,7 @@ abstract final class AppColors {
   static const error = Color(0xFFFFB4AB);
   static const errorContainer = Color(0xFF93000A);
   static const onError = Color(0xFF690005);
+  static const onErrorContainer = Color(0xFFFFDAD6);
   static const success = Color(0xFF98BB6C);
+  static const warning = Color(0xFFE6C384);
 }

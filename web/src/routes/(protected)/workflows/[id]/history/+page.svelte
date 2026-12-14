@@ -140,7 +140,7 @@
 {#if !data.workflow}
 	<div class="min-h-screen bg-background px-8 py-16 text-on-background">
 		<div class="mx-auto max-w-3xl rounded-2xl border border-error/30 bg-error/10 px-6 py-8">
-			<h1 class="text-2xl font-bold text-error">History unavailable</h1>
+			<h1 class="font-headline text-2xl font-bold text-error">History unavailable</h1>
 			<p class="mt-3 text-sm text-error/90">{pageError ?? 'This workflow history could not be loaded.'}</p>
 			<a
 				href="/dashboard"
@@ -159,7 +159,7 @@
 						<span class="material-symbols-outlined text-sm">arrow_back</span>
 						Back to editor
 					</a>
-					<h1 class="mt-2 text-2xl sm:text-3xl font-bold tracking-tight text-on-background">{data.workflow.name} history</h1>
+					<h1 class="mt-2 font-headline text-2xl sm:text-3xl font-bold tracking-tight text-on-background">{data.workflow.name} history</h1>
 					<p class="mt-1 text-xs sm:text-sm text-on-surface-variant">
 						Review completed sessions, abandoned runs, and edit saved set logs.
 					</p>
@@ -167,7 +167,7 @@
 				<div class="flex flex-wrap gap-2.5 sm:gap-3">
 					<a
 						href={`/workflows/${data.workflow.id}/play`}
-						class="btn-primary-gradient rounded-xl px-4 py-2 text-xs sm:text-sm font-bold text-on-primary-fixed shadow-md hover:brightness-110 active:scale-95 transition-all inline-flex items-center gap-1.5"
+						class="btn-primary-gradient rounded-xl px-4 py-2 text-xs sm:text-sm font-bold shadow-md hover:brightness-110 active:scale-95 transition-all inline-flex items-center gap-1.5"
 					>
 						<span class="material-symbols-outlined text-base">play_arrow</span>
 						Open player
@@ -189,23 +189,23 @@
 
 			{#if data.analytics}
 				<div class="mb-8 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5 sm:gap-4">
-					<div class="rounded-xl border border-white/5 bg-surface-container p-3.5 sm:p-5">
+					<div class="rounded-xl border border-outline-variant/20 bg-surface-container p-3.5 sm:p-5">
 						<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-on-surface-variant">Completed</p>
 						<p class="mt-1.5 text-2xl sm:text-3xl font-bold text-on-surface">{data.analytics.completed_sessions}</p>
 					</div>
-					<div class="rounded-xl border border-white/5 bg-surface-container p-3.5 sm:p-5">
+					<div class="rounded-xl border border-outline-variant/20 bg-surface-container p-3.5 sm:p-5">
 						<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-on-surface-variant">Abandoned</p>
 						<p class="mt-1.5 text-2xl sm:text-3xl font-bold text-on-surface">{data.analytics.abandoned_sessions}</p>
 					</div>
-					<div class="rounded-xl border border-white/5 bg-surface-container p-3.5 sm:p-5">
+					<div class="rounded-xl border border-outline-variant/20 bg-surface-container p-3.5 sm:p-5">
 						<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-on-surface-variant">Logged sets</p>
 						<p class="mt-1.5 text-2xl sm:text-3xl font-bold text-on-surface">{data.analytics.total_logged_sets}</p>
 					</div>
-					<div class="rounded-xl border border-white/5 bg-surface-container p-3.5 sm:p-5">
+					<div class="rounded-xl border border-outline-variant/20 bg-surface-container p-3.5 sm:p-5">
 						<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-on-surface-variant">Volume</p>
 						<p class="mt-1.5 text-2xl sm:text-3xl font-bold text-on-surface">{data.analytics.total_volume.toFixed(1)}</p>
 					</div>
-					<div class="col-span-2 sm:col-span-1 rounded-xl border border-white/5 bg-surface-container p-3.5 sm:p-5">
+					<div class="col-span-2 sm:col-span-1 rounded-xl border border-outline-variant/20 bg-surface-container p-3.5 sm:p-5">
 						<p class="text-[10px] font-bold uppercase tracking-[0.18em] text-on-surface-variant">Avg RPE / RIR</p>
 						<p class="mt-1.5 text-xl sm:text-2xl font-bold text-on-surface">
 							{data.analytics.average_rpe?.toFixed(1) ?? '-'} / {data.analytics.average_rir?.toFixed(1) ?? '-'}
@@ -235,11 +235,11 @@
 			{:else}
 				<div class="space-y-6">
 					{#each sessions as session}
-						<section class="rounded-2xl border border-white/5 bg-surface-container p-6 shadow-xl">
+						<section class="rounded-2xl border border-outline-variant/20 bg-surface-container p-6 shadow-xl">
 							<div class="flex flex-wrap items-start justify-between gap-4">
 								<div>
 									<div class="flex flex-wrap items-center gap-3">
-										<h2 class="text-xl font-bold text-on-surface">{session.section_title || data.workflow.name}</h2>
+										<h2 class="font-headline text-xl font-bold text-on-surface">{session.section_title || data.workflow.name}</h2>
 										<span class={`rounded-full border px-3 py-1 text-[10px] font-black uppercase tracking-[0.18em] ${statusTone(session.status)}`}>
 											{session.status}
 										</span>
@@ -257,19 +257,19 @@
 							</div>
 
 							{#if session.notes}
-								<div class="mt-4 rounded-xl border border-white/5 bg-surface-container-low px-4 py-3 text-sm text-on-surface-variant">
+								<div class="mt-4 rounded-xl border border-outline-variant/20 bg-surface-container-low px-4 py-3 text-sm text-on-surface-variant">
 									{session.notes}
 								</div>
 							{/if}
 
 							<div class="mt-5 space-y-3">
 								{#if !session.logs || session.logs.length === 0}
-									<div class="rounded-xl border border-white/5 bg-surface-container-low px-4 py-3 text-sm text-on-surface-variant">
+									<div class="rounded-xl border border-outline-variant/20 bg-surface-container-low px-4 py-3 text-sm text-on-surface-variant">
 										No set logs captured for this session.
 									</div>
 								{:else}
 									{#each session.logs as log}
-										<div class="rounded-xl border border-white/5 bg-surface-container-low p-4">
+										<div class="rounded-xl border border-outline-variant/20 bg-surface-container-low p-4">
 											<div class="flex flex-wrap items-start justify-between gap-4">
 												<div>
 													<p class="text-sm font-semibold text-on-surface">{log.node_type_slug.replaceAll('_', ' ')} • Set {log.set_index}</p>
