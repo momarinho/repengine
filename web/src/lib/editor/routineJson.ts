@@ -328,7 +328,12 @@ export function parseAndValidateRoutineJson(jsonInput: string): ParseRoutineResu
 			const reps = String(rawBlock.reps || rawBlockData?.reps || '5');
 			const restSeconds = Number(rawBlock.rest_seconds || rawBlockData?.rest_seconds || 90);
 			const notes = String(rawBlock.notes || rawBlockData?.notes || '');
-			const rawMaxLoad = rawBlock.max_load ?? rawBlockData?.max_load ?? prog?.max_load;
+			const rawMaxLoad =
+				rawBlock.max_load ??
+				rawBlockData?.max_load ??
+				prog?.max_load ??
+				rawBlock.equipment_cap ??
+				rawBlockData?.equipment_cap;
 			const maxLoad = (rawMaxLoad !== undefined && rawMaxLoad !== null && rawMaxLoad !== '') ? Number(rawMaxLoad) : null;
 			const rawOnMaxLoad = rawBlock.on_max_load ?? rawBlockData?.on_max_load ?? prog?.on_max_load;
 			const onMaxLoad = typeof rawOnMaxLoad === 'string' && rawOnMaxLoad.trim() ? rawOnMaxLoad.trim() : (maxLoad !== null ? 'expand_reps' : undefined);

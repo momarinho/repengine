@@ -484,3 +484,61 @@ test('parseAndValidateRoutineJson preserves catalog slugs and Graph v2 GZCLP/Sup
 	assert.equal(superset?.data.exercise_a_slug, 'pull_up');
 	assert.equal(superset?.data.exercise_b_slug, 'barbell_deadlift');
 });
+
+test('parseAndValidateRoutineJson normalizes PHUL exercise blocks with exercise_slug and equipment_cap', () => {
+	const json = JSON.stringify({
+		$schema: 'https://repengine.app/schemas/routine-v1.json',
+		version: '1.0',
+		name: 'PHUL Home Gym',
+		sections: [
+			{
+				title: 'Day 1 - Upper Power',
+				blocks: [
+					{
+						type: 'exercise',
+						node_type_slug: 'exercise',
+						equipment_cap: 72,
+						exercise_name: 'Barbell Floor Press',
+						exercise_slug: 'barbell_floor_press',
+						increment: 2,
+						load_unit: 'kg',
+						max_load: 72,
+						max_reps: 8,
+						min_reps: 5,
+						node_id: 'day_1_ex_1',
+						notes: '1s pause on floor',
+						progression: {
+							increment: 2,
+							max_reps: 8,
+							min_reps: 5,
+							type: 'double'
+						},
+						reps: '5-8',
+						rest_seconds: 180,
+						sets: 4,
+						target_load: 50
+					},
+					{
+						type: 'rest',
+						node_type_slug: 'rest',
+						duration: 180,
+						duration_seconds: 180,
+						node_id: 'day_1_rest_1',
+						rest_seconds: 180
+					}
+				]
+			}
+		]
+	});
+
+	const result = parseAndValidateRoutineJson(json);
+	assert.equal(result.success, true);
+	const ex = result.draftBlocks?.[1];
+	const rest = result.draftBlocks?.[2];
+	assert.equal(ex?.node_type_slug, 'exercise');
+	assert.equal(ex?.data.exercise_slug, 'barbell_floor_press');
+	assert.equal(ex?.data.load_value, 50);
+	assert.equal(ex?.data.max_load, 72);
+	assert.equal(ex?.data.on_max_load, 'expand_reps');
+	assert.deepEqual(rest?.data, { duration: 180 });
+});

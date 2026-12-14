@@ -85,9 +85,9 @@ type nodeTypeSeed struct {
 func nodeTypeSeedData() []nodeTypeSeed {
 	return []nodeTypeSeed{
 		{"exercise", "Exercise", "A single exercise node", "dumbbell",
-			`{"exercise_name": "", "sets": 3, "reps": "", "rest_seconds": 90, "notes": "", "load_value": null, "load_unit": "kg", "progression": null, "load": null, "target_load": null, "max_load": null, "on_max_load": null}`},
+			`{"exercise_name": "", "exercise_slug": null, "sets": 3, "reps": "", "rest_seconds": 90, "notes": "", "load_value": null, "load_unit": "kg", "progression": null, "load": null, "target_load": null, "max_load": null, "on_max_load": null}`},
 		{"exercise_timed", "Timed Exercise", "Exercise with duration", "timer",
-			`{"exercise_name": "", "duration": 30, "progression": null}`},
+			`{"exercise_name": "", "exercise_slug": null, "duration": 30, "progression": null}`},
 		{
 			"wave",
 			"Wave",
@@ -95,6 +95,7 @@ func nodeTypeSeedData() []nodeTypeSeed {
 			"activity",
 			`{
 				"exercise_name": "",
+				"exercise_slug": null,
 				"active_week": 1,
 				"rest_seconds": 120,
 				"week_1_reps": "5/5/5+",
@@ -128,6 +129,7 @@ func nodeTypeSeedData() []nodeTypeSeed {
 			"trending_up",
 			`{
 				"exercise_name": "",
+				"exercise_slug": null,
 				"sets": 3,
 				"reps": "5+",
 				"start_load": null,
@@ -146,7 +148,8 @@ func nodeTypeSeedData() []nodeTypeSeed {
 				"load_value": null,
 				"target_load": null,
 				"max_load": null,
-				"on_max_load": null
+				"on_max_load": null,
+				"min_amrap_reps": null
 			}`,
 		},
 		{
@@ -157,6 +160,8 @@ func nodeTypeSeedData() []nodeTypeSeed {
 			`{
 				"exercise_a_name": "",
 				"exercise_b_name": "",
+				"exercise_a_slug": null,
+				"exercise_b_slug": null,
 				"sets": 3,
 				"reps_a": "5-8",
 				"reps_b": "5-8",
@@ -187,7 +192,8 @@ func nodeTypeSeedData() []nodeTypeSeed {
 				"max_load_b": null,
 				"on_max_load_b": null,
 				"max_load": null,
-				"on_max_load": null
+				"on_max_load": null,
+				"min_amrap_reps": null
 			}`,
 		},
 		{
