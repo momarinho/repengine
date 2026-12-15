@@ -16,6 +16,17 @@
 	} from './exercises';
 	import ExerciseDemoModal from '$lib/components/ExerciseDemoModal.svelte';
 	import WorkoutPreview from './WorkoutPreview.svelte';
+	import {
+		serializeSelectionToClipboard,
+		parseClipboardPayload,
+		instantiateClipboardPayload,
+		type GraphClipboardPayload
+	} from './clipboard';
+	import {
+		applyProgressionPresetToGraph,
+		type ProgressionPresetKind,
+		type ProgressionPresetConfig
+	} from './progressionPresets';
 
 	interface Props {
 		workflowId: number;
@@ -87,8 +98,82 @@
 	// Keyboard hand tool state (Spacebar pan)
 	let isSpacePressed = $state(false);
 
-	// Clipboard for Copy / Paste / Duplicate
-	let clipboardNodes = $state<GraphNode[]>([]);
+	// Clipboard for JSON Copy / Cut / Paste / Duplicate
+	let clipboardPayload = $state<GraphClipboardPayload | null>(null);
+	let studioToast = $state<string | null>(null);
+	let toastTimer: ReturnType<typeof setTimeout> | null = null;
+
+	function showToast(message: string) {
+		studioToast = message;
+		if (toastTimer) clearTimeout(toastTimer);
+		toastTimer = setTimeout(() => {
+			studioToast = null;
+		}, 3000);
+	}
+
+	// Node / Selection JSON Modal state
+	let jsonModalOpen = $state(false);
+	let jsonModalMode = $state<'selection' | 'paste'>('selection');
+	let jsonModalText = $state('');
+	let jsonModalError = $state<string | null>(null);
+
+	// 1-Click Progression Presets Inspector state
+	let presetExpanded = $state(false);
+	let presetKind = $state<ProgressionPresetKind>('double');
+	let presetIncrement = $state(2);
+	let presetMaxLoad = $state<number>(0);
+	let presetMinReps = $state(8);
+	let presetMaxReps = $state(12);
+	let presetFailSequence = $state('3x5+ -> 5x3+ -> 6x2+');
+	let presetAmrapThreshold = $state(10);
+	let presetReplaceDownstream = $state(true);
+
+	$effect(() => {
+		const node = selectedNodeId ? nodeById.get(selectedNodeId) : null;
+		if (!node) return;
+		presetExpanded = false;
+		const repsStr = String(node.data?.reps ?? node.data?.reps_a ?? '');
+		const match = repsStr.match(/(\d+)\s*[-–]\s*(\d+)/);
+		if (match) {
+			presetMinReps = Number(match[1]) || 8;
+			presetMaxReps = Number(match[2]) || 12;
+		} else {
+			const single = parseInt(repsStr, 10);
+			presetMinReps = Number.isFinite(single) && single > 0 ? single : 5;
+			presetMaxReps = presetMinReps;
+		}
+		presetIncrement = Number(node.data?.increment) || Number(node.data?.progression?.increment) || 2;
+		presetMaxLoad = Number(node.data?.max_load) || Number(node.data?.equipment_cap) || 0;
+	});
+
+	// Quick-Add (+) Popover & Edge Hover state
+	type QuickAddTarget =
+		| { mode: 'port'; sourceNodeId: string; sourceHandle: string; graphX: number; graphY: number }
+		| { mode: 'edge'; edgeId: string; graphX: number; graphY: number }
+		| { mode: 'canvas'; graphX: number; graphY: number };
+
+	let quickAddTarget = $state<QuickAddTarget | null>(null);
+	let quickAddSearch = $state('');
+	let quickAddIndex = $state(0);
+	let quickAddInputEl = $state<HTMLInputElement | null>(null);
+
+	let hoveredEdgeId = $state<string | null>(null);
+	let hoverClearTimer: ReturnType<typeof setTimeout> | null = null;
+
+	function setHoveredEdge(edgeId: string) {
+		if (hoverClearTimer) {
+			clearTimeout(hoverClearTimer);
+			hoverClearTimer = null;
+		}
+		hoveredEdgeId = edgeId;
+	}
+
+	function scheduleClearHoveredEdge(edgeId: string) {
+		if (hoverClearTimer) clearTimeout(hoverClearTimer);
+		hoverClearTimer = setTimeout(() => {
+			if (hoveredEdgeId === edgeId) hoveredEdgeId = null;
+		}, 120);
+	}
 
 	// Shortcuts Modal state
 	let showShortcutsModal = $state(false);
@@ -244,11 +329,27 @@
 		return { x: srcNode.position.x + w / 2, y: srcNode.position.y + h, side: 'bottom' };
 	}
 
+	function cubicMid(
+		x1: number,
+		y1: number,
+		cx1: number,
+		cy1: number,
+		cx2: number,
+		cy2: number,
+		x2: number,
+		y2: number
+	): { midX: number; midY: number } {
+		return {
+			midX: 0.125 * x1 + 0.375 * cx1 + 0.375 * cx2 + 0.125 * x2,
+			midY: 0.125 * y1 + 0.375 * cy1 + 0.375 * cy2 + 0.125 * y2
+		};
+	}
+
 	function computeEdgeGeometry(
 		srcNode: GraphNode,
 		tgtNode: GraphNode,
 		edge: GraphEdge
-	): { d: string; label?: string; labelX?: number; labelY?: number } {
+	): { d: string; midX: number; midY: number; label?: string; labelX?: number; labelY?: number } {
 		const srcW = getNodeWidth(srcNode);
 		const srcH = getNodeHeight(srcNode);
 		const tgtW = getNodeWidth(tgtNode);
@@ -266,10 +367,14 @@
 			const x2 = tgtCenterX;
 			const y2 = tgtNode.position.y;
 			if (Math.abs(x1 - x2) < 8) {
-				return { d: `M ${x1} ${y1} L ${x2} ${y2}` };
+				return { d: `M ${x1} ${y1} L ${x2} ${y2}`, midX: (x1 + x2) / 2, midY: (y1 + y2) / 2 };
 			}
 			const dy = Math.max(20, Math.abs(y2 - y1) / 2);
-			return { d: `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}` };
+			return {
+				d: `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}`,
+				midX: (x1 + x2) / 2,
+				midY: (y1 + y2) / 2
+			};
 		}
 
 		// 2. Edge targeting dayBlock (e.g. from start or previous dayEnd)
@@ -289,7 +394,9 @@
 				const y2 = tgtNode.position.y + 48;
 				const r = 18;
 				return {
-					d: `M ${x1} ${y1} L ${gutterX - r} ${y1} Q ${gutterX} ${y1} ${gutterX} ${y1 - r} L ${gutterX} ${y2 + r} Q ${gutterX} ${y2} ${gutterX + r} ${y2} L ${x2} ${y2}`
+					d: `M ${x1} ${y1} L ${gutterX - r} ${y1} Q ${gutterX} ${y1} ${gutterX} ${y1 - r} L ${gutterX} ${y2 + r} Q ${gutterX} ${y2} ${gutterX + r} ${y2} L ${x2} ${y2}`,
+					midX: gutterX,
+					midY: (y1 + y2) / 2
 				};
 			}
 
@@ -299,10 +406,14 @@
 			const x2 = tgtCenterX;
 			const y2 = tgtNode.position.y;
 			if (Math.abs(x1 - x2) < 8 && y2 > y1) {
-				return { d: `M ${x1} ${y1} L ${x2} ${y2}` };
+				return { d: `M ${x1} ${y1} L ${x2} ${y2}`, midX: (x1 + x2) / 2, midY: (y1 + y2) / 2 };
 			}
 			const dy = Math.max(30, Math.abs(y2 - y1) / 2);
-			return { d: `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}` };
+			return {
+				d: `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}`,
+				midX: (x1 + x2) / 2,
+				midY: (y1 + y2) / 2
+			};
 		}
 
 		// 3. Side branch to the right
@@ -332,6 +443,8 @@
 					const approachY = Math.max(y1 + 24, y2 - 18);
 					return {
 						d: `M ${x1} ${y1} L ${corridorX - 10} ${y1} Q ${corridorX} ${y1} ${corridorX} ${y1 + 10} L ${corridorX} ${approachY - 10} Q ${corridorX} ${approachY} ${corridorX + 12} ${approachY} C ${x2 - 30} ${approachY}, ${x2} ${y2 - 24}, ${x2} ${y2}`,
+						midX: corridorX,
+						midY: (y1 + approachY) / 2,
 						label: branchLabel,
 						labelX: corridorX,
 						labelY: (y1 + approachY) / 2
@@ -339,8 +452,10 @@
 				}
 
 				const ctrlX = Math.max(x1 + 40, x2);
+				const mid = cubicMid(x1, y1, ctrlX, y1, x2, y2 - 36, x2, y2);
 				return {
 					d: `M ${x1} ${y1} C ${ctrlX} ${y1}, ${x2} ${y2 - 36}, ${x2} ${y2}`,
+					...mid,
 					label: branchLabel,
 					labelX: x1 + (x2 - x1) * 0.45,
 					labelY: y1
@@ -353,6 +468,8 @@
 			const dx = Math.max(24, Math.abs(x2 - x1) / 2);
 			return {
 				d: `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`,
+				midX: (x1 + x2) / 2,
+				midY: (y1 + y2) / 2,
 				label: branchLabel,
 				labelX: (x1 + x2) / 2,
 				labelY: (y1 + y2) / 2
@@ -366,12 +483,14 @@
 			const x2 = tgtCenterX;
 			const y2 = tgtNode.position.y;
 			const outX = x1 + 28;
-			const midY = y1 + (y2 - y1) * 0.45;
+			const curveMidY = y1 + (y2 - y1) * 0.45;
+			const mid = cubicMid(x1, y1, outX, y1, outX, curveMidY, x2, y2 - 26);
 			return {
-				d: `M ${x1} ${y1} C ${outX} ${y1}, ${outX} ${midY}, ${x2} ${y2 - 26} L ${x2} ${y2}`,
+				d: `M ${x1} ${y1} C ${outX} ${y1}, ${outX} ${curveMidY}, ${x2} ${y2 - 26} L ${x2} ${y2}`,
+				...mid,
 				label: branchLabel,
 				labelX: outX,
-				labelY: (y1 + midY) / 2
+				labelY: (y1 + curveMidY) / 2
 			};
 		}
 
@@ -398,12 +517,18 @@
 				const dropY = y1 + 16;
 				const arriveY = Math.max(dropY + 20, y2 - 20);
 				return {
-					d: `M ${x1} ${y1} L ${x1} ${dropY} Q ${x1} ${dropY + 12} ${gutterX + 12} ${dropY + 12} L ${gutterX + 12} ${dropY + 12} Q ${gutterX} ${dropY + 12} ${gutterX} ${dropY + 24} L ${gutterX} ${arriveY - 12} Q ${gutterX} ${arriveY} ${gutterX - 12} ${arriveY} C ${x2 + 40} ${arriveY}, ${x2} ${y2 - 20}, ${x2} ${y2}`
+					d: `M ${x1} ${y1} L ${x1} ${dropY} Q ${x1} ${dropY + 12} ${gutterX + 12} ${dropY + 12} L ${gutterX + 12} ${dropY + 12} Q ${gutterX} ${dropY + 12} ${gutterX} ${dropY + 24} L ${gutterX} ${arriveY - 12} Q ${gutterX} ${arriveY} ${gutterX - 12} ${arriveY} C ${x2 + 40} ${arriveY}, ${x2} ${y2 - 20}, ${x2} ${y2}`,
+					midX: gutterX,
+					midY: (dropY + arriveY) / 2
 				};
 			}
 
 			const dy = Math.max(30, Math.abs(y2 - y1) / 2);
-			return { d: `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}` };
+			return {
+				d: `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}`,
+				midX: (x1 + x2) / 2,
+				midY: (y1 + y2) / 2
+			};
 		}
 
 		// 5. Vertical flow within the same column: Target is below source and aligned
@@ -415,6 +540,8 @@
 			const y2 = tgtNode.position.y;
 			return {
 				d: `M ${x1} ${y1} L ${x2} ${y2}`,
+				midX: (x1 + x2) / 2,
+				midY: (y1 + y2) / 2,
 				label: branchLabel,
 				labelX: x1,
 				labelY: (y1 + y2) / 2
@@ -430,6 +557,8 @@
 			const dy = Math.max(30, Math.abs(y2 - y1) / 2);
 			return {
 				d: `M ${x1} ${y1} C ${x1} ${y1 + dy}, ${x2} ${y2 - dy}, ${x2} ${y2}`,
+				midX: (x1 + x2) / 2,
+				midY: (y1 + y2) / 2,
 				label: branchLabel,
 				labelX: (x1 + x2) / 2,
 				labelY: (y1 + y2) / 2
@@ -442,7 +571,11 @@
 		const x2 = tgtNode.position.x;
 		const y2 = tgtNode.position.y + tgtH / 2;
 		const dx = Math.max(50, Math.abs(x2 - x1) / 2);
-		return { d: `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}` };
+		return {
+			d: `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`,
+			midX: (x1 + x2) / 2,
+			midY: (y1 + y2) / 2
+		};
 	}
 
 	const renderedEdges = $derived.by(() => {
@@ -450,6 +583,8 @@
 		const items: Array<{
 			id: string;
 			d: string;
+			midX: number;
+			midY: number;
 			strokeColor: string;
 			markerId: string;
 			isFailedBranch: boolean;
@@ -468,6 +603,8 @@
 			items.push({
 				id: edge.id,
 				d: geom.d,
+				midX: geom.midX,
+				midY: geom.midY,
 				isFailedBranch,
 				strokeColor: isFailedBranch ? 'var(--color-error)' : isSuccessBranch ? 'var(--color-success)' : 'var(--color-secondary)',
 				markerId: isFailedBranch
@@ -594,46 +731,306 @@
 		}
 	}
 
-	function copySelectedNodes() {
-		if (selectedNodeIds.size === 0) return;
-		const snapshotNodes = $state.snapshot(graph.nodes) as GraphNode[];
-		clipboardNodes = snapshotNodes
-			.filter((n) => selectedNodeIds.has(n.id) && n.type !== 'start')
-			.map((n) => clonePlain(n));
+	async function copySelectedNodes(customSelection?: Set<string>, silent = false): Promise<boolean> {
+		const targetIds = customSelection ?? selectedNodeIds;
+		if (targetIds.size === 0) return false;
+		const snapshotGraph = $state.snapshot(graph) as WorkflowGraph;
+		const { payload, json, nodeCount, edgeCount } = serializeSelectionToClipboard(snapshotGraph, targetIds);
+		if (nodeCount === 0) {
+			if (!silent) showToast('Start node cannot be copied');
+			return false;
+		}
+		clipboardPayload = clonePlain(payload);
+		try {
+			if (navigator?.clipboard?.writeText) {
+				await navigator.clipboard.writeText(json);
+			}
+		} catch {
+			// Memory fallback clipboardPayload is already populated
+		}
+		if (!silent) {
+			showToast(
+				`Copied ${nodeCount} node${nodeCount > 1 ? 's' : ''}${edgeCount > 0 ? ` & ${edgeCount} edge${edgeCount > 1 ? 's' : ''}` : ''}`
+			);
+		}
+		return true;
 	}
 
-	function pasteNodes() {
-		if (clipboardNodes.length === 0) return;
-		const newIds = new Set<string>();
-		const snapshotClipboard = $state.snapshot(clipboardNodes) as GraphNode[];
+	async function cutSelectedNodes() {
+		if (selectedNodeIds.size === 0) return;
+		const ok = await copySelectedNodes(undefined, true);
+		if (!ok) return;
+		const snapshotGraph = $state.snapshot(graph) as WorkflowGraph;
+		const { payload } = serializeSelectionToClipboard(snapshotGraph, selectedNodeIds);
+		const cutIds = new Set(payload.nodes.map((n) => n.id));
+		if (cutIds.size === 0) return;
+		graph.nodes = graph.nodes.filter((n) => !cutIds.has(n.id));
+		graph.edges = graph.edges.filter((e) => !cutIds.has(e.source) && !cutIds.has(e.target));
+		selectedNodeIds = new Set();
+		showToast(`Cut ${cutIds.size} node${cutIds.size > 1 ? 's' : ''} to clipboard`);
+	}
 
-		const pasted = snapshotClipboard.map((n) => {
-			const newId = `node_${n.type}_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-			newIds.add(newId);
-			return {
-				...clonePlain(n),
-				id: newId,
-				position: {
-					x: n.position.x + 40,
-					y: n.position.y + 40
-				}
-			};
+	function insertClipboardPayload(payload: GraphClipboardPayload, offset = { x: 48, y: 48 }) {
+		const snapshotGraph = $state.snapshot(graph) as WorkflowGraph;
+		const { nodes: newNodes, edges: newEdges, newIds } = instantiateClipboardPayload(payload, snapshotGraph, {
+			offset
 		});
-
-		graph.nodes.push(...pasted);
+		if (newNodes.length === 0) return;
+		graph.nodes = [...graph.nodes, ...clonePlain(newNodes)];
+		graph.edges = [...graph.edges, ...clonePlain(newEdges)];
 		selectedNodeIds = newIds;
+		requestAnimationFrame(() => refreshMeasuredHeights());
+		showToast(`Pasted ${newNodes.length} node${newNodes.length > 1 ? 's' : ''}`);
+	}
+
+	async function pasteNodes() {
+		let payload: GraphClipboardPayload | null = null;
+		try {
+			if (navigator?.clipboard?.readText) {
+				const text = await navigator.clipboard.readText();
+				payload = parseClipboardPayload(text);
+			}
+		} catch {
+			// Ignore browser clipboard permission errors; fallback to memory payload
+		}
+		if (!payload) {
+			payload = clipboardPayload ? ($state.snapshot(clipboardPayload) as GraphClipboardPayload) : null;
+		}
+		if (!payload) {
+			showToast('Nothing valid to paste');
+			return;
+		}
+		insertClipboardPayload(payload);
+	}
+
+	function handleWindowPaste(e: ClipboardEvent) {
+		const target = e.target as HTMLElement | null;
+		const isInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
+		if (isInput || jsonModalOpen) return;
+
+		const text = e.clipboardData?.getData('text/plain');
+		const parsed = text ? parseClipboardPayload(text) : null;
+		if (parsed) {
+			e.preventDefault();
+			clipboardPayload = clonePlain(parsed);
+			insertClipboardPayload(parsed);
+			return;
+		}
+		if (clipboardPayload) {
+			e.preventDefault();
+			insertClipboardPayload($state.snapshot(clipboardPayload) as GraphClipboardPayload);
+		}
 	}
 
 	function duplicateSelectedNodes() {
 		if (selectedNodeIds.size === 0) return;
-		copySelectedNodes();
-		pasteNodes();
+		const snapshotGraph = $state.snapshot(graph) as WorkflowGraph;
+		const { payload, nodeCount } = serializeSelectionToClipboard(snapshotGraph, selectedNodeIds);
+		if (nodeCount === 0) {
+			showToast('Start node cannot be duplicated');
+			return;
+		}
+		clipboardPayload = clonePlain(payload);
+		insertClipboardPayload(payload, { x: 40, y: 40 });
+	}
+
+	function openJsonModal(mode: 'selection' | 'paste') {
+		jsonModalMode = mode;
+		jsonModalError = null;
+		if (mode === 'selection' && selectedNodeIds.size > 0) {
+			const snapshotGraph = $state.snapshot(graph) as WorkflowGraph;
+			const { json } = serializeSelectionToClipboard(snapshotGraph, selectedNodeIds);
+			jsonModalText = json;
+		} else if (clipboardPayload) {
+			jsonModalText = JSON.stringify($state.snapshot(clipboardPayload), null, 2);
+		} else {
+			jsonModalText = '';
+		}
+		jsonModalOpen = true;
+	}
+
+	function applyJsonModalPaste() {
+		jsonModalError = null;
+		const parsed = parseClipboardPayload(jsonModalText);
+		if (!parsed || parsed.nodes.length === 0) {
+			jsonModalError = 'Invalid node JSON. Expected a RepEngine clipboard bundle, node array, or single { type, data } node.';
+			return;
+		}
+		clipboardPayload = clonePlain(parsed);
+		insertClipboardPayload(parsed, { x: 48, y: 48 });
+		jsonModalOpen = false;
+	}
+
+	function applyJsonModalUpdateSelected() {
+		jsonModalError = null;
+		if (!selectedNode) return;
+		const parsed = parseClipboardPayload(jsonModalText);
+		if (!parsed || parsed.nodes.length !== 1) {
+			jsonModalError = 'In-place update expects JSON containing exactly 1 node.';
+			return;
+		}
+		const incoming = parsed.nodes[0];
+		if (selectedNode.type === 'start' && incoming.type !== 'start') {
+			jsonModalError = 'Cannot change start node type.';
+			return;
+		}
+		selectedNode.type = incoming.type;
+		selectedNode.data = clonePlain(incoming.data ?? {});
+		requestAnimationFrame(() => refreshMeasuredHeights());
+		jsonModalOpen = false;
+		showToast('Updated node from JSON');
+	}
+
+	function applyPresetToSelectedNode() {
+		if (!selectedNode) return;
+		const snapshot = $state.snapshot(graph) as WorkflowGraph;
+		const config: ProgressionPresetConfig = {
+			kind: presetKind,
+			increment: Number(presetIncrement) || 2,
+			maxLoad: Number(presetMaxLoad) > 0 ? Number(presetMaxLoad) : null,
+			minReps: Number(presetMinReps) || 5,
+			maxReps: Number(presetMaxReps) || Number(presetMinReps) || 12,
+			failSequence: presetFailSequence.trim() || '3x5+ -> 5x3+ -> 6x2+',
+			amrapThreshold: Number(presetAmrapThreshold) || 10
+		};
+		const { graph: nextGraph, createdNodeIds } = applyProgressionPresetToGraph(
+			snapshot,
+			selectedNode.id,
+			config,
+			{ replaceDownstream: presetReplaceDownstream }
+		);
+		graph = clonePlain(autoLayoutGraph(nextGraph));
+		selectedNodeIds = new Set([selectedNode.id]);
+		requestAnimationFrame(() => refreshMeasuredHeights());
+		presetExpanded = false;
+		showToast(`Applied ${presetKind.toUpperCase()} progression (+${createdNodeIds.length} nodes)`);
+	}
+
+	const quickAddItems = $derived.by(() => {
+		const q = quickAddSearch.trim().toLowerCase();
+		const targetMode = quickAddTarget?.mode;
+		return NODE_CATALOG.filter((item) => {
+			if (targetMode === 'edge' && item.type === 'dayBlock') return false;
+			if (!q) return true;
+			return (
+				item.label.toLowerCase().includes(q) ||
+				item.description.toLowerCase().includes(q) ||
+				item.type.toLowerCase().includes(q)
+			);
+		});
+	});
+
+	function openQuickAdd(target: QuickAddTarget) {
+		quickAddTarget = target;
+		quickAddSearch = '';
+		quickAddIndex = 0;
+		requestAnimationFrame(() => quickAddInputEl?.focus());
+	}
+
+	function confirmQuickAdd(meta: (typeof NODE_CATALOG)[0]) {
+		const target = quickAddTarget;
+		if (!target) return;
+
+		const snapshot = $state.snapshot(graph) as WorkflowGraph;
+		const newId = `node_${meta.type}_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+		const data = clonePlain(meta.defaultData);
+
+		if (meta.type === 'dayBlock') {
+			const dayCount = snapshot.nodes.filter((n) => n.type === 'dayBlock').length;
+			data.day_id = `day_${dayCount + 1}`;
+			data.name = `Day ${dayCount + 1}`;
+			data.width = 380;
+			data.height = 480;
+		}
+
+		const newNode: GraphNode = {
+			id: newId,
+			type: meta.type,
+			position: {
+				x: Math.round((target.graphX - (meta.type === 'dayBlock' ? 190 : 160)) / 10) * 10,
+				y: Math.round((target.graphY + 12) / 10) * 10
+			},
+			data
+		};
+
+		if (target.mode === 'port') {
+			const srcNode = snapshot.nodes.find((n) => n.id === target.sourceNodeId);
+			if (srcNode) {
+				if (srcNode.type === 'dayBlock' && meta.type !== 'dayBlock') {
+					newNode.parentId = srcNode.id;
+				} else if (srcNode.parentId && meta.type !== 'dayBlock') {
+					newNode.parentId = srcNode.parentId;
+				}
+				snapshot.nodes.push(newNode);
+				snapshot.edges.push({
+					id: `edge_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+					source: srcNode.id,
+					target: newId,
+					sourceHandle: target.sourceHandle || 'output',
+					targetHandle: 'input'
+				});
+				if (newNode.parentId) {
+					graph = clonePlain(autoLayoutGraph(snapshot));
+				} else {
+					graph = clonePlain(snapshot);
+				}
+			}
+		} else if (target.mode === 'edge') {
+			const oldEdge = snapshot.edges.find((e) => e.id === target.edgeId);
+			if (oldEdge) {
+				const srcNode = snapshot.nodes.find((n) => n.id === oldEdge.source);
+				const tgtNode = snapshot.nodes.find((n) => n.id === oldEdge.target);
+				if (meta.type !== 'dayBlock') {
+					newNode.parentId = tgtNode?.parentId ?? (srcNode?.type === 'dayBlock' ? srcNode.id : srcNode?.parentId);
+				}
+				const defaultOutHandle =
+					newNode.type === 'ifCondition' ? 'true' : newNode.type === 'ifFailed' ? 'success' : 'output';
+				snapshot.nodes.push(newNode);
+				snapshot.edges = [
+					...snapshot.edges.filter((e) => e.id !== oldEdge.id),
+					{
+						id: `edge_${Date.now()}_a`,
+						source: oldEdge.source,
+						target: newId,
+						sourceHandle: oldEdge.sourceHandle || 'output',
+						targetHandle: 'input'
+					},
+					{
+						id: `edge_${Date.now()}_b`,
+						source: newId,
+						target: oldEdge.target,
+						sourceHandle: defaultOutHandle,
+						targetHandle: oldEdge.targetHandle || 'input'
+					}
+				];
+				graph = clonePlain(autoLayoutGraph(snapshot));
+			}
+		} else {
+			snapshot.nodes.push(newNode);
+			graph = clonePlain(snapshot);
+		}
+
+		selectedNodeIds = new Set([newId]);
+		quickAddTarget = null;
+		requestAnimationFrame(() => refreshMeasuredHeights());
 	}
 
 	function deleteSelectedNodes() {
 		if (selectedNodeIds.size === 0) return;
-		const toDelete = new Set(selectedNodeIds);
-
+		const toDelete = new Set<string>();
+		for (const id of selectedNodeIds) {
+			const n = nodeById.get(id);
+			if (!n || n.type === 'start') continue;
+			toDelete.add(id);
+			if (n.type === 'dayBlock') {
+				for (const child of graph.nodes) {
+					if (child.parentId === n.id || child.parentId === n.data?.day_id) {
+						toDelete.add(child.id);
+					}
+				}
+			}
+		}
+		if (toDelete.size === 0) return;
 		graph.nodes = graph.nodes.filter((n) => !toDelete.has(n.id));
 		graph.edges = graph.edges.filter((e) => !toDelete.has(e.source) && !toDelete.has(e.target));
 		selectedNodeIds = new Set();
@@ -705,9 +1102,23 @@
 			copySelectedNodes();
 			return;
 		}
-		if (isCmd && (e.key === 'v' || e.key === 'V')) {
+		if (isCmd && (e.key === 'x' || e.key === 'X')) {
 			e.preventDefault();
-			pasteNodes();
+			cutSelectedNodes();
+			return;
+		}
+		if ((e.key === 'Tab' || (e.key === '/' && !e.shiftKey)) && !isCmd && selectedNode && selectedNode.type !== 'dayEnd') {
+			e.preventDefault();
+			const defaultHandle =
+				selectedNode.type === 'ifCondition' ? 'true' : selectedNode.type === 'ifFailed' ? 'success' : 'output';
+			const port = getSourcePortPosition(selectedNode, defaultHandle);
+			openQuickAdd({
+				mode: 'port',
+				sourceNodeId: selectedNode.id,
+				sourceHandle: defaultHandle,
+				graphX: port.x,
+				graphY: port.y + 8
+			});
 			return;
 		}
 		if (e.shiftKey && (e.key === 'L' || e.key === 'l')) {
@@ -727,6 +1138,14 @@
 		}
 		if (e.key === 'Escape') {
 			e.preventDefault();
+			if (quickAddTarget) {
+				quickAddTarget = null;
+				return;
+			}
+			if (jsonModalOpen) {
+				jsonModalOpen = false;
+				return;
+			}
 			selectedNodeIds = new Set();
 			showShortcutsModal = false;
 			connectingSourceNodeId = null;
@@ -761,14 +1180,20 @@
 		});
 		window.addEventListener('keydown', handleKeyDown);
 		window.addEventListener('keyup', handleKeyUp);
+		window.addEventListener('paste', handleWindowPaste);
 		return () => {
 			window.removeEventListener('keydown', handleKeyDown);
 			window.removeEventListener('keyup', handleKeyUp);
+			window.removeEventListener('paste', handleWindowPaste);
 		};
 	});
 
 	function handleCanvasMouseDown(e: MouseEvent) {
 		const target = e.target as HTMLElement;
+		if (target.closest('.quick-add-popover')) return;
+		if (quickAddTarget) {
+			quickAddTarget = null;
+		}
 		if (target.closest('input') || target.closest('button') || target.closest('select')) return;
 
 		if (connectingSourceNodeId) {
@@ -904,10 +1329,35 @@
 		draggingNodeId = null;
 
 		if (connectingSourceNodeId) {
+			const srcId = connectingSourceNodeId;
+			const srcHandle = connectingSourceHandle || 'output';
 			const movedDist = Math.hypot(e.clientX - connectOriginClientX, e.clientY - connectOriginClientY);
-			if (movedDist >= 6) {
-				connectingSourceNodeId = null;
-				connectingSourceHandle = null;
+			connectingSourceNodeId = null;
+			connectingSourceHandle = null;
+
+			if (canvasElement) {
+				const srcNode = nodeById.get(srcId);
+				if (movedDist < 6 && srcNode) {
+					const port = getSourcePortPosition(srcNode, srcHandle);
+					openQuickAdd({
+						mode: 'port',
+						sourceNodeId: srcId,
+						sourceHandle: srcHandle,
+						graphX: port.x,
+						graphY: port.y + 8
+					});
+				} else if (movedDist >= 12) {
+					const rect = canvasElement.getBoundingClientRect();
+					const graphX = (e.clientX - rect.left - panX) / zoom;
+					const graphY = (e.clientY - rect.top - panY) / zoom;
+					openQuickAdd({
+						mode: 'port',
+						sourceNodeId: srcId,
+						sourceHandle: srcHandle,
+						graphX,
+						graphY
+					});
+				}
 			}
 		}
 	}
@@ -1310,10 +1760,37 @@
 
 						<button
 							class="px-2.5 py-1 rounded-lg bg-surface-container hover:bg-surface-container-highest text-on-surface font-semibold flex items-center gap-1 transition-colors"
+							onclick={() => copySelectedNodes()}
+							title="Copy selected as JSON (Ctrl+C)"
+						>
+							<span class="material-symbols-outlined text-sm">content_copy</span>
+							<span>Copy</span>
+						</button>
+
+						<button
+							class="px-2.5 py-1 rounded-lg bg-surface-container hover:bg-surface-container-highest text-on-surface font-semibold flex items-center gap-1 transition-colors"
+							onclick={() => cutSelectedNodes()}
+							title="Cut selected (Ctrl+X)"
+						>
+							<span class="material-symbols-outlined text-sm">content_cut</span>
+							<span>Cut</span>
+						</button>
+
+						<button
+							class="px-2.5 py-1 rounded-lg bg-surface-container hover:bg-surface-container-highest text-on-surface font-semibold flex items-center gap-1 transition-colors"
+							onclick={() => openJsonModal('selection')}
+							title="View or copy selection JSON"
+						>
+							<span class="material-symbols-outlined text-sm">data_object</span>
+							<span>JSON</span>
+						</button>
+
+						<button
+							class="px-2.5 py-1 rounded-lg bg-surface-container hover:bg-surface-container-highest text-on-surface font-semibold flex items-center gap-1 transition-colors"
 							onclick={duplicateSelectedNodes}
 							title="Duplicate selected (Ctrl+D)"
 						>
-							<span class="material-symbols-outlined text-sm">content_copy</span>
+							<span class="material-symbols-outlined text-sm">library_add</span>
 							<span>Duplicate</span>
 						</button>
 
@@ -1429,12 +1906,13 @@
 
 								<button
 									type="button"
-									class="absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-primary hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
-									title="Day Output port (connect down to first block)"
+									class="group/port absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2 w-5 h-5 rounded-full bg-surface-container-highest border-2 border-primary hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
+									title="Click to Quick-Add node, or drag to connect"
 									onmousedown={(e) => startConnection(e, day.id, 'output')}
 									onclick={(e) => e.stopPropagation()}
 								>
-									<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+									<span class="w-1.5 h-1.5 rounded-full bg-primary group-hover/port:hidden"></span>
+									<span class="hidden group-hover/port:inline text-[11px] font-black leading-none text-primary">+</span>
 								</button>
 							</div>
 						</div>
@@ -1455,17 +1933,21 @@
 						</defs>
 
 						{#each renderedEdges as edge (edge.id)}
-							<!-- svelte-ignore a11y_click_events_have_key_events -->
-							<g class="pointer-events-auto cursor-pointer group" onclick={(e) => deleteEdge(edge.id, e)}>
-								<path d={edge.d} fill="none" stroke="transparent" stroke-width="14" />
+							<!-- svelte-ignore a11y_no_static_element_interactions -->
+							<g
+								class="pointer-events-auto"
+								onmouseenter={() => setHoveredEdge(edge.id)}
+								onmouseleave={() => scheduleClearHoveredEdge(edge.id)}
+							>
+								<path d={edge.d} fill="none" stroke="transparent" stroke-width="18" />
 								<path
 									d={edge.d}
 									fill="none"
 									stroke={edge.strokeColor}
-									stroke-width="2.5"
+									stroke-width={hoveredEdgeId === edge.id ? 3.5 : 2.5}
 									stroke-linecap="round"
 									marker-end={edge.markerId}
-									class="group-hover:stroke-error group-hover:stroke-[3.5] opacity-95"
+									class="opacity-95 transition-[stroke-width]"
 								/>
 								{#if edge.label && edge.labelX !== undefined && edge.labelY !== undefined}
 									<g transform="translate({edge.labelX}, {edge.labelY})">
@@ -1581,22 +2063,24 @@
 							{#if node.type === 'ifFailed'}
 								<button
 									type="button"
-									class="absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-success hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
-									title="Success / Hit Targets (connect down)"
+									class="group/port absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2 w-5 h-5 rounded-full bg-surface-container-highest border-2 border-success hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
+									title="Success / Hit Targets — Click to Quick-Add, or drag to connect"
 									onmousedown={(e) => startConnection(e, node.id, 'success')}
 									onclick={(e) => e.stopPropagation()}
 								>
-									<span class="w-1.5 h-1.5 rounded-full bg-success"></span>
+									<span class="w-1.5 h-1.5 rounded-full bg-success group-hover/port:hidden"></span>
+									<span class="hidden group-hover/port:inline text-[11px] font-black leading-none text-success">+</span>
 								</button>
 							{:else if node.type !== 'dayEnd' && node.type !== 'ifCondition'}
 								<button
 									type="button"
-									class="absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-primary hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
-									title="Output port (drag or click to connect)"
+									class="group/port absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2 w-5 h-5 rounded-full bg-surface-container-highest border-2 border-primary hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
+									title="Output port — Click to Quick-Add, or drag to connect"
 									onmousedown={(e) => startConnection(e, node.id, 'output')}
 									onclick={(e) => e.stopPropagation()}
 								>
-									<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+									<span class="w-1.5 h-1.5 rounded-full bg-primary group-hover/port:hidden"></span>
+									<span class="hidden group-hover/port:inline text-[11px] font-black leading-none text-primary">+</span>
 								</button>
 							{/if}
 
@@ -1604,31 +2088,34 @@
 							{#if node.type === 'ifFailed'}
 								<button
 									type="button"
-									class="absolute -right-2 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-error hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
-									title="Failed branch (drag or click to connect)"
+									class="group/port absolute -right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-surface-container-highest border-2 border-error hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
+									title="Failed branch — Click to Quick-Add, or drag to connect"
 									onmousedown={(e) => startConnection(e, node.id, 'failed')}
 									onclick={(e) => e.stopPropagation()}
 								>
-									<span class="w-1 h-1 rounded-full bg-error"></span>
+									<span class="w-1.5 h-1.5 rounded-full bg-error group-hover/port:hidden"></span>
+									<span class="hidden group-hover/port:inline text-[11px] font-black leading-none text-error">+</span>
 								</button>
 							{:else if node.type === 'ifCondition'}
 								<button
 									type="button"
-									class="absolute -right-2 top-4 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-success hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
-									title="True branch (drag or click to connect)"
+									class="group/port absolute -right-2.5 top-3.5 w-5 h-5 rounded-full bg-surface-container-highest border-2 border-success hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
+									title="True branch — Click to Quick-Add, or drag to connect"
 									onmousedown={(e) => startConnection(e, node.id, 'true')}
 									onclick={(e) => e.stopPropagation()}
 								>
-									<span class="w-1 h-1 rounded-full bg-success"></span>
+									<span class="w-1.5 h-1.5 rounded-full bg-success group-hover/port:hidden"></span>
+									<span class="hidden group-hover/port:inline text-[11px] font-black leading-none text-success">+</span>
 								</button>
 								<button
 									type="button"
-									class="absolute -right-2 top-10 w-4 h-4 rounded-full bg-surface-container-highest border-2 border-error hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
-									title="False branch (drag or click to connect)"
+									class="group/port absolute -right-2.5 top-10 w-5 h-5 rounded-full bg-surface-container-highest border-2 border-error hover:scale-125 transition-transform flex items-center justify-center cursor-crosshair shadow-md z-20"
+									title="False branch — Click to Quick-Add, or drag to connect"
 									onmousedown={(e) => startConnection(e, node.id, 'false')}
 									onclick={(e) => e.stopPropagation()}
 								>
-									<span class="w-1 h-1 rounded-full bg-error"></span>
+									<span class="w-1.5 h-1.5 rounded-full bg-error group-hover/port:hidden"></span>
+									<span class="hidden group-hover/port:inline text-[11px] font-black leading-none text-error">+</span>
 								</button>
 							{/if}
 
@@ -1745,7 +2232,137 @@
 							</div>
 						</div>
 					{/each}
+
+					<!-- 4. Edge Midpoint Quick-Add (+) & Delete (✕) Micro-Toolbar -->
+					{#each renderedEdges as edge (edge.id)}
+						{#if hoveredEdgeId === edge.id}
+							<!-- svelte-ignore a11y_no_static_element_interactions -->
+							<div
+								class="absolute -translate-x-1/2 -translate-y-1/2 flex items-center gap-1 p-0.5 rounded-full bg-surface-container-highest/95 border border-outline-variant/40 shadow-lg z-30"
+								style="left: {edge.midX}px; top: {edge.midY}px;"
+								onmouseenter={() => setHoveredEdge(edge.id)}
+								onmouseleave={() => scheduleClearHoveredEdge(edge.id)}
+								onmousedown={(e) => e.stopPropagation()}
+							>
+								<button
+									type="button"
+									class="w-5 h-5 rounded-full bg-primary/15 hover:bg-primary hover:text-on-primary text-primary flex items-center justify-center transition-colors text-xs font-black"
+									title="Insert node on this connection"
+									onclick={(e) => {
+										e.stopPropagation();
+										openQuickAdd({
+											mode: 'edge',
+											edgeId: edge.id,
+											graphX: edge.midX,
+											graphY: edge.midY
+										});
+									}}
+								>
+									+
+								</button>
+								<button
+									type="button"
+									class="w-5 h-5 rounded-full bg-error/15 hover:bg-error hover:text-on-error text-error flex items-center justify-center transition-colors text-[10px] font-bold"
+									title="Delete connection"
+									onclick={(e) => deleteEdge(edge.id, e)}
+								>
+									✕
+								</button>
+							</div>
+						{/if}
+					{/each}
 				</div>
+
+				<!-- Floating Studio Toast -->
+				{#if studioToast}
+					<div class="absolute bottom-16 left-4 bg-surface-container-highest/95 border border-primary/40 text-on-surface text-xs font-semibold px-3.5 py-2 rounded-xl shadow-2xl z-30 flex items-center gap-2 animate-fade-in">
+						<span class="material-symbols-outlined text-sm text-primary">check_circle</span>
+						<span>{studioToast}</span>
+					</div>
+				{/if}
+
+				<!-- Quick-Add (+) Searchable Popover -->
+				{#if quickAddTarget}
+					{@const rawScreenX = panX + quickAddTarget.graphX * zoom}
+					{@const rawScreenY = panY + quickAddTarget.graphY * zoom}
+					{@const maxW = canvasElement ? canvasElement.clientWidth - 296 : rawScreenX}
+					{@const maxH = canvasElement ? canvasElement.clientHeight - 340 : rawScreenY}
+					{@const popX = Math.max(16, Math.min(rawScreenX, maxW))}
+					{@const popY = Math.max(16, Math.min(rawScreenY, maxH))}
+					<!-- svelte-ignore a11y_no_static_element_interactions -->
+					<div
+						class="quick-add-popover absolute w-72 bg-surface-container-low/95 backdrop-blur-md border border-primary/40 rounded-2xl shadow-2xl z-40 overflow-hidden flex flex-col animate-fade-in"
+						style="left: {popX}px; top: {popY}px;"
+						onmousedown={(e) => e.stopPropagation()}
+					>
+						<div class="p-2.5 border-b border-outline-variant/20 flex items-center gap-2 bg-surface-container">
+							<span class="material-symbols-outlined text-base text-primary">add_circle</span>
+							<input
+								bind:this={quickAddInputEl}
+								bind:value={quickAddSearch}
+								oninput={() => (quickAddIndex = 0)}
+								onkeydown={(e) => {
+									if (e.key === 'Escape') {
+										e.preventDefault();
+										quickAddTarget = null;
+									} else if (e.key === 'ArrowDown') {
+										e.preventDefault();
+										if (quickAddItems.length > 0) {
+											quickAddIndex = (quickAddIndex + 1) % quickAddItems.length;
+										}
+									} else if (e.key === 'ArrowUp') {
+										e.preventDefault();
+										if (quickAddItems.length > 0) {
+											quickAddIndex = (quickAddIndex - 1 + quickAddItems.length) % quickAddItems.length;
+										}
+									} else if (e.key === 'Enter') {
+										e.preventDefault();
+										const picked = quickAddItems[quickAddIndex] ?? quickAddItems[0];
+										if (picked) confirmQuickAdd(picked);
+									}
+								}}
+								placeholder="Search node to add..."
+								class="flex-1 bg-transparent text-xs text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none"
+							/>
+							<button
+								type="button"
+								class="text-on-surface-variant hover:text-on-surface text-xs px-1"
+								onclick={() => (quickAddTarget = null)}
+							>
+								✕
+							</button>
+						</div>
+
+						<div class="max-h-64 overflow-y-auto p-1.5 space-y-1">
+							{#if quickAddItems.length === 0}
+								<div class="px-3 py-4 text-center text-[11px] text-on-surface-variant">
+									No matching nodes
+								</div>
+							{:else}
+								{#each quickAddItems as item, idx (item.type)}
+									{@const visual = getNodeVisual(item.type)}
+									<button
+										type="button"
+										class="w-full text-left px-2.5 py-2 rounded-xl transition-colors flex items-start gap-2.5 {idx === quickAddIndex ? 'bg-primary/15 border border-primary/40' : 'hover:bg-surface-container-high border border-transparent'}"
+										onmouseenter={() => (quickAddIndex = idx)}
+										onclick={() => confirmQuickAdd(item)}
+									>
+										<span class="material-symbols-outlined text-base mt-0.5 {visual.badgeText}">{visual.icon}</span>
+										<div class="min-w-0 flex-1">
+											<div class="flex items-center justify-between gap-2">
+												<span class="text-xs font-bold text-on-surface truncate">{item.label}</span>
+												<span class="text-[9px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded {visual.badgeBg} {visual.badgeText}">
+													{item.category}
+												</span>
+											</div>
+											<div class="text-[10px] text-on-surface-variant truncate">{item.description}</div>
+										</div>
+									</button>
+								{/each}
+							{/if}
+						</div>
+					</div>
+				{/if}
 
 				<!-- Floating Navigation & Zoom Bar -->
 				<div class="absolute bottom-4 left-4 bg-surface-container-low/90 backdrop-blur border border-outline-variant/20 rounded-xl p-1.5 flex items-center space-x-2 text-xs shadow-xl z-20">
@@ -1777,6 +2394,15 @@
 					<div class="h-4 w-px bg-outline-variant/30"></div>
 
 					<button
+						class="flex items-center gap-1 px-2.5 py-1 bg-surface-container hover:bg-surface-container-high rounded-lg text-on-surface text-[11px] font-semibold"
+						onclick={() => openJsonModal('paste')}
+						title="Paste or Import Node JSON"
+					>
+						<span class="material-symbols-outlined text-sm">data_object</span>
+						<span>Paste JSON</span>
+					</button>
+
+					<button
 						class="flex items-center gap-1 px-2 py-1 bg-surface-container hover:bg-surface-container-high rounded-lg text-on-surface-variant hover:text-on-surface text-[11px]"
 						onclick={() => (showShortcutsModal = true)}
 						title="Keyboard Shortcuts (?)"
@@ -1794,10 +2420,165 @@
 							<span class="material-symbols-outlined text-primary text-lg">tune</span>
 							<h3 class="font-headline font-bold text-sm text-on-surface">Properties</h3>
 						</div>
-						<button class="text-on-surface-variant hover:text-on-surface text-base" onclick={() => (selectedNodeIds = new Set())}>✕</button>
+						<div class="flex items-center gap-1">
+							{#if selectedNode.type !== 'start'}
+								<button
+									type="button"
+									class="p-1 rounded-lg hover:bg-surface-container text-on-surface-variant hover:text-primary transition-colors"
+									title="Copy Node JSON (Ctrl+C)"
+									onclick={() => copySelectedNodes()}
+								>
+									<span class="material-symbols-outlined text-base">content_copy</span>
+								</button>
+							{/if}
+							<button
+								type="button"
+								class="p-1 rounded-lg hover:bg-surface-container text-on-surface-variant hover:text-secondary transition-colors"
+								title="View / Edit Node JSON"
+								onclick={() => openJsonModal('selection')}
+							>
+								<span class="material-symbols-outlined text-base">data_object</span>
+							</button>
+							<button
+								type="button"
+								class="p-1 rounded-lg hover:bg-surface-container text-on-surface-variant hover:text-on-surface text-base leading-none"
+								onclick={() => (selectedNodeIds = new Set())}
+							>
+								✕
+							</button>
+						</div>
 					</div>
 
 					<div class="space-y-4 text-xs">
+						{#snippet progressionPresetCard()}
+							<div class="rounded-2xl bg-surface-container border border-outline-variant/30 overflow-hidden">
+								<button
+									type="button"
+									class="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-surface-container-high/70 transition-colors"
+									onclick={() => (presetExpanded = !presetExpanded)}
+								>
+									<div class="flex items-center gap-2">
+										<span class="material-symbols-outlined text-base text-tertiary">trending_up</span>
+										<span class="font-bold text-on-surface text-xs">Quick Progression Rule</span>
+									</div>
+									<div class="flex items-center gap-1.5">
+										<span class="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-tertiary/15 text-tertiary">1-Click</span>
+										<span class="material-symbols-outlined text-sm text-on-surface-variant">{presetExpanded ? 'expand_less' : 'expand_more'}</span>
+									</div>
+								</button>
+
+								{#if presetExpanded}
+									<div class="p-3 pt-2 border-t border-outline-variant/20 space-y-3">
+										<div class="grid grid-cols-2 gap-1.5">
+											{#each [
+												{ id: 'linear', label: 'Linear' },
+												{ id: 'double', label: 'Double' },
+												{ id: 'gzclp', label: 'GZCLP' },
+												{ id: 'amrap', label: 'AMRAP' }
+											] as option (option.id)}
+												<button
+													type="button"
+													class="px-2 py-1.5 rounded-xl text-[11px] font-bold border transition-colors {presetKind === option.id ? 'bg-primary/20 border-primary text-primary' : 'bg-surface-container-high border-outline-variant/20 text-on-surface-variant hover:text-on-surface'}"
+													onclick={() => (presetKind = option.id as ProgressionPresetKind)}
+												>
+													{option.label}
+												</button>
+											{/each}
+										</div>
+
+										<div class="grid grid-cols-2 gap-2">
+											<div>
+												<span class="text-[10px] text-on-surface-variant block mb-1">Increment (kg)</span>
+												<input
+													type="number"
+													step="0.5"
+													bind:value={presetIncrement}
+													class="w-full bg-surface-container-high border border-outline-variant/30 rounded-lg px-2 py-1.5 text-on-surface font-semibold"
+												/>
+											</div>
+											<div>
+												<span class="text-[10px] text-on-surface-variant block mb-1">Max Load Cap (kg, 0=none)</span>
+												<input
+													type="number"
+													step="0.5"
+													bind:value={presetMaxLoad}
+													class="w-full bg-surface-container-high border border-outline-variant/30 rounded-lg px-2 py-1.5 text-on-surface"
+												/>
+											</div>
+										</div>
+
+										{#if presetKind === 'double'}
+											<div class="grid grid-cols-2 gap-2">
+												<div>
+													<span class="text-[10px] text-on-surface-variant block mb-1">Min Reps</span>
+													<input
+														type="number"
+														bind:value={presetMinReps}
+														class="w-full bg-surface-container-high border border-outline-variant/30 rounded-lg px-2 py-1.5 text-on-surface"
+													/>
+												</div>
+												<div>
+													<span class="text-[10px] text-on-surface-variant block mb-1">Max Reps</span>
+													<input
+														type="number"
+														bind:value={presetMaxReps}
+														class="w-full bg-surface-container-high border border-outline-variant/30 rounded-lg px-2 py-1.5 text-on-surface"
+													/>
+												</div>
+											</div>
+										{:else if presetKind === 'gzclp'}
+											<div>
+												<span class="text-[10px] text-on-surface-variant block mb-1">Stage Sequence on Fail</span>
+												<input
+													type="text"
+													bind:value={presetFailSequence}
+													class="w-full bg-surface-container-high border border-outline-variant/30 rounded-lg px-2 py-1.5 text-on-surface font-mono text-[11px]"
+													placeholder="3x5+ -> 5x3+ -> 6x2+"
+												/>
+											</div>
+										{:else if presetKind === 'amrap'}
+											<div>
+												<span class="text-[10px] text-on-surface-variant block mb-1">AMRAP Reps Threshold</span>
+												<input
+													type="number"
+													bind:value={presetAmrapThreshold}
+													class="w-full bg-surface-container-high border border-outline-variant/30 rounded-lg px-2 py-1.5 text-on-surface font-semibold"
+												/>
+											</div>
+										{/if}
+
+										<div class="text-[10px] text-on-surface-variant leading-relaxed">
+											{#if presetKind === 'linear'}
+												Creates <span class="text-warning font-semibold">ifFailed</span> → pass: <span class="text-success font-semibold">+{presetIncrement}kg</span> / fail: hold → <span class="text-secondary font-semibold">merge</span>{presetMaxLoad > 0 ? ' (+ cap milestone)' : ''}.
+											{:else if presetKind === 'double'}
+												Sets {presetMinReps}–{presetMaxReps} rep range &amp; wires <span class="text-warning font-semibold">ifFailed</span> → pass: <span class="text-success font-semibold">+{presetIncrement}kg</span> → <span class="text-secondary font-semibold">merge</span>.
+											{:else if presetKind === 'gzclp'}
+												Wires <span class="text-warning font-semibold">ifFailed</span> → pass: <span class="text-success font-semibold">+{presetIncrement}kg</span> / fail: <span class="text-tertiary font-semibold">changeStage</span> → <span class="text-secondary font-semibold">merge</span>.
+											{:else}
+												Wires <span class="text-warning font-semibold">ifCondition</span> (AMRAP ≥ {presetAmrapThreshold}) → <span class="text-success font-semibold">+{presetIncrement}kg</span> → <span class="text-secondary font-semibold">merge</span>.
+											{/if}
+										</div>
+
+										<label class="flex items-center gap-2 text-[11px] text-on-surface-variant cursor-pointer">
+											<input
+												type="checkbox"
+												bind:checked={presetReplaceDownstream}
+												class="rounded border-outline-variant/40 bg-surface-container-high text-primary focus:ring-primary"
+											/>
+											<span>Replace existing progression nodes</span>
+										</label>
+
+										<button
+											type="button"
+											class="w-full py-2 rounded-xl bg-primary text-on-primary font-bold text-xs hover:brightness-110 transition-all shadow-sm"
+											onclick={applyPresetToSelectedNode}
+										>
+											Apply Preset to Graph
+										</button>
+									</div>
+								{/if}
+							</div>
+						{/snippet}
 						<datalist id="graph-exercise-names">
 							{#each exerciseNameSuggestions as suggestion}
 								<option value={suggestion}></option>
@@ -1928,9 +2709,7 @@
 									<input type="number" bind:value={selectedNode.data.rest_seconds} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary" />
 								</div>
 							</div>
-							<div class="p-2.5 rounded-xl bg-surface-container border border-outline-variant/20 text-[11px] text-on-surface-variant">
-								Progression and load caps are configured by connecting <span class="text-warning font-semibold">Flow Control</span> and <span class="text-success font-semibold">Progression</span> nodes after this exercise.
-							</div>
+							{@render progressionPresetCard()}
 
 						{:else if selectedNode.type === 'exercise_timed'}
 							{@render exerciseSelector('Timed Exercise', 'exercise_name', 'exercise_slug', true)}
@@ -1990,9 +2769,7 @@
 									<input type="number" step="0.5" bind:value={selectedNode.data.start_load_b} placeholder="kg" title="Load B" class="w-full bg-surface-container-high border border-outline-variant/30 rounded-lg px-2 py-1 text-primary font-bold" />
 								</div>
 							</div>
-							<div class="p-2.5 rounded-xl bg-surface-container border border-outline-variant/20 text-[11px] text-on-surface-variant">
-								Progression and load caps are configured by connecting <span class="text-warning font-semibold">Flow Control</span> and <span class="text-success font-semibold">Progression</span> nodes after this superset.
-							</div>
+							{@render progressionPresetCard()}
 
 						{:else if selectedNode.type === 'ifCondition'}
 							<div>
@@ -2173,6 +2950,99 @@
 		<WorkoutPreview {workflowId} {graph} onOpenDemo={openExerciseDemo} />
 	{/if}
 
+	<!-- Node / Clipboard JSON Modal -->
+	{#if jsonModalOpen}
+		<!-- svelte-ignore a11y_click_events_have_key_events -->
+		<!-- svelte-ignore a11y_no_static_element_interactions -->
+		<div
+			class="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+			role="presentation"
+			onclick={(e) => {
+				if (e.target === e.currentTarget) jsonModalOpen = false;
+			}}
+		>
+			<div
+				role="dialog"
+				aria-modal="true"
+				class="w-full max-w-2xl bg-surface-container-low border border-outline-variant/30 rounded-3xl p-6 shadow-2xl space-y-4 animate-fade-in text-on-surface"
+			>
+				<div class="flex items-center justify-between pb-3 border-b border-outline-variant/20">
+					<div class="flex items-center gap-2.5">
+						<span class="material-symbols-outlined text-secondary text-2xl">data_object</span>
+						<div>
+							<h3 class="font-headline font-bold text-base">
+								{jsonModalMode === 'selection' ? 'Selection JSON Inspector' : 'Paste Node / Subgraph JSON'}
+							</h3>
+							<p class="text-xs text-on-surface-variant">
+								{jsonModalMode === 'selection'
+									? 'Inspect, copy, or edit JSON for the currently selected node(s).'
+									: 'Paste a RepEngine clipboard bundle or single node JSON to insert onto the canvas.'}
+							</p>
+						</div>
+					</div>
+					<button
+						type="button"
+						class="w-8 h-8 rounded-full bg-surface-container hover:bg-surface-container-high flex items-center justify-center text-on-surface-variant hover:text-on-surface transition-colors"
+						onclick={() => (jsonModalOpen = false)}
+					>
+						✕
+					</button>
+				</div>
+
+				<textarea
+					bind:value={jsonModalText}
+					rows="14"
+					spellcheck="false"
+					placeholder={`{\n  "kind": "repengine-graph-selection",\n  "nodes": [...]\n}`}
+					class="w-full bg-surface-container-highest border border-outline-variant/30 rounded-2xl p-3 font-mono text-xs text-on-surface focus:border-primary focus:outline-none"
+				></textarea>
+
+				{#if jsonModalError}
+					<div class="p-2.5 rounded-xl bg-error/15 border border-error/30 text-error text-xs">
+						{jsonModalError}
+					</div>
+				{/if}
+
+				<div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+					<button
+						type="button"
+						class="px-3.5 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high border border-outline-variant/30 text-xs font-semibold text-on-surface flex items-center gap-1.5"
+						onclick={async () => {
+							try {
+								await navigator.clipboard.writeText(jsonModalText);
+								showToast('Copied JSON to clipboard');
+							} catch {
+								showToast('Copy JSON failed — select text manually');
+							}
+						}}
+					>
+						<span class="material-symbols-outlined text-sm">content_copy</span>
+						<span>Copy JSON</span>
+					</button>
+
+					<div class="flex items-center gap-2">
+						{#if jsonModalMode === 'selection' && selectedNode}
+							<button
+								type="button"
+								class="px-3.5 py-2 rounded-xl bg-secondary/15 hover:bg-secondary/25 border border-secondary/30 text-secondary text-xs font-bold transition-colors"
+								onclick={applyJsonModalUpdateSelected}
+							>
+								Update Selected
+							</button>
+						{/if}
+						<button
+							type="button"
+							class="px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-bold hover:brightness-110 transition-all"
+							onclick={applyJsonModalPaste}
+						>
+							Paste as New
+						</button>
+					</div>
+				</div>
+			</div>
+		</div>
+	{/if}
+
 	<!-- Keyboard Shortcuts Help Modal -->
 	{#if showShortcutsModal}
 		<div
@@ -2244,15 +3114,19 @@
 					</div>
 
 					<div class="col-span-2 space-y-2 pt-2 border-t border-outline-variant/20">
-						<h4 class="text-[11px] font-bold text-tertiary uppercase tracking-wider">Editing</h4>
-						<div class="grid grid-cols-3 gap-2">
+						<h4 class="text-[11px] font-bold text-tertiary uppercase tracking-wider">Editing & Quick-Add</h4>
+						<div class="grid grid-cols-2 gap-2">
+							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
+								<span>Quick-Add Next Node</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-primary">Tab / /</span>
+							</div>
 							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
 								<span>Duplicate</span>
 								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-on-surface">Ctrl + D</span>
 							</div>
 							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
-								<span>Copy / Paste</span>
-								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-on-surface">Ctrl+C / Ctrl+V</span>
+								<span>Copy / Cut / Paste</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-on-surface">Ctrl+C / X / V</span>
 							</div>
 							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
 								<span>Delete</span>
