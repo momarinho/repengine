@@ -190,3 +190,86 @@ func (a *App) EvaluateGraphSession(c *fiber.Ctx) error {
 
 	return c.JSON(result)
 }
+
+type PreviewGraphRequest struct {
+	Graph *graphruntime.WorkflowGraph `json:"graph,omitempty"`
+	State *graphruntime.GraphState    `json:"state,omitempty"`
+	DayID string                      `json:"day_id,omitempty"`
+}
+
+// PreviewGraph handles POST /workflows/:id/graph/preview (dry-run resolution of saved or unsaved graph).
+func (a *App) PreviewGraph(c *fiber.Ctx) error {
+	ctx, cancel := withTimeout(c.UserContext())
+	defer cancel()
+
+	if a.graph == nil {
+		return apperrors.WriteAppError(c, apperrors.ErrInternal())
+	}
+
+	userID := c.Locals("user_id").(int)
+	workflowID, err := parseWorkflowID(c)
+	if err != nil {
+		return apperrors.WriteAppError(c, apperrors.ErrBadRequest(err.Error()))
+	}
+
+	var req PreviewGraphRequest
+	if len(c.Body()) > 0 {
+		if err := c.BodyParser(&req); err != nil {
+			return apperrors.WriteAppError(c, apperrors.ErrBadRequest("invalid json payload"))
+		}
+	}
+
+	result, serviceErr := a.graph.PreviewGraph(ctx, userID, workflowID, req.Graph, req.State, req.DayID)
+	if serviceErr != nil {
+		if errors.Is(serviceErr, graphruntime.ErrWorkflowNotFound) {
+			return apperrors.WriteAppError(c, apperrors.ErrWorkflowNotFound())
+		}
+		if errors.Is(serviceErr, graphruntime.ErrUnauthorized) {
+			return apperrors.WriteAppError(c, apperrors.ErrForbidden())
+		}
+		return apperrors.WriteAppError(c, apperrors.ErrBadRequest(serviceErr.Error()))
+	}
+
+	return c.JSON(result)
+}
+
+type SimulateGraphRequest struct {
+	Graph *graphruntime.WorkflowGraph      `json:"graph,omitempty"`
+	State *graphruntime.GraphState         `json:"state,omitempty"`
+	DayID string                           `json:"day_id,omitempty"`
+	Logs  []graphruntime.WorkoutSessionLog `json:"logs"`
+}
+
+// SimulateGraphSession handles POST /workflows/:id/graph/simulate (dry-run evaluation without persisting state).
+func (a *App) SimulateGraphSession(c *fiber.Ctx) error {
+	ctx, cancel := withTimeout(c.UserContext())
+	defer cancel()
+
+	if a.graph == nil {
+		return apperrors.WriteAppError(c, apperrors.ErrInternal())
+	}
+
+	userID := c.Locals("user_id").(int)
+	workflowID, err := parseWorkflowID(c)
+	if err != nil {
+		return apperrors.WriteAppError(c, apperrors.ErrBadRequest(err.Error()))
+	}
+
+	var req SimulateGraphRequest
+	if err := c.BodyParser(&req); err != nil {
+		return apperrors.WriteAppError(c, apperrors.ErrBadRequest("invalid json payload"))
+	}
+
+	result, serviceErr := a.graph.SimulateSession(ctx, userID, workflowID, req.Graph, req.State, req.DayID, req.Logs)
+	if serviceErr != nil {
+		if errors.Is(serviceErr, graphruntime.ErrWorkflowNotFound) {
+			return apperrors.WriteAppError(c, apperrors.ErrWorkflowNotFound())
+		}
+		if errors.Is(serviceErr, graphruntime.ErrUnauthorized) {
+			return apperrors.WriteAppError(c, apperrors.ErrForbidden())
+		}
+		return apperrors.WriteAppError(c, apperrors.ErrBadRequest(serviceErr.Error()))
+	}
+
+	return c.JSON(result)
+}

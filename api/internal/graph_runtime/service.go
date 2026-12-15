@@ -332,3 +332,151 @@ func (s *Service) EvaluateSession(ctx context.Context, userID, workflowID int, l
 
 	return result, nil
 }
+
+func (s *Service) ensureWorkflowAccess(ctx context.Context, userID, workflowID int) error {
+	var ownerID int
+	var isPublic bool
+	err := s.pool.QueryRow(ctx, `
+		SELECT user_id, is_public
+		FROM workflows
+		WHERE id = $1 AND deleted_at IS NULL
+	`, workflowID).Scan(&ownerID, &isPublic)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrWorkflowNotFound
+		}
+		return fmt.Errorf("query workflow access: %w", err)
+	}
+	if ownerID != userID && !isPublic {
+		return ErrUnauthorized
+	}
+	return nil
+}
+
+// ResolveAllDays resolves either a specific dayID or every dayBlock in the graph in order.
+func ResolveAllDays(graph *WorkflowGraph, state *GraphState, dayID string) ([]*ResolvedWorkoutDay, error) {
+	if err := ValidateGraph(graph); err != nil {
+		return nil, fmt.Errorf("invalid graph: %w", err)
+	}
+
+	if strings.TrimSpace(dayID) != "" {
+		day, err := ResolveDay(graph, state, dayID)
+		if err != nil {
+			return nil, err
+		}
+		return []*ResolvedWorkoutDay{day}, nil
+	}
+
+	days := make([]*ResolvedWorkoutDay, 0)
+	seen := make(map[string]bool)
+	for _, n := range graph.Nodes {
+		if n.Type != NodeDayBlock {
+			continue
+		}
+		dID := ToString(n.Data["day_id"])
+		if dID == "" {
+			dID = n.ID
+		}
+		if seen[dID] {
+			continue
+		}
+		seen[dID] = true
+		resolved, err := ResolveDay(graph, state, dID)
+		if err != nil {
+			return nil, err
+		}
+		days = append(days, resolved)
+	}
+	return days, nil
+}
+
+// PreviewGraph resolves workout days for a supplied (possibly unsaved) or saved graph without mutating DB state.
+func (s *Service) PreviewGraph(
+	ctx context.Context,
+	userID, workflowID int,
+	graph *WorkflowGraph,
+	state *GraphState,
+	dayID string,
+) (*PreviewGraphResult, error) {
+	if graph == nil {
+		var err error
+		graph, err = s.GetWorkflowGraph(ctx, userID, workflowID)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		if err := s.ensureWorkflowAccess(ctx, userID, workflowID); err != nil {
+			return nil, err
+		}
+	}
+
+	if state == nil {
+		var err error
+		state, err = s.GetGraphState(ctx, userID, workflowID)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	days, err := ResolveAllDays(graph, state, dayID)
+	if err != nil {
+		return nil, err
+	}
+
+	return &PreviewGraphResult{
+		State: state,
+		Days:  days,
+	}, nil
+}
+
+// SimulateSession runs post-workout progression in dry-run mode without persisting state to the database.
+func (s *Service) SimulateSession(
+	ctx context.Context,
+	userID, workflowID int,
+	graph *WorkflowGraph,
+	state *GraphState,
+	dayID string,
+	logs []WorkoutSessionLog,
+) (*SimulateSessionResult, error) {
+	if graph == nil {
+		var err error
+		graph, err = s.GetWorkflowGraph(ctx, userID, workflowID)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		if err := s.ensureWorkflowAccess(ctx, userID, workflowID); err != nil {
+			return nil, err
+		}
+	}
+
+	if state == nil {
+		var err error
+		state, err = s.GetGraphState(ctx, userID, workflowID)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	prevState := cloneGraphState(state)
+	simInputState := cloneGraphState(state)
+	if strings.TrimSpace(dayID) != "" {
+		simInputState.CurrentDayID = strings.TrimSpace(dayID)
+	}
+
+	evalResult, err := EvaluateSession(graph, simInputState, logs)
+	if err != nil {
+		return nil, err
+	}
+
+	nextDays, err := ResolveAllDays(graph, evalResult.NextState, "")
+	if err != nil {
+		return nil, err
+	}
+
+	return &SimulateSessionResult{
+		PreviousState: prevState,
+		Evaluation:    evalResult,
+		NextDays:      nextDays,
+	}, nil
+}

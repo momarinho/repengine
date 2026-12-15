@@ -156,6 +156,19 @@ type EvaluationResult struct {
 	Milestones  []string           `json:"milestones,omitempty"`
 }
 
+// PreviewGraphResult contains resolved workout days for an unsaved or saved graph without mutating state.
+type PreviewGraphResult struct {
+	State *GraphState           `json:"state"`
+	Days  []*ResolvedWorkoutDay `json:"days"`
+}
+
+// SimulateSessionResult contains a dry-run post-workout evaluation and the resulting next prescriptions.
+type SimulateSessionResult struct {
+	PreviousState *GraphState           `json:"previous_state"`
+	Evaluation    *EvaluationResult     `json:"evaluation"`
+	NextDays      []*ResolvedWorkoutDay `json:"next_days"`
+}
+
 // ScopedExerciseStateKey returns the day-isolated key for an exercise's progression state.
 func ScopedExerciseStateKey(dayID, exName string) string {
 	cleanDay := strings.TrimSpace(dayID)

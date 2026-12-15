@@ -20,6 +20,8 @@ type fakeGraphService struct {
 	saveGraphStateFunc   func(ctx context.Context, userID, workflowID int, state *graphruntime.GraphState) error
 	resolveDayFunc       func(ctx context.Context, userID, workflowID int, dayID string) (*graphruntime.ResolvedWorkoutDay, error)
 	evaluateSessionFunc  func(ctx context.Context, userID, workflowID int, logs []graphruntime.WorkoutSessionLog) (*graphruntime.EvaluationResult, error)
+	previewGraphFunc     func(ctx context.Context, userID, workflowID int, graph *graphruntime.WorkflowGraph, state *graphruntime.GraphState, dayID string) (*graphruntime.PreviewGraphResult, error)
+	simulateSessionFunc  func(ctx context.Context, userID, workflowID int, graph *graphruntime.WorkflowGraph, state *graphruntime.GraphState, dayID string, logs []graphruntime.WorkoutSessionLog) (*graphruntime.SimulateSessionResult, error)
 }
 
 func (f *fakeGraphService) GetWorkflowGraph(ctx context.Context, userID, workflowID int) (*graphruntime.WorkflowGraph, error) {
@@ -62,6 +64,20 @@ func (f *fakeGraphService) EvaluateSession(ctx context.Context, userID, workflow
 		panic("unexpected call to EvaluateSession")
 	}
 	return f.evaluateSessionFunc(ctx, userID, workflowID, logs)
+}
+
+func (f *fakeGraphService) PreviewGraph(ctx context.Context, userID, workflowID int, graph *graphruntime.WorkflowGraph, state *graphruntime.GraphState, dayID string) (*graphruntime.PreviewGraphResult, error) {
+	if f.previewGraphFunc == nil {
+		panic("unexpected call to PreviewGraph")
+	}
+	return f.previewGraphFunc(ctx, userID, workflowID, graph, state, dayID)
+}
+
+func (f *fakeGraphService) SimulateSession(ctx context.Context, userID, workflowID int, graph *graphruntime.WorkflowGraph, state *graphruntime.GraphState, dayID string, logs []graphruntime.WorkoutSessionLog) (*graphruntime.SimulateSessionResult, error) {
+	if f.simulateSessionFunc == nil {
+		panic("unexpected call to SimulateSession")
+	}
+	return f.simulateSessionFunc(ctx, userID, workflowID, graph, state, dayID, logs)
 }
 
 func TestGetWorkflowGraph_Handler(t *testing.T) {
@@ -465,5 +481,68 @@ func TestCompleteWorkoutSession_EvaluatesMobileLogsWithBlockClientID(t *testing.
 	}
 	if loadsByName["Barbell Squat"] != 105.0 {
 		t.Fatalf("expected Barbell Squat load 105.0, got %v", loadsByName["Barbell Squat"])
+	}
+}
+
+func TestPreviewAndSimulateGraph_Handlers(t *testing.T) {
+	h := NewApp(Dependencies{
+		Graph: &fakeGraphService{
+			previewGraphFunc: func(ctx context.Context, userID, workflowID int, graph *graphruntime.WorkflowGraph, state *graphruntime.GraphState, dayID string) (*graphruntime.PreviewGraphResult, error) {
+				if userID != 42 || workflowID != 99 || graph == nil || graph.Name != "Unsaved Graph" {
+					t.Fatalf("unexpected preview args: user=%d wf=%d graph=%+v", userID, workflowID, graph)
+				}
+				return &graphruntime.PreviewGraphResult{
+					State: &graphruntime.GraphState{CurrentDayID: "day_1"},
+					Days: []*graphruntime.ResolvedWorkoutDay{
+						{DayID: "day_1", DayName: "Day 1", Items: []graphruntime.ResolvedWorkoutItem{}},
+					},
+				}, nil
+			},
+			simulateSessionFunc: func(ctx context.Context, userID, workflowID int, graph *graphruntime.WorkflowGraph, state *graphruntime.GraphState, dayID string, logs []graphruntime.WorkoutSessionLog) (*graphruntime.SimulateSessionResult, error) {
+				if userID != 42 || workflowID != 99 || dayID != "day_1" || len(logs) != 1 {
+					t.Fatalf("unexpected simulate args: user=%d wf=%d day=%s logs=%d", userID, workflowID, dayID, len(logs))
+				}
+				return &graphruntime.SimulateSessionResult{
+					PreviousState: &graphruntime.GraphState{CurrentDayID: "day_1"},
+					Evaluation: &graphruntime.EvaluationResult{
+						NextState: &graphruntime.GraphState{CurrentDayID: "day_2"},
+						Transitions: []graphruntime.TransitionRecord{
+							{NodeID: "adj_1", NodeType: "adjustWeight", Action: "adjustWeight", Rationale: "Squat +2.5kg"},
+						},
+					},
+					NextDays: []*graphruntime.ResolvedWorkoutDay{
+						{DayID: "day_2", DayName: "Day 2", Items: []graphruntime.ResolvedWorkoutItem{}},
+					},
+				}, nil
+			},
+		},
+	})
+
+	app := fiber.New()
+	app.Use(func(c *fiber.Ctx) error {
+		c.Locals("user_id", 42)
+		return c.Next()
+	})
+	app.Post("/workflows/:id/graph/preview", h.PreviewGraph)
+	app.Post("/workflows/:id/graph/simulate", h.SimulateGraphSession)
+
+	previewReq := httptest.NewRequest("POST", "/workflows/99/graph/preview", bytes.NewBufferString(`{"graph":{"version":"2.0","name":"Unsaved Graph","nodes":[{"id":"start","type":"start","data":{}}],"edges":[]}}`))
+	previewReq.Header.Set("Content-Type", "application/json")
+	previewResp, err := app.Test(previewReq)
+	if err != nil {
+		t.Fatalf("preview app.Test error: %v", err)
+	}
+	if previewResp.StatusCode != fiber.StatusOK {
+		t.Fatalf("expected 200 for preview, got %d", previewResp.StatusCode)
+	}
+
+	simReq := httptest.NewRequest("POST", "/workflows/99/graph/simulate", bytes.NewBufferString(`{"day_id":"day_1","logs":[{"exercise_name":"Squat","sets_completed":3,"actual_load":100,"failed":false}]}`))
+	simReq.Header.Set("Content-Type", "application/json")
+	simResp, err := app.Test(simReq)
+	if err != nil {
+		t.Fatalf("simulate app.Test error: %v", err)
+	}
+	if simResp.StatusCode != fiber.StatusOK {
+		t.Fatalf("expected 200 for simulate, got %d", simResp.StatusCode)
 	}
 }

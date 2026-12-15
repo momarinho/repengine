@@ -4,8 +4,6 @@
 		type WorkflowGraph,
 		type GraphNode,
 		type GraphEdge,
-		type ResolvedWorkoutDay,
-		type EvaluationResult,
 		NODE_CATALOG
 	} from './types';
 	import { autoLayoutGraph, clonePlain, getEstimatedNodeHeight } from './autoLayout';
@@ -17,6 +15,7 @@
 		resolveExerciseSelectValue
 	} from './exercises';
 	import ExerciseDemoModal from '$lib/components/ExerciseDemoModal.svelte';
+	import WorkoutPreview from './WorkoutPreview.svelte';
 
 	interface Props {
 		workflowId: number;
@@ -62,7 +61,7 @@
 		return Array.from(seen);
 	});
 
-	let activeTab = $state<'studio' | 'simulator'>('studio');
+	let activeTab = $state<'studio' | 'preview'>('studio');
 	let isSaving = $state(false);
 	let saveMessage = $state<string | null>(null);
 
@@ -107,15 +106,6 @@
 	let connectMouseY = $state(0);
 	let connectOriginClientX = 0;
 	let connectOriginClientY = 0;
-
-	// Simulator state
-	let simDayId = $state('day_1');
-	let simResolvedDay = $state<ResolvedWorkoutDay | null>(null);
-	let simIsLoading = $state(false);
-	let simFailed = $state(false);
-	let simRPE = $state(8.0);
-	let simAMRAP = $state(5);
-	let simEvalResult = $state<EvaluationResult | null>(null);
 
 	function getNodeWidth(node: GraphNode): number {
 		switch (node.type) {
@@ -1119,56 +1109,6 @@
 			isSaving = false;
 		}
 	}
-
-	// Simulator actions
-	async function runSimResolveDay() {
-		simIsLoading = true;
-		simEvalResult = null;
-		try {
-			const res = await fetch(`/api/workflows/${workflowId}/graph/resolve-day?day_id=${simDayId}`);
-			if (res.ok) {
-				simResolvedDay = await res.json();
-			} else {
-				const err = await res.json();
-				alert(err.message || 'Error resolving workout day');
-			}
-		} finally {
-			simIsLoading = false;
-		}
-	}
-
-	async function runSimEvaluate() {
-		if (!simResolvedDay) return;
-		simIsLoading = true;
-		try {
-			const logs = simResolvedDay.items
-				.filter((it) => it.type === 'exercise' || it.type === 'superset')
-				.map((it) => ({
-					exercise_name: it.exercise_name || it.exercise_a_name || 'Exercise',
-					exercise_node_id: it.node_id,
-					actual_load: it.target_load || it.target_load_a || 60,
-					sets_completed: simFailed ? Math.max(1, (it.sets || 3) - 1) : (it.sets || 3),
-					failed: simFailed,
-					rpe: simRPE,
-					amrap_reps: simAMRAP
-				}));
-
-			const res = await fetch(`/api/workflows/${workflowId}/graph/evaluate-session`, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ logs })
-			});
-
-			if (res.ok) {
-				simEvalResult = await res.json();
-			} else {
-				const err = await res.json();
-				alert(err.message || 'Failed to evaluate workout session');
-			}
-		} finally {
-			simIsLoading = false;
-		}
-	}
 </script>
 
 <div class="flex flex-col h-[calc(100vh-70px)] bg-surface text-on-surface select-none font-body">
@@ -1234,14 +1174,11 @@
 					Canvas
 				</button>
 				<button
-					class="px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 {activeTab === 'simulator' ? 'bg-surface-container-highest text-on-surface shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}"
-					onclick={() => {
-						activeTab = 'simulator';
-						runSimResolveDay();
-					}}
+					class="px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 {activeTab === 'preview' ? 'bg-surface-container-highest text-on-surface shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}"
+					onclick={() => (activeTab = 'preview')}
 				>
-					<span class="material-symbols-outlined text-base">play_circle</span>
-					Simulator
+					<span class="material-symbols-outlined text-base">visibility</span>
+					Preview
 				</button>
 			</div>
 
@@ -2233,115 +2170,7 @@
 			{/if}
 		</div>
 	{:else}
-		<!-- Simulator Tab -->
-		<div class="flex-1 p-6 overflow-y-auto max-w-5xl mx-auto w-full space-y-6">
-			<div class="bg-surface-container-low rounded-3xl p-6 border border-outline-variant/20 shadow-md">
-				<div class="flex items-center justify-between mb-4">
-					<div>
-						<h3 class="font-headline font-bold text-lg text-on-surface">Execution Simulator</h3>
-						<p class="text-xs text-on-surface-variant">Simulate workout day linearized player resolution and post-session state changes</p>
-					</div>
-
-					<div class="flex items-center gap-3">
-						<select bind:value={simDayId} class="bg-surface-container border border-outline-variant/30 rounded-xl px-3 py-1.5 text-xs text-on-surface focus:border-primary">
-							{#each graph.nodes.filter((n) => n.type === 'dayBlock') as d}
-								<option value={d.data?.day_id || d.id}>{d.data?.name || d.id}</option>
-							{/each}
-						</select>
-
-						<button
-							class="px-4 py-2 rounded-xl bg-primary text-on-primary font-bold text-xs hover:brightness-110 active:scale-95 transition-all flex items-center gap-1.5 shadow"
-							onclick={runSimResolveDay}
-							disabled={simIsLoading}
-						>
-							<span class="material-symbols-outlined text-base">refresh</span>
-							Resolve Day
-						</button>
-					</div>
-				</div>
-
-				{#if simResolvedDay}
-					<div class="mt-4 p-4 rounded-2xl bg-surface-container border border-outline-variant/20 space-y-3">
-						<div class="flex items-center justify-between border-b border-outline-variant/20 pb-2">
-							<span class="text-xs font-bold text-primary uppercase tracking-wider">{simResolvedDay.day_name}</span>
-							<span class="text-[11px] text-on-surface-variant">{simResolvedDay.items?.length || 0} items resolved</span>
-						</div>
-
-						<div class="space-y-2">
-							{#each simResolvedDay.items as item, idx}
-								<div class="p-3 rounded-xl bg-surface-container-high border border-outline-variant/15 flex items-center justify-between text-xs">
-									<div class="flex items-center gap-2.5">
-										<span class="w-5 h-5 rounded-full bg-surface-container-highest text-on-surface-variant flex items-center justify-center text-[10px] font-bold">
-											{idx + 1}
-										</span>
-										<div>
-											<div class="font-bold text-on-surface">
-												{item.exercise_name || item.exercise_a_name || 'Exercise'}
-												{#if item.type === 'superset'}
-													<span class="text-primary font-normal"> + {item.exercise_b_name} (Superset)</span>
-												{/if}
-											</div>
-											<div class="text-[11px] text-on-surface-variant font-mono">
-												{item.sets} sets × {(item as any).reps || item.target_reps || item.reps_a || '5'} reps
-											</div>
-										</div>
-									</div>
-
-									<div class="text-right">
-										<div class="font-bold text-primary font-mono">{item.target_load || item.target_load_a || 0} kg</div>
-										{#if item.warmup_sets && item.warmup_sets.length > 0}
-											<div class="text-[10px] text-warning">+{item.warmup_sets.length} warmups</div>
-										{/if}
-									</div>
-								</div>
-							{/each}
-						</div>
-					</div>
-
-					<!-- Post Workout Simulation Controls -->
-					<div class="mt-6 pt-6 border-t border-outline-variant/20 space-y-4">
-						<h4 class="font-headline font-bold text-sm text-on-surface">Test Post-Workout Evaluation</h4>
-						<div class="grid grid-cols-3 gap-4">
-							<label class="flex items-center gap-2 text-xs text-on-surface p-3 bg-surface-container rounded-xl border border-outline-variant/20 cursor-pointer">
-								<input type="checkbox" bind:checked={simFailed} class="rounded text-error focus:ring-error" />
-								<span>Failed Target Sets/Reps</span>
-							</label>
-
-							<div class="p-3 bg-surface-container rounded-xl border border-outline-variant/20 space-y-1">
-								<div class="text-[10px] text-on-surface-variant font-medium">Logged RPE ({simRPE})</div>
-								<input type="range" min="6" max="10" step="0.5" bind:value={simRPE} class="w-full accent-primary" />
-							</div>
-
-							<div class="p-3 bg-surface-container rounded-xl border border-outline-variant/20 space-y-1">
-								<div class="text-[10px] text-on-surface-variant font-medium">AMRAP Reps ({simAMRAP})</div>
-								<input type="number" min="0" max="25" bind:value={simAMRAP} class="w-full bg-surface-container-high border border-outline-variant/30 rounded-lg px-2 py-1 text-xs text-on-surface" />
-							</div>
-						</div>
-
-						<button
-							class="w-full py-2.5 rounded-xl bg-tertiary text-on-tertiary font-bold text-xs hover:brightness-110 active:scale-98 transition-all flex items-center justify-center gap-2 shadow"
-							onclick={runSimEvaluate}
-							disabled={simIsLoading}
-						>
-							<span class="material-symbols-outlined text-base">rule</span>
-							Evaluate Session & Apply Progression Rules
-						</button>
-
-						{#if simEvalResult}
-							<div class="p-4 rounded-2xl bg-surface-container border border-tertiary/30 space-y-2 animate-fade-in text-xs">
-								<div class="font-bold text-tertiary flex items-center gap-1.5">
-									<span class="material-symbols-outlined text-sm">check_circle</span>
-									State Transitions Applied:
-								</div>
-								<div class="font-mono text-[11px] bg-surface-container-highest p-3 rounded-xl overflow-x-auto text-on-surface">
-									<pre>{JSON.stringify(simEvalResult, null, 2)}</pre>
-								</div>
-							</div>
-						{/if}
-					</div>
-				{/if}
-			</div>
-		</div>
+		<WorkoutPreview {workflowId} {graph} onOpenDemo={openExerciseDemo} />
 	{/if}
 
 	<!-- Keyboard Shortcuts Help Modal -->

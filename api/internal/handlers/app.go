@@ -69,6 +69,8 @@ type graphService interface {
 	SaveGraphState(ctx context.Context, userID, workflowID int, state *graphruntime.GraphState) error
 	ResolveDay(ctx context.Context, userID, workflowID int, dayID string) (*graphruntime.ResolvedWorkoutDay, error)
 	EvaluateSession(ctx context.Context, userID, workflowID int, logs []graphruntime.WorkoutSessionLog) (*graphruntime.EvaluationResult, error)
+	PreviewGraph(ctx context.Context, userID, workflowID int, graph *graphruntime.WorkflowGraph, state *graphruntime.GraphState, dayID string) (*graphruntime.PreviewGraphResult, error)
+	SimulateSession(ctx context.Context, userID, workflowID int, graph *graphruntime.WorkflowGraph, state *graphruntime.GraphState, dayID string, logs []graphruntime.WorkoutSessionLog) (*graphruntime.SimulateSessionResult, error)
 }
 
 type Dependencies struct {

@@ -78,6 +78,7 @@ export interface ResolvedWorkoutItem {
 	node_id: string;
 	type: 'exercise' | 'superset' | 'exercise_timed' | 'rest';
 	exercise_name?: string;
+	exercise_slug?: string;
 	target_load?: number;
 	load_unit?: string;
 	sets?: number;
@@ -94,7 +95,9 @@ export interface ResolvedWorkoutItem {
 
 	// Superset fields
 	exercise_a_name?: string;
+	exercise_a_slug?: string;
 	exercise_b_name?: string;
+	exercise_b_slug?: string;
 	target_load_a?: number;
 	target_load_b?: number;
 	load_unit_a?: string;
@@ -146,6 +149,17 @@ export interface EvaluationResult {
 	next_state: GraphState;
 	transitions: TransitionRecord[];
 	milestones?: string[];
+}
+
+export interface GraphPreviewResponse {
+	state: GraphState;
+	days: ResolvedWorkoutDay[];
+}
+
+export interface GraphSimulateResponse {
+	previous_state: GraphState;
+	evaluation: EvaluationResult;
+	next_days: ResolvedWorkoutDay[];
 }
 
 export const NODE_CATALOG: NodeMeta[] = [

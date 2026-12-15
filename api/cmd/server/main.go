@@ -196,6 +196,8 @@ func main() {
 	workflows.Put("/:id/graph/state", h.SaveGraphState)
 	workflows.Get("/:id/graph/resolve-day", h.ResolveGraphDay)
 	workflows.Post("/:id/graph/evaluate-session", h.EvaluateGraphSession)
+	workflows.Post("/:id/graph/preview", h.PreviewGraph)
+	workflows.Post("/:id/graph/simulate", h.SimulateGraphSession)
 
 	templates := app.Group("/templates", requireAuth)
 	templates.Get("/", h.ListTemplates)

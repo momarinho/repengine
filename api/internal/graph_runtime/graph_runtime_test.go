@@ -1205,3 +1205,25 @@ func TestGzclpHomeGymGraph_ValidationResolutionAndDayIsolation(t *testing.T) {
 		t.Fatalf("expected Day 3 T2 Squat to stay isolated at 30.0 kg, got %.1f", resD3.Items[2].TargetLoad)
 	}
 }
+
+func TestResolveAllDays_MultiDayGraph(t *testing.T) {
+	graph := GzclpHomeGymGraph()
+	days, err := ResolveAllDays(graph, nil, "")
+	if err != nil {
+		t.Fatalf("ResolveAllDays failed: %v", err)
+	}
+	if len(days) != 4 {
+		t.Fatalf("expected 4 resolved days, got %d", len(days))
+	}
+	if days[0].DayID != "day_1" || days[3].DayID != "day_4" {
+		t.Fatalf("unexpected day order: first=%s last=%s", days[0].DayID, days[3].DayID)
+	}
+
+	single, err := ResolveAllDays(graph, nil, "day_2")
+	if err != nil {
+		t.Fatalf("ResolveAllDays(day_2) failed: %v", err)
+	}
+	if len(single) != 1 || single[0].DayID != "day_2" {
+		t.Fatalf("expected only day_2, got %+v", single)
+	}
+}
