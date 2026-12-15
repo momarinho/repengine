@@ -154,8 +154,16 @@
 
 	let quickAddTarget = $state<QuickAddTarget | null>(null);
 	let quickAddSearch = $state('');
+	let quickAddCategory = $state<'all' | 'structural' | 'flow' | 'progression'>('all');
 	let quickAddIndex = $state(0);
 	let quickAddInputEl = $state<HTMLInputElement | null>(null);
+	let quickAddListEl = $state<HTMLDivElement | null>(null);
+	let quickAddDragOffset = $state({ x: 0, y: 0 });
+	let isDraggingQuickAdd = false;
+	let quickAddDragStartX = 0;
+	let quickAddDragStartY = 0;
+	let quickAddDragOriginX = 0;
+	let quickAddDragOriginY = 0;
 
 	let hoveredEdgeId = $state<string | null>(null);
 	let hoverClearTimer: ReturnType<typeof setTimeout> | null = null;
@@ -706,6 +714,10 @@
 	}
 
 	function handleWheel(e: WheelEvent) {
+		const targetEl = e.target as HTMLElement | null;
+		if (targetEl?.closest('.quick-add-popover')) {
+			return;
+		}
 		e.preventDefault();
 		if (!canvasElement) return;
 
@@ -911,19 +923,56 @@
 		const targetMode = quickAddTarget?.mode;
 		return NODE_CATALOG.filter((item) => {
 			if (targetMode === 'edge' && item.type === 'dayBlock') return false;
+			if (quickAddCategory !== 'all' && item.category !== quickAddCategory) return false;
 			if (!q) return true;
 			return (
 				item.label.toLowerCase().includes(q) ||
 				item.description.toLowerCase().includes(q) ||
-				item.type.toLowerCase().includes(q)
+				item.type.toLowerCase().includes(q) ||
+				item.category.toLowerCase().includes(q)
 			);
 		});
 	});
 
+	function scrollQuickAddOptionIntoView(idx: number) {
+		requestAnimationFrame(() => {
+			const el = quickAddListEl?.querySelector<HTMLElement>(`[data-qa-index="${idx}"]`);
+			el?.scrollIntoView({ block: 'nearest' });
+		});
+	}
+
+	function startQuickAddDrag(e: MouseEvent) {
+		if ((e.target as HTMLElement).closest('button, input')) return;
+		e.stopPropagation();
+		e.preventDefault();
+		isDraggingQuickAdd = true;
+		quickAddDragStartX = e.clientX;
+		quickAddDragStartY = e.clientY;
+		quickAddDragOriginX = quickAddDragOffset.x;
+		quickAddDragOriginY = quickAddDragOffset.y;
+
+		const onMove = (moveEvent: MouseEvent) => {
+			if (!isDraggingQuickAdd) return;
+			quickAddDragOffset = {
+				x: quickAddDragOriginX + (moveEvent.clientX - quickAddDragStartX),
+				y: quickAddDragOriginY + (moveEvent.clientY - quickAddDragStartY)
+			};
+		};
+		const onUp = () => {
+			isDraggingQuickAdd = false;
+			window.removeEventListener('mousemove', onMove);
+			window.removeEventListener('mouseup', onUp);
+		};
+		window.addEventListener('mousemove', onMove);
+		window.addEventListener('mouseup', onUp);
+	}
+
 	function openQuickAdd(target: QuickAddTarget) {
 		quickAddTarget = target;
 		quickAddSearch = '';
+		quickAddCategory = 'all';
 		quickAddIndex = 0;
+		quickAddDragOffset = { x: 0, y: 0 };
 		requestAnimationFrame(() => quickAddInputEl?.focus());
 	}
 
@@ -2283,20 +2332,52 @@
 
 				<!-- Quick-Add (+) Searchable Popover -->
 				{#if quickAddTarget}
+					{@const popWidth = 320}
+					{@const popMaxHeight = 390}
 					{@const rawScreenX = panX + quickAddTarget.graphX * zoom}
 					{@const rawScreenY = panY + quickAddTarget.graphY * zoom}
-					{@const maxW = canvasElement ? canvasElement.clientWidth - 296 : rawScreenX}
-					{@const maxH = canvasElement ? canvasElement.clientHeight - 340 : rawScreenY}
-					{@const popX = Math.max(16, Math.min(rawScreenX, maxW))}
-					{@const popY = Math.max(16, Math.min(rawScreenY, maxH))}
+					{@const cWidth = canvasElement ? canvasElement.clientWidth : 1000}
+					{@const cHeight = canvasElement ? canvasElement.clientHeight : 700}
+					{@const preferredY = rawScreenY + popMaxHeight > cHeight - 16 && rawScreenY - popMaxHeight > 16 ? rawScreenY - popMaxHeight - 12 : rawScreenY}
+					{@const popX = Math.max(12, Math.min(rawScreenX + quickAddDragOffset.x, cWidth - popWidth - 12))}
+					{@const popY = Math.max(12, Math.min(preferredY + quickAddDragOffset.y, cHeight - 120))}
 					<!-- svelte-ignore a11y_no_static_element_interactions -->
 					<div
-						class="quick-add-popover absolute w-72 bg-surface-container-low/95 backdrop-blur-md border border-primary/40 rounded-2xl shadow-2xl z-40 overflow-hidden flex flex-col animate-fade-in"
-						style="left: {popX}px; top: {popY}px;"
+						class="quick-add-popover absolute w-80 bg-surface-container-low/98 backdrop-blur-md border border-primary/40 rounded-2xl shadow-2xl z-40 overflow-hidden flex flex-col animate-fade-in"
+						style="left: {popX}px; top: {popY}px; max-height: {Math.min(popMaxHeight, cHeight - 24)}px;"
 						onmousedown={(e) => e.stopPropagation()}
+						onwheel={(e) => e.stopPropagation()}
 					>
-						<div class="p-2.5 border-b border-outline-variant/20 flex items-center gap-2 bg-surface-container">
-							<span class="material-symbols-outlined text-base text-primary">add_circle</span>
+						<!-- Draggable Header Bar -->
+						<div
+							class="px-3 py-2 border-b border-outline-variant/20 bg-surface-container-high/70 flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing select-none"
+							onmousedown={startQuickAddDrag}
+							title="Drag to move popover"
+						>
+							<div class="flex items-center gap-1.5 text-[11px] font-bold text-on-surface">
+								<span class="material-symbols-outlined text-sm text-on-surface-variant">drag_indicator</span>
+								<span class="material-symbols-outlined text-sm text-primary">add_circle</span>
+								<span>
+									{quickAddTarget.mode === 'edge'
+										? 'Insert Node on Connection'
+										: quickAddTarget.mode === 'port'
+											? 'Quick-Add Next Node'
+											: 'Add Node to Canvas'}
+								</span>
+							</div>
+							<button
+								type="button"
+								class="w-5 h-5 rounded-md hover:bg-surface-container-highest text-on-surface-variant hover:text-on-surface flex items-center justify-center text-xs"
+								onclick={() => (quickAddTarget = null)}
+								title="Close (Esc)"
+							>
+								✕
+							</button>
+						</div>
+
+						<!-- Search Bar -->
+						<div class="px-2.5 py-2 border-b border-outline-variant/15 flex items-center gap-2 bg-surface-container">
+							<span class="material-symbols-outlined text-base text-on-surface-variant">search</span>
 							<input
 								bind:this={quickAddInputEl}
 								bind:value={quickAddSearch}
@@ -2309,11 +2390,13 @@
 										e.preventDefault();
 										if (quickAddItems.length > 0) {
 											quickAddIndex = (quickAddIndex + 1) % quickAddItems.length;
+											scrollQuickAddOptionIntoView(quickAddIndex);
 										}
 									} else if (e.key === 'ArrowUp') {
 										e.preventDefault();
 										if (quickAddItems.length > 0) {
 											quickAddIndex = (quickAddIndex - 1 + quickAddItems.length) % quickAddItems.length;
+											scrollQuickAddOptionIntoView(quickAddIndex);
 										}
 									} else if (e.key === 'Enter') {
 										e.preventDefault();
@@ -2321,21 +2404,56 @@
 										if (picked) confirmQuickAdd(picked);
 									}
 								}}
-								placeholder="Search node to add..."
+								placeholder="Type exercise, rest, condition..."
 								class="flex-1 bg-transparent text-xs text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none"
 							/>
-							<button
-								type="button"
-								class="text-on-surface-variant hover:text-on-surface text-xs px-1"
-								onclick={() => (quickAddTarget = null)}
-							>
-								✕
-							</button>
+							{#if quickAddSearch}
+								<button
+									type="button"
+									class="text-[10px] text-on-surface-variant hover:text-on-surface px-1"
+									onclick={() => {
+										quickAddSearch = '';
+										quickAddIndex = 0;
+										quickAddInputEl?.focus();
+									}}
+									title="Clear search"
+								>
+									Clear
+								</button>
+							{/if}
 						</div>
 
-						<div class="max-h-64 overflow-y-auto p-1.5 space-y-1">
+						<!-- Category Filter Pills -->
+						<div class="px-2 py-1.5 border-b border-outline-variant/15 flex items-center gap-1 bg-surface-container/60">
+							{#each [
+								{ id: 'all', label: 'All' },
+								{ id: 'structural', label: 'Structure' },
+								{ id: 'flow', label: 'Flow' },
+								{ id: 'progression', label: 'Progression' }
+							] as tab (tab.id)}
+								<button
+									type="button"
+									class="px-2 py-1 rounded-lg text-[10px] font-bold transition-colors {quickAddCategory === tab.id ? 'bg-primary/20 text-primary border border-primary/40' : 'text-on-surface-variant hover:bg-surface-container-high border border-transparent'}"
+									onclick={() => {
+										quickAddCategory = tab.id as typeof quickAddCategory;
+										quickAddIndex = 0;
+										quickAddListEl?.scrollTo({ top: 0 });
+										quickAddInputEl?.focus();
+									}}
+								>
+									{tab.label}
+								</button>
+							{/each}
+						</div>
+
+						<!-- Scrollable Items List -->
+						<div
+							bind:this={quickAddListEl}
+							class="flex-1 min-h-0 max-h-60 overflow-y-auto overscroll-contain p-1.5 space-y-1"
+							onwheel={(e) => e.stopPropagation()}
+						>
 							{#if quickAddItems.length === 0}
-								<div class="px-3 py-4 text-center text-[11px] text-on-surface-variant">
+								<div class="px-3 py-6 text-center text-[11px] text-on-surface-variant">
 									No matching nodes
 								</div>
 							{:else}
@@ -2343,23 +2461,30 @@
 									{@const visual = getNodeVisual(item.type)}
 									<button
 										type="button"
+										data-qa-index={idx}
 										class="w-full text-left px-2.5 py-2 rounded-xl transition-colors flex items-start gap-2.5 {idx === quickAddIndex ? 'bg-primary/15 border border-primary/40' : 'hover:bg-surface-container-high border border-transparent'}"
 										onmouseenter={() => (quickAddIndex = idx)}
 										onclick={() => confirmQuickAdd(item)}
 									>
-										<span class="material-symbols-outlined text-base mt-0.5 {visual.badgeText}">{visual.icon}</span>
+										<span class="material-symbols-outlined text-base mt-0.5 shrink-0 {visual.badgeText}">{visual.icon}</span>
 										<div class="min-w-0 flex-1">
 											<div class="flex items-center justify-between gap-2">
 												<span class="text-xs font-bold text-on-surface truncate">{item.label}</span>
-												<span class="text-[9px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded {visual.badgeBg} {visual.badgeText}">
+												<span class="text-[9px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded shrink-0 {visual.badgeBg} {visual.badgeText}">
 													{item.category}
 												</span>
 											</div>
-											<div class="text-[10px] text-on-surface-variant truncate">{item.description}</div>
+											<div class="text-[10px] text-on-surface-variant line-clamp-1">{item.description}</div>
 										</div>
 									</button>
 								{/each}
 							{/if}
+						</div>
+
+						<!-- Footer Shortcut Hints -->
+						<div class="px-3 py-1.5 border-t border-outline-variant/15 bg-surface-container/80 flex items-center justify-between text-[10px] text-on-surface-variant">
+							<span>↑↓ Navigate • ↵ Add</span>
+							<span>{quickAddItems.length} nodes</span>
 						</div>
 					</div>
 				{/if}
