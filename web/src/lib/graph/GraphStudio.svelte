@@ -714,11 +714,15 @@
 	}
 
 	function handleWheel(e: WheelEvent) {
-		const targetEl = e.target as HTMLElement | null;
+		const rawTarget = e.target as Node | null;
+		const targetEl = rawTarget instanceof Element ? rawTarget : rawTarget?.parentElement ?? null;
 		if (targetEl?.closest('.quick-add-popover')) {
 			return;
 		}
 		e.preventDefault();
+		if (quickAddTarget || jsonModalOpen || showShortcutsModal || demoModalState.open) {
+			return;
+		}
 		if (!canvasElement) return;
 
 		const rect = canvasElement.getBoundingClientRect();
@@ -1776,102 +1780,30 @@
 				</div>
 			</aside>
 
-			<!-- Canvas Workspace with RepEngine Surface Pattern -->
-			<!-- svelte-ignore a11y_no_static_element_interactions -->
-			<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-			<main
-				bind:this={canvasElement}
-				class="flex-1 h-full bg-background relative overflow-hidden {isSpacePressed ? 'cursor-grab active:cursor-grabbing' : isPanning ? 'cursor-grabbing' : 'cursor-default'}"
-				onmousedown={handleCanvasMouseDown}
-				onmousemove={handleCanvasMouseMove}
-				onmouseup={handleCanvasMouseUp}
-				onwheel={handleWheel}
-			>
-				<!-- Subtle dotted grid matching Prototype -->
-				<svg class="absolute inset-0 w-full h-full pointer-events-none opacity-25">
-					<defs>
-						<pattern id="rep-grid" width="28" height="28" patternUnits="userSpaceOnUse">
-							<circle cx="14" cy="14" r="1.2" fill="var(--color-outline-variant)" />
-						</pattern>
-					</defs>
-					<rect width="100%" height="100%" fill="url(#rep-grid)" />
-				</svg>
+			<!-- Canvas Workspace + Floating Overlays Wrapper -->
+			<div class="relative flex-1 h-full overflow-hidden">
+				<!-- Canvas Interaction Surface -->
+				<!-- svelte-ignore a11y_no_static_element_interactions -->
+				<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+				<main
+					bind:this={canvasElement}
+					class="w-full h-full bg-background relative overflow-hidden {isSpacePressed ? 'cursor-grab active:cursor-grabbing' : isPanning ? 'cursor-grabbing' : 'cursor-default'}"
+					onmousedown={handleCanvasMouseDown}
+					onmousemove={handleCanvasMouseMove}
+					onmouseup={handleCanvasMouseUp}
+					onwheel={handleWheel}
+				>
+					<!-- Subtle dotted grid matching Prototype -->
+					<svg class="absolute inset-0 w-full h-full pointer-events-none opacity-25">
+						<defs>
+							<pattern id="rep-grid" width="28" height="28" patternUnits="userSpaceOnUse">
+								<circle cx="14" cy="14" r="1.2" fill="var(--color-outline-variant)" />
+							</pattern>
+						</defs>
+						<rect width="100%" height="100%" fill="url(#rep-grid)" />
+					</svg>
 
-				<!-- Multi-Select Floating Action Pill -->
-				{#if selectedNodeIds.size > 1}
-					<div class="absolute top-4 left-1/2 -translate-x-1/2 bg-surface-container-high/95 backdrop-blur border border-primary/40 rounded-2xl px-4 py-2 flex items-center gap-3 text-xs shadow-2xl z-30 animate-fade-in">
-						<div class="flex items-center gap-1.5 font-bold text-primary">
-							<span class="material-symbols-outlined text-base">check_box</span>
-							<span>{selectedNodeIds.size} selected</span>
-						</div>
-
-						<div class="h-4 w-px bg-outline-variant/30"></div>
-
-						<button
-							class="px-2.5 py-1 rounded-lg bg-surface-container hover:bg-surface-container-highest text-on-surface font-semibold flex items-center gap-1 transition-colors"
-							onclick={() => copySelectedNodes()}
-							title="Copy selected as JSON (Ctrl+C)"
-						>
-							<span class="material-symbols-outlined text-sm">content_copy</span>
-							<span>Copy</span>
-						</button>
-
-						<button
-							class="px-2.5 py-1 rounded-lg bg-surface-container hover:bg-surface-container-highest text-on-surface font-semibold flex items-center gap-1 transition-colors"
-							onclick={() => cutSelectedNodes()}
-							title="Cut selected (Ctrl+X)"
-						>
-							<span class="material-symbols-outlined text-sm">content_cut</span>
-							<span>Cut</span>
-						</button>
-
-						<button
-							class="px-2.5 py-1 rounded-lg bg-surface-container hover:bg-surface-container-highest text-on-surface font-semibold flex items-center gap-1 transition-colors"
-							onclick={() => openJsonModal('selection')}
-							title="View or copy selection JSON"
-						>
-							<span class="material-symbols-outlined text-sm">data_object</span>
-							<span>JSON</span>
-						</button>
-
-						<button
-							class="px-2.5 py-1 rounded-lg bg-surface-container hover:bg-surface-container-highest text-on-surface font-semibold flex items-center gap-1 transition-colors"
-							onclick={duplicateSelectedNodes}
-							title="Duplicate selected (Ctrl+D)"
-						>
-							<span class="material-symbols-outlined text-sm">library_add</span>
-							<span>Duplicate</span>
-						</button>
-
-						<button
-							class="px-2.5 py-1 rounded-lg bg-tertiary/20 hover:bg-tertiary/30 text-tertiary font-semibold flex items-center gap-1 transition-colors"
-							onclick={handleAutoLayout}
-							title="Arrange selected (Shift+L)"
-						>
-							<span class="material-symbols-outlined text-sm">auto_fix_high</span>
-							<span>Arrange</span>
-						</button>
-
-						<button
-							class="px-2.5 py-1 rounded-lg bg-error/15 hover:bg-error/25 text-error font-semibold flex items-center gap-1 transition-colors"
-							onclick={deleteSelectedNodes}
-							title="Delete selected (Del)"
-						>
-							<span class="material-symbols-outlined text-sm">delete</span>
-							<span>Delete</span>
-						</button>
-
-						<button
-							class="p-1 rounded-lg hover:bg-surface-container text-on-surface-variant hover:text-on-surface transition-colors"
-							onclick={() => (selectedNodeIds = new Set())}
-							title="Clear selection (Esc)"
-						>
-							<span class="material-symbols-outlined text-base">close</span>
-						</button>
-					</div>
-				{/if}
-
-				<!-- Zoom & Pan Layer -->
+					<!-- Zoom & Pan Layer -->
 				<div
 					class="absolute inset-0 origin-top-left"
 					style="transform: translate3d({panX}px, {panY}px, 0) scale({zoom}); will-change: transform;"
@@ -2321,6 +2253,81 @@
 						{/if}
 					{/each}
 				</div>
+				</main>
+
+				<!-- Multi-Select Floating Action Pill (outside <main> canvas events) -->
+				{#if selectedNodeIds.size > 1}
+					<div class="absolute top-4 left-1/2 -translate-x-1/2 bg-surface-container-high/95 backdrop-blur border border-primary/40 rounded-2xl px-4 py-2 flex items-center gap-3 text-xs shadow-2xl z-30 animate-fade-in">
+						<div class="flex items-center gap-1.5 font-bold text-primary">
+							<span class="material-symbols-outlined text-base">check_box</span>
+							<span>{selectedNodeIds.size} selected</span>
+						</div>
+
+						<div class="h-4 w-px bg-outline-variant/30"></div>
+
+						<button
+							class="px-2.5 py-1 rounded-lg bg-surface-container hover:bg-surface-container-highest text-on-surface font-semibold flex items-center gap-1 transition-colors"
+							onclick={() => copySelectedNodes()}
+							title="Copy selected as JSON (Ctrl+C)"
+						>
+							<span class="material-symbols-outlined text-sm">content_copy</span>
+							<span>Copy</span>
+						</button>
+
+						<button
+							class="px-2.5 py-1 rounded-lg bg-surface-container hover:bg-surface-container-highest text-on-surface font-semibold flex items-center gap-1 transition-colors"
+							onclick={() => cutSelectedNodes()}
+							title="Cut selected (Ctrl+X)"
+						>
+							<span class="material-symbols-outlined text-sm">content_cut</span>
+							<span>Cut</span>
+						</button>
+
+						<button
+							class="px-2.5 py-1 rounded-lg bg-surface-container hover:bg-surface-container-highest text-on-surface font-semibold flex items-center gap-1 transition-colors"
+							onclick={() => openJsonModal('selection')}
+							title="View or copy selection JSON"
+						>
+							<span class="material-symbols-outlined text-sm">data_object</span>
+							<span>JSON</span>
+						</button>
+
+						<button
+							class="px-2.5 py-1 rounded-lg bg-surface-container hover:bg-surface-container-highest text-on-surface font-semibold flex items-center gap-1 transition-colors"
+							onclick={duplicateSelectedNodes}
+							title="Duplicate selected (Ctrl+D)"
+						>
+							<span class="material-symbols-outlined text-sm">library_add</span>
+							<span>Duplicate</span>
+						</button>
+
+						<button
+							class="px-2.5 py-1 rounded-lg bg-tertiary/20 hover:bg-tertiary/30 text-tertiary font-semibold flex items-center gap-1 transition-colors"
+							onclick={handleAutoLayout}
+							title="Arrange selected (Shift+L)"
+						>
+							<span class="material-symbols-outlined text-sm">auto_fix_high</span>
+							<span>Arrange</span>
+						</button>
+
+						<button
+							class="px-2.5 py-1 rounded-lg bg-error/15 hover:bg-error/25 text-error font-semibold flex items-center gap-1 transition-colors"
+							onclick={deleteSelectedNodes}
+							title="Delete selected (Del)"
+						>
+							<span class="material-symbols-outlined text-sm">delete</span>
+							<span>Delete</span>
+						</button>
+
+						<button
+							class="p-1 rounded-lg hover:bg-surface-container text-on-surface-variant hover:text-on-surface transition-colors"
+							onclick={() => (selectedNodeIds = new Set())}
+							title="Clear selection (Esc)"
+						>
+							<span class="material-symbols-outlined text-base">close</span>
+						</button>
+					</div>
+				{/if}
 
 				<!-- Floating Studio Toast -->
 				{#if studioToast}
@@ -2330,10 +2337,10 @@
 					</div>
 				{/if}
 
-				<!-- Quick-Add (+) Searchable Popover -->
+				<!-- Quick-Add (+) Searchable Popover (completely isolated outside <main> canvas events) -->
 				{#if quickAddTarget}
 					{@const popWidth = 320}
-					{@const popMaxHeight = 390}
+					{@const popMaxHeight = 400}
 					{@const rawScreenX = panX + quickAddTarget.graphX * zoom}
 					{@const rawScreenY = panY + quickAddTarget.graphY * zoom}
 					{@const cWidth = canvasElement ? canvasElement.clientWidth : 1000}
@@ -2343,7 +2350,7 @@
 					{@const popY = Math.max(12, Math.min(preferredY + quickAddDragOffset.y, cHeight - 120))}
 					<!-- svelte-ignore a11y_no_static_element_interactions -->
 					<div
-						class="quick-add-popover absolute w-80 bg-surface-container-low/98 backdrop-blur-md border border-primary/40 rounded-2xl shadow-2xl z-40 overflow-hidden flex flex-col animate-fade-in"
+						class="quick-add-popover absolute w-80 bg-surface-container-low/95 backdrop-blur-md border border-primary/40 rounded-2xl shadow-2xl z-40 overflow-hidden flex flex-col animate-fade-in"
 						style="left: {popX}px; top: {popY}px; max-height: {Math.min(popMaxHeight, cHeight - 24)}px;"
 						onmousedown={(e) => e.stopPropagation()}
 						onwheel={(e) => e.stopPropagation()}
@@ -2449,7 +2456,7 @@
 						<!-- Scrollable Items List -->
 						<div
 							bind:this={quickAddListEl}
-							class="flex-1 min-h-0 max-h-60 overflow-y-auto overscroll-contain p-1.5 space-y-1"
+							class="flex-1 min-h-0 max-h-64 overflow-y-auto overscroll-contain p-1.5 space-y-1"
 							onwheel={(e) => e.stopPropagation()}
 						>
 							{#if quickAddItems.length === 0}
@@ -2535,7 +2542,7 @@
 						<span class="material-symbols-outlined text-sm">keyboard</span>
 					</button>
 				</div>
-			</main>
+			</div>
 
 			<!-- Right Node Properties Drawer with RepEngine Forms -->
 			{#if selectedNode}
