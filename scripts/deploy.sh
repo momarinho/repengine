@@ -207,12 +207,16 @@ ELAPSED=0
 HEALTHY=false
 
 while [[ $ELAPSED -lt $HEALTH_TIMEOUT ]]; do
+  if docker compose -f "$COMPOSE_FILE" exec -T api wget -qO- "${HEALTH_URL}" >/dev/null 2>&1; then
+    HEALTHY=true
+    break
+  fi
   HTTP_STATUS="$(curl -s -o /dev/null -w "%{http_code}" --max-time 3 "${HEALTH_URL}" 2>/dev/null || echo "000")"
   if [[ "$HTTP_STATUS" == "200" ]]; then
     HEALTHY=true
     break
   fi
-  info "  Health check returned HTTP ${HTTP_STATUS} — retrying in ${HEALTH_INTERVAL}s (${ELAPSED}/${HEALTH_TIMEOUT}s elapsed)"
+  info "  Health check not ready yet — retrying in ${HEALTH_INTERVAL}s (${ELAPSED}/${HEALTH_TIMEOUT}s elapsed)"
   sleep "$HEALTH_INTERVAL"
   ELAPSED=$(( ELAPSED + HEALTH_INTERVAL ))
 done
