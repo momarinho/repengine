@@ -1875,7 +1875,7 @@
 
 <div class="flex flex-col h-[calc(100vh-70px)] bg-surface text-on-surface select-none font-body">
 	<!-- Studio Sub-Header Bar styled with RepEngine Theme -->
-	<header class="flex items-center justify-between px-6 py-3 bg-surface-container-low border-b border-outline-variant/20 z-20">
+	<header class="flex items-center justify-between px-6 py-3 bg-surface-container-low border-b border-outline-variant/20 z-30">
 		<div class="flex items-center space-x-3">
 			<!-- Back to Dashboard -->
 			<a
