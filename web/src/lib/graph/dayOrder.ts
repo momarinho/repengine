@@ -213,3 +213,164 @@ export function moveNodeWithinDay(
 
 	return { graph: autoLayoutGraph(graph), moved: true };
 }
+
+export function insertExerciseAfterInDay(
+	inputGraph: WorkflowGraph,
+	dayBlockId: string,
+	afterNodeId?: string
+): { graph: WorkflowGraph; newNodeId: string | null } {
+	const graph = clonePlain(inputGraph);
+	const day = graph.nodes.find((n) => n.id === dayBlockId && n.type === 'dayBlock');
+	if (!day) return { graph: inputGraph, newNodeId: null };
+
+	const newId = `node_ex_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+	const newNode: GraphNode = {
+		id: newId,
+		type: 'exerciseBlock',
+		parentId: day.id,
+		position: { x: day.position.x + 30, y: day.position.y + 150 },
+		data: {
+			exercise_name: '',
+			exercise_slug: '',
+			sets: 3,
+			reps: '8-12',
+			target_load: 0,
+			load_unit: 'kg',
+			rest_seconds: 90
+		}
+	};
+
+	const units = getDayStepUnits(graph, day.id);
+	const targetUnit = afterNodeId
+		? units.find((u) => u.headId === afterNodeId)
+		: units[units.length - 1];
+
+	if (targetUnit) {
+		newNode.position.y = targetUnit.node.position.y + 160;
+		const outgoing = graph.edges.filter((e) => e.source === targetUnit.tailId && !targetUnit.unitNodeIds.has(e.target));
+		const outgoingIds = new Set(outgoing.map((e) => e.id));
+		graph.edges = graph.edges.filter((e) => !outgoingIds.has(e.id));
+		graph.nodes.push(newNode);
+		graph.edges.push({
+			id: `edge_ins_${Date.now()}_a`,
+			source: targetUnit.tailId,
+			target: newId,
+			sourceHandle: 'output',
+			targetHandle: 'input'
+		});
+		for (const outEdge of outgoing) {
+			graph.edges.push({
+				...outEdge,
+				source: newId,
+				sourceHandle: 'output'
+			});
+		}
+	} else {
+		const dayEndNode = graph.nodes.find(
+			(n) =>
+				n.type === 'dayEnd' &&
+				(n.parentId === day.id || (day.data?.day_id && n.parentId === day.data.day_id))
+		);
+		graph.nodes.push(newNode);
+		if (dayEndNode) {
+			graph.edges = graph.edges.filter((e) => !(e.source === day.id && e.target === dayEndNode.id));
+			graph.edges.push(
+				{
+					id: `edge_ins_${Date.now()}_a`,
+					source: day.id,
+					target: newId,
+					sourceHandle: 'output',
+					targetHandle: 'input'
+				},
+				{
+					id: `edge_ins_${Date.now()}_b`,
+					source: newId,
+					target: dayEndNode.id,
+					sourceHandle: 'output',
+					targetHandle: 'input'
+				}
+			);
+		} else {
+			graph.edges.push({
+				id: `edge_ins_${Date.now()}_a`,
+				source: day.id,
+				target: newId,
+				sourceHandle: 'output',
+				targetHandle: 'input'
+			});
+		}
+	}
+
+	return { graph: autoLayoutGraph(graph), newNodeId: newId };
+}
+
+export function duplicateNodeWithinDay(
+	inputGraph: WorkflowGraph,
+	nodeId: string
+): { graph: WorkflowGraph; newNodeId: string | null } {
+	const graph = clonePlain(inputGraph);
+	const status = canMoveNodeWithinDay(graph, nodeId);
+	if (!status.dayId) return { graph: inputGraph, newNodeId: null };
+
+	const units = getDayStepUnits(graph, status.dayId);
+	const unit = units.find((u) => u.headId === nodeId);
+	if (!unit) return { graph: inputGraph, newNodeId: null };
+
+	const idMap = new Map<string, string>();
+	const suffix = `${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+	let idx = 0;
+	for (const uid of unit.unitNodeIds) {
+		const orig = graph.nodes.find((n) => n.id === uid);
+		if (!orig) continue;
+		const clonedId = `node_${orig.type}_${suffix}_${idx++}`;
+		idMap.set(uid, clonedId);
+		graph.nodes.push({
+			...clonePlain(orig),
+			id: clonedId,
+			position: { x: orig.position.x, y: orig.position.y + 150 }
+		});
+	}
+
+	const newHeadId = idMap.get(unit.headId) ?? null;
+	const newTailId = idMap.get(unit.tailId) ?? newHeadId;
+	if (!newHeadId || !newTailId) return { graph: inputGraph, newNodeId: null };
+
+	// Clone internal edges of the unit
+	const internalEdges = graph.edges.filter(
+		(e) => unit.unitNodeIds.has(e.source) && unit.unitNodeIds.has(e.target)
+	);
+	for (let i = 0; i < internalEdges.length; i++) {
+		const e = internalEdges[i];
+		graph.edges.push({
+			...e,
+			id: `edge_dup_${suffix}_${i}`,
+			source: idMap.get(e.source)!,
+			target: idMap.get(e.target)!
+		});
+	}
+
+	// Rewire outgoing edges of unit.tailId -> newHeadId ... newTailId -> oldTargets
+	const outgoing = graph.edges.filter(
+		(e) => e.source === unit.tailId && !unit.unitNodeIds.has(e.target)
+	);
+	const outgoingIds = new Set(outgoing.map((e) => e.id));
+	graph.edges = graph.edges.filter((e) => !outgoingIds.has(e.id));
+
+	graph.edges.push({
+		id: `edge_dup_link_${suffix}`,
+		source: unit.tailId,
+		target: newHeadId,
+		sourceHandle: 'output',
+		targetHandle: 'input'
+	});
+
+	for (const outEdge of outgoing) {
+		graph.edges.push({
+			...outEdge,
+			source: newTailId,
+			sourceHandle: 'output'
+		});
+	}
+
+	return { graph: autoLayoutGraph(graph), newNodeId: newHeadId };
+}

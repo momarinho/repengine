@@ -9,6 +9,8 @@
 		onFocusNode: (nodeId: string) => void;
 		onAddExerciseToDay: (dayId: string) => void;
 		onMoveNode: (nodeId: string, direction: 'up' | 'down') => void;
+		onDuplicateNode?: (nodeId: string) => void;
+		onInsertAfter?: (dayId: string, afterNodeId: string) => void;
 		onMutateGraph: () => void;
 	}
 
@@ -19,8 +21,17 @@
 		onFocusNode,
 		onAddExerciseToDay,
 		onMoveNode,
+		onDuplicateNode,
+		onInsertAfter,
 		onMutateGraph
 	}: Props = $props();
+
+	function handleItemKeyDown(e: KeyboardEvent, dayId: string, nodeId: string) {
+		if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && onInsertAfter) {
+			e.preventDefault();
+			onInsertAfter(dayId, nodeId);
+		}
+	}
 
 	const sortedDays = $derived.by(() => {
 		return graph.nodes
@@ -75,8 +86,10 @@
 							{@const node = unit.node}
 							{@const isSelected = selectedNodeId === node.id}
 							{@const ruleCount = unit.unitNodeIds.size - 1}
+							<!-- svelte-ignore a11y_no_static_element_interactions -->
 							<div
 								class="rounded-xl p-2 border transition-colors {isSelected ? 'bg-primary/10 border-primary/45' : 'bg-surface-container-low/70 border-outline-variant/20 hover:border-outline-variant/45'}"
+								onkeydown={(e) => handleItemKeyDown(e, day.id, node.id)}
 							>
 								<div class="flex items-center justify-between gap-1.5 mb-1.5">
 									<button
@@ -108,6 +121,16 @@
 									</button>
 
 									<div class="flex items-center gap-0.5 shrink-0">
+										{#if onDuplicateNode}
+											<button
+												type="button"
+												class="p-0.5 rounded text-on-surface-variant hover:text-primary"
+												title="Duplicate in day"
+												onclick={() => onDuplicateNode(node.id)}
+											>
+												<span class="material-symbols-outlined text-sm">content_copy</span>
+											</button>
+										{/if}
 										<button
 											type="button"
 											class="p-0.5 rounded text-on-surface-variant hover:text-on-surface disabled:opacity-25"

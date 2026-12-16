@@ -33,7 +33,22 @@
 		type HistoryStack
 	} from './history';
 	import { lintWorkflowGraph, type GraphLintIssue } from './lint';
-	import { canMoveNodeWithinDay, moveNodeWithinDay } from './dayOrder';
+	import {
+		canMoveNodeWithinDay,
+		duplicateNodeWithinDay,
+		insertExerciseAfterInDay,
+		moveNodeWithinDay
+	} from './dayOrder';
+	import GraphMinimap from './GraphMinimap.svelte';
+	import {
+		BUILTIN_SNIPPETS,
+		CUSTOM_SNIPPETS_STORAGE_KEY,
+		deleteCustomSnippet,
+		insertSnippetIntoGraph,
+		loadCustomSnippets,
+		saveSelectionAsSnippet,
+		type GraphSnippet
+	} from './subgraphSnippets';
 
 	interface Props {
 		workflowId: number;
@@ -80,7 +95,12 @@
 	});
 
 	let activeTab = $state<'studio' | 'preview'>('studio');
-	let leftSidebarTab = $state<'palette' | 'outline'>('palette');
+	let leftSidebarTab = $state<'palette' | 'outline' | 'snippets'>('palette');
+	let showMinimap = $state(true);
+	let customSnippets = $state<GraphSnippet[]>([]);
+	let savingSnippet = $state(false);
+	let snippetNameInput = $state('');
+	let snippetDescInput = $state('');
 	let isSaving = $state(false);
 	let saveMessage = $state<string | null>(null);
 
@@ -187,6 +207,88 @@
 		selectedNodeIds = new Set([nodeId]);
 		requestAnimationFrame(() => refreshMeasuredHeights());
 		showToast(`Moved ${direction}`);
+	}
+
+	function handleInsertExerciseAfter(dayId: string, afterNodeId: string) {
+		const snapshot = $state.snapshot(graph) as WorkflowGraph;
+		const { graph: nextGraph, newNodeId } = insertExerciseAfterInDay(snapshot, dayId, afterNodeId);
+		if (!newNodeId) return;
+		recordHistory('Insert exercise in day');
+		graph = clonePlain(nextGraph);
+		selectedNodeIds = new Set([newNodeId]);
+		requestAnimationFrame(() => refreshMeasuredHeights());
+		showToast('Added exercise');
+	}
+
+	function handleDuplicateInDay(nodeId: string) {
+		const snapshot = $state.snapshot(graph) as WorkflowGraph;
+		const { graph: nextGraph, newNodeId } = duplicateNodeWithinDay(snapshot, nodeId);
+		if (!newNodeId) return;
+		recordHistory('Duplicate exercise in day');
+		graph = clonePlain(nextGraph);
+		selectedNodeIds = new Set([newNodeId]);
+		requestAnimationFrame(() => refreshMeasuredHeights());
+		showToast('Duplicated in day');
+	}
+
+	function persistCustomSnippets(list: GraphSnippet[]) {
+		customSnippets = list;
+		try {
+			localStorage.setItem(CUSTOM_SNIPPETS_STORAGE_KEY, JSON.stringify(list));
+		} catch {
+			// ignore storage quota errors
+		}
+	}
+
+	function handleSaveSelectionAsSnippet() {
+		const snapshot = $state.snapshot(graph) as WorkflowGraph;
+		const { snippets, created } = saveSelectionAsSnippet(
+			snippetNameInput,
+			snippetDescInput,
+			snapshot,
+			selectedNodeIds,
+			$state.snapshot(customSnippets) as GraphSnippet[]
+		);
+		if (!created) {
+			showToast('Enter a name and select at least 1 non-start node');
+			return;
+		}
+		persistCustomSnippets(snippets);
+		savingSnippet = false;
+		snippetNameInput = '';
+		snippetDescInput = '';
+		showToast(`Saved snippet "${created.name}"`);
+	}
+
+	function handleInsertSnippet(snippet: GraphSnippet) {
+		const snapshot = $state.snapshot(graph) as WorkflowGraph;
+		let targetParentId: string | undefined;
+		let connectFromNodeId: string | undefined;
+		if (selectedNode) {
+			if (selectedNode.type === 'dayBlock') {
+				targetParentId = selectedNode.id;
+			} else if (selectedNode.parentId) {
+				targetParentId = selectedNode.parentId;
+				if (selectedNode.type !== 'dayEnd') {
+					connectFromNodeId = selectedNode.id;
+				}
+			}
+		}
+		const anchor = {
+			x: Math.round((-panX + 260) / zoom / 20) * 20,
+			y: Math.round((-panY + 180) / zoom / 20) * 20
+		};
+		const { graph: nextGraph, newIds } = insertSnippetIntoGraph(snippet, snapshot, {
+			anchor,
+			targetParentId,
+			connectFromNodeId
+		});
+		if (newIds.size === 0) return;
+		recordHistory(`Insert snippet: ${snippet.name}`);
+		graph = clonePlain(nextGraph);
+		selectedNodeIds = newIds;
+		requestAnimationFrame(() => refreshMeasuredHeights());
+		showToast(`Inserted "${snippet.name}"`);
 	}
 
 	type ContextMenuState =
@@ -916,6 +1018,11 @@
 			refreshMeasuredHeights();
 			fitView();
 		});
+		try {
+			customSnippets = loadCustomSnippets(localStorage.getItem(CUSTOM_SNIPPETS_STORAGE_KEY));
+		} catch {
+			customSnippets = [];
+		}
 	}
 
 	function handleWheel(e: WheelEvent) {
@@ -1400,6 +1507,21 @@
 			});
 			return;
 		}
+		if (e.altKey && e.key === 'ArrowUp' && selectedNodeId) {
+			e.preventDefault();
+			reorderNodeInDay(selectedNodeId, 'up');
+			return;
+		}
+		if (e.altKey && e.key === 'ArrowDown' && selectedNodeId) {
+			e.preventDefault();
+			reorderNodeInDay(selectedNodeId, 'down');
+			return;
+		}
+		if ((e.key === 'm' || e.key === 'M') && !isCmd && !e.altKey) {
+			e.preventDefault();
+			showMinimap = !showMinimap;
+			return;
+		}
 		if (e.shiftKey && (e.key === 'L' || e.key === 'l')) {
 			e.preventDefault();
 			handleAutoLayout();
@@ -1461,6 +1583,11 @@
 			refreshMeasuredHeights();
 			fitView();
 		});
+		try {
+			customSnippets = loadCustomSnippets(localStorage.getItem(CUSTOM_SNIPPETS_STORAGE_KEY));
+		} catch {
+			customSnippets = [];
+		}
 		const handleBeforeUnload = (e: BeforeUnloadEvent) => {
 			if (!isDirty) return;
 			e.preventDefault();
@@ -2048,13 +2175,13 @@
 
 	{#if activeTab === 'studio'}
 		<div class="flex flex-1 overflow-hidden relative">
-			<!-- Left Node Palette / Outline Drawer with RepEngine Material 3 styling -->
+			<!-- Left Node Palette / Outline / Snippets Drawer -->
 			<aside class="w-72 bg-surface-container-low border-r border-outline-variant/20 flex flex-col z-10 overflow-hidden">
 				<div class="p-2.5 border-b border-outline-variant/20 space-y-2">
-					<div class="grid grid-cols-2 rounded-xl bg-surface-container p-1 border border-outline-variant/20 text-xs">
+					<div class="grid grid-cols-3 rounded-xl bg-surface-container p-1 border border-outline-variant/20 text-[11px]">
 						<button
 							type="button"
-							class="py-1.5 rounded-lg font-bold flex items-center justify-center gap-1.5 transition-colors {leftSidebarTab === 'palette' ? 'bg-surface-container-highest text-on-surface shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}"
+							class="py-1.5 rounded-lg font-bold flex items-center justify-center gap-1 transition-colors {leftSidebarTab === 'palette' ? 'bg-surface-container-highest text-on-surface shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}"
 							onclick={() => (leftSidebarTab = 'palette')}
 						>
 							<span class="material-symbols-outlined text-sm">widgets</span>
@@ -2062,17 +2189,27 @@
 						</button>
 						<button
 							type="button"
-							class="py-1.5 rounded-lg font-bold flex items-center justify-center gap-1.5 transition-colors {leftSidebarTab === 'outline' ? 'bg-surface-container-highest text-on-surface shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}"
+							class="py-1.5 rounded-lg font-bold flex items-center justify-center gap-1 transition-colors {leftSidebarTab === 'outline' ? 'bg-surface-container-highest text-on-surface shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}"
 							onclick={() => (leftSidebarTab = 'outline')}
 						>
 							<span class="material-symbols-outlined text-sm">view_list</span>
 							<span>Outline</span>
 						</button>
+						<button
+							type="button"
+							class="py-1.5 rounded-lg font-bold flex items-center justify-center gap-1 transition-colors {leftSidebarTab === 'snippets' ? 'bg-surface-container-highest text-on-surface shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}"
+							onclick={() => (leftSidebarTab = 'snippets')}
+						>
+							<span class="material-symbols-outlined text-sm">bookmarks</span>
+							<span>Snippets</span>
+						</button>
 					</div>
 					<p class="text-[11px] text-on-surface-variant/70 px-1">
 						{leftSidebarTab === 'palette'
 							? 'Click to add node to canvas'
-							: 'Quick edit sets, reps, load & order'}
+							: leftSidebarTab === 'outline'
+								? 'Edit sets/reps/load • Ctrl+Enter adds next'
+								: 'Insert reusable smart blocks'}
 					</p>
 				</div>
 
@@ -2085,8 +2222,110 @@
 						onFocusNode={(id) => focusNodeOnCanvas(id)}
 						onAddExerciseToDay={(dayId) => addNodeToDay(dayId)}
 						onMoveNode={(id, dir) => reorderNodeInDay(id, dir)}
+						onDuplicateNode={(id) => handleDuplicateInDay(id)}
+						onInsertAfter={(dayId, afterId) => handleInsertExerciseAfter(dayId, afterId)}
 						onMutateGraph={() => (editRevision += 1)}
 					/>
+				{:else if leftSidebarTab === 'snippets'}
+					<div class="p-3 space-y-4">
+						<div class="space-y-2">
+							{#if !savingSnippet}
+								<button
+									type="button"
+									class="w-full py-2 px-3 rounded-xl bg-primary/15 hover:bg-primary/25 border border-primary/35 text-primary text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+									disabled={selectedNodeIds.size === 0 || (selectedNodeIds.size === 1 && selectedNode?.type === 'start')}
+									onclick={() => {
+										savingSnippet = true;
+										snippetNameInput = '';
+										snippetDescInput = '';
+									}}
+								>
+									<span class="material-symbols-outlined text-sm">bookmark_add</span>
+									<span>Save Selection as Snippet</span>
+								</button>
+							{:else}
+								<div class="p-2.5 rounded-2xl bg-surface-container border border-primary/40 space-y-2">
+									<input
+										type="text"
+										bind:value={snippetNameInput}
+										placeholder="Snippet name..."
+										class="w-full bg-surface-container-high border border-outline-variant/30 rounded-lg px-2.5 py-1.5 text-xs text-on-surface focus:border-primary focus:outline-none"
+									/>
+									<input
+										type="text"
+										bind:value={snippetDescInput}
+										placeholder="Short description (optional)"
+										class="w-full bg-surface-container-high border border-outline-variant/30 rounded-lg px-2.5 py-1.5 text-[11px] text-on-surface focus:border-primary focus:outline-none"
+									/>
+									<div class="flex items-center justify-end gap-1.5">
+										<button
+											type="button"
+											class="px-2.5 py-1 rounded-lg text-[11px] text-on-surface-variant hover:bg-surface-container-high"
+											onclick={() => (savingSnippet = false)}
+										>
+											Cancel
+										</button>
+										<button
+											type="button"
+											class="px-3 py-1 rounded-lg bg-primary text-on-primary text-[11px] font-bold"
+											onclick={handleSaveSelectionAsSnippet}
+										>
+											Save
+										</button>
+									</div>
+								</div>
+							{/if}
+						</div>
+
+						{#if customSnippets.length > 0}
+							<div>
+								<h4 class="text-[10px] font-bold text-secondary uppercase tracking-wider px-1 mb-2">My Custom Snippets</h4>
+								<div class="space-y-1.5">
+									{#each customSnippets as snip (snip.id)}
+										<div class="rounded-xl bg-surface-container border border-outline-variant/25 hover:border-secondary/40 p-2.5 flex items-start justify-between gap-2 transition-colors">
+											<button
+												type="button"
+												class="min-w-0 flex-1 text-left"
+												onclick={() => handleInsertSnippet(snip)}
+											>
+												<div class="text-xs font-bold text-on-surface truncate">{snip.name}</div>
+												<div class="text-[10px] text-on-surface-variant line-clamp-2">{snip.description}</div>
+											</button>
+											<button
+												type="button"
+												class="text-on-surface-variant hover:text-error text-xs p-0.5 shrink-0"
+												title="Delete snippet"
+												onclick={() => persistCustomSnippets(deleteCustomSnippet(snip.id, customSnippets))}
+											>
+												✕
+											</button>
+										</div>
+									{/each}
+								</div>
+							</div>
+						{/if}
+
+						<div>
+							<h4 class="text-[10px] font-bold text-tertiary uppercase tracking-wider px-1 mb-2">Built-in Smart Blocks</h4>
+							<div class="space-y-1.5">
+								{#each BUILTIN_SNIPPETS as snip (snip.id)}
+									<button
+										type="button"
+										class="w-full text-left rounded-xl bg-surface-container hover:bg-surface-container-high border border-outline-variant/25 hover:border-tertiary/40 p-2.5 transition-colors space-y-0.5"
+										onclick={() => handleInsertSnippet(snip)}
+									>
+										<div class="text-xs font-bold text-on-surface flex items-center justify-between gap-2">
+											<span class="truncate">{snip.name}</span>
+											<span class="text-[9px] uppercase px-1.5 py-0.5 rounded bg-tertiary/15 text-tertiary shrink-0">
+												{snip.payload.nodes.length} nodes
+											</span>
+										</div>
+										<div class="text-[10px] text-on-surface-variant line-clamp-2">{snip.description}</div>
+									</button>
+								{/each}
+							</div>
+						</div>
+					</div>
 				{:else}
 				<div class="p-3 space-y-4">
 					<div>
@@ -3172,6 +3411,14 @@
 					</button>
 
 					<button
+						class="flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] transition-colors {showMinimap ? 'bg-secondary/20 text-secondary border border-secondary/35' : 'bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface'}"
+						onclick={() => (showMinimap = !showMinimap)}
+						title="Toggle Minimap (M)"
+					>
+						<span class="material-symbols-outlined text-sm">map</span>
+					</button>
+
+					<button
 						class="flex items-center gap-1 px-2 py-1 bg-surface-container hover:bg-surface-container-high rounded-lg text-on-surface-variant hover:text-on-surface text-[11px]"
 						onclick={() => (showShortcutsModal = true)}
 						title="Keyboard Shortcuts (?)"
@@ -3179,6 +3426,26 @@
 						<span class="material-symbols-outlined text-sm">keyboard</span>
 					</button>
 				</div>
+
+				{#if showMinimap}
+					<GraphMinimap
+						nodes={graph.nodes}
+						{selectedNodeIds}
+						{collapsedDayIds}
+						{panX}
+						{panY}
+						{zoom}
+						canvasWidth={canvasElement ? canvasElement.clientWidth : 1000}
+						canvasHeight={canvasElement ? canvasElement.clientHeight : 700}
+						{getNodeWidth}
+						{getNodeHeight}
+						onPanTo={(nx, ny) => {
+							panX = nx;
+							panY = ny;
+						}}
+						onClose={() => (showMinimap = false)}
+					/>
+				{/if}
 			</div>
 
 			<!-- Right Node Properties Drawer with RepEngine Forms -->
@@ -3887,6 +4154,18 @@
 							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
 								<span>Undo / Redo</span>
 								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-secondary">Ctrl+Z / Shift+Z</span>
+							</div>
+							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
+								<span>Move in Day</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-secondary">Alt + ↑ / ↓</span>
+							</div>
+							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
+								<span>Toggle Minimap</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-tertiary">M</span>
+							</div>
+							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
+								<span>Add Next in Outline</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-primary">Ctrl + Enter</span>
 							</div>
 							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
 								<span>Delete</span>

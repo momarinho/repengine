@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getDayStepUnits, moveNodeWithinDay } from './dayOrder.ts';
+import {
+	duplicateNodeWithinDay,
+	getDayStepUnits,
+	insertExerciseAfterInDay,
+	moveNodeWithinDay
+} from './dayOrder.ts';
 import { applyProgressionPresetToGraph } from './progressionPresets.ts';
 import type { WorkflowGraph } from './types.ts';
 
@@ -85,4 +90,35 @@ test('moveNodeWithinDay carries trailing progression chain cleanly with swapped 
 	assert.ok(reordered.edges.some((e) => e.source === 'day_1' && e.target === 'ex_2'));
 	assert.ok(reordered.edges.some((e) => e.source === 'ex_2' && e.target === 'ex_1'));
 	assert.ok(reordered.edges.some((e) => e.source === unitsAfter[1].tailId && e.target === 'end_1'));
+});
+
+test('insertExerciseAfterInDay splices new exercise between ex_1 preset tail and ex_2', () => {
+	const base = buildTwoExerciseDayGraph();
+	const { graph: withPreset } = applyProgressionPresetToGraph(base, 'ex_1', {
+		kind: 'linear',
+		increment: 2.5
+	});
+	const unitsBefore = getDayStepUnits(withPreset, 'day_1');
+	const ex1Tail = unitsBefore[0].tailId;
+
+	const { graph: next, newNodeId } = insertExerciseAfterInDay(withPreset, 'day_1', 'ex_1');
+	assert.ok(newNodeId);
+	const unitsAfter = getDayStepUnits(next, 'day_1');
+	assert.deepEqual(
+		unitsAfter.map((u) => u.headId),
+		['ex_1', newNodeId, 'ex_2']
+	);
+	assert.ok(next.edges.some((e) => e.source === ex1Tail && e.target === newNodeId));
+	assert.ok(next.edges.some((e) => e.source === newNodeId && e.target === 'ex_2'));
+});
+
+test('duplicateNodeWithinDay clones exercise and preserves day sequence', () => {
+	const g = buildTwoExerciseDayGraph();
+	const { graph: duped, newNodeId } = duplicateNodeWithinDay(g, 'ex_1');
+	assert.ok(newNodeId);
+	const units = getDayStepUnits(duped, 'day_1');
+	assert.deepEqual(
+		units.map((u) => u.headId),
+		['ex_1', newNodeId, 'ex_2']
+	);
 });
