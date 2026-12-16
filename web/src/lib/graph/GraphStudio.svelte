@@ -7,15 +7,11 @@
 		NODE_CATALOG
 	} from './types';
 	import { autoLayoutGraph, clonePlain, getEstimatedNodeHeight } from './autoLayout';
-	import {
-		EXERCISE_CATALOG,
-		EXERCISE_CATEGORIES,
-		CUSTOM_EXERCISE_VALUE,
-		findCatalogExerciseBySlug,
-		resolveExerciseSelectValue
-	} from './exercises';
+	import { EXERCISE_CATALOG } from './exercises';
 	import ExerciseDemoModal from '$lib/components/ExerciseDemoModal.svelte';
 	import WorkoutPreview from './WorkoutPreview.svelte';
+	import ExerciseCombobox from './ExerciseCombobox.svelte';
+	import DayOutlinePanel from './DayOutlinePanel.svelte';
 	import {
 		serializeSelectionToClipboard,
 		parseClipboardPayload,
@@ -27,6 +23,17 @@
 		type ProgressionPresetKind,
 		type ProgressionPresetConfig
 	} from './progressionPresets';
+	import {
+		createHistoryStack,
+		pushHistory,
+		undoHistory,
+		redoHistory,
+		canUndo,
+		canRedo,
+		type HistoryStack
+	} from './history';
+	import { lintWorkflowGraph, type GraphLintIssue } from './lint';
+	import { canMoveNodeWithinDay, moveNodeWithinDay } from './dayOrder';
 
 	interface Props {
 		workflowId: number;
@@ -73,8 +80,166 @@
 	});
 
 	let activeTab = $state<'studio' | 'preview'>('studio');
+	let leftSidebarTab = $state<'palette' | 'outline'>('palette');
 	let isSaving = $state(false);
 	let saveMessage = $state<string | null>(null);
+
+	// Undo / Redo & Dirty State
+	let historyStack = $state<HistoryStack>(createHistoryStack(40));
+	let editRevision = $state(0);
+	let savedRevision = $state(0);
+	const isDirty = $derived(editRevision !== savedRevision);
+	const canUndoGraph = $derived(canUndo(historyStack));
+	const canRedoGraph = $derived(canRedo(historyStack));
+	let inspectorFocusSnapshot: WorkflowGraph | null = null;
+	let inspectorFocusSnapshotJson: string | null = null;
+
+	function recordHistory(label: string) {
+		historyStack = pushHistory(historyStack, $state.snapshot(graph) as WorkflowGraph, label);
+		editRevision += 1;
+	}
+
+	function performUndo() {
+		const res = undoHistory(historyStack, $state.snapshot(graph) as WorkflowGraph);
+		if (!res) return;
+		historyStack = res.stack;
+		graph = clonePlain(res.graph);
+		editRevision += 1;
+		selectedNodeIds = new Set();
+		quickAddTarget = null;
+		requestAnimationFrame(() => refreshMeasuredHeights());
+		showToast(`Undid: ${res.label}`);
+	}
+
+	function performRedo() {
+		const res = redoHistory(historyStack, $state.snapshot(graph) as WorkflowGraph);
+		if (!res) return;
+		historyStack = res.stack;
+		graph = clonePlain(res.graph);
+		editRevision += 1;
+		selectedNodeIds = new Set();
+		quickAddTarget = null;
+		requestAnimationFrame(() => refreshMeasuredHeights());
+		showToast(`Redid: ${res.label}`);
+	}
+
+	// Day Collapse, Reorder & Context Menu state
+	let collapsedDayIds = $state<Set<string>>(new Set());
+
+	function toggleDayCollapse(dayId: string) {
+		const next = new Set(collapsedDayIds);
+		if (next.has(dayId)) {
+			next.delete(dayId);
+		} else {
+			next.add(dayId);
+		}
+		collapsedDayIds = next;
+	}
+
+	const collapsedChildIds = $derived.by(() => {
+		const set = new Set<string>();
+		if (collapsedDayIds.size === 0) return set;
+		const collapsedDayKeys = new Set<string>();
+		for (const d of dayBlockNodes) {
+			if (collapsedDayIds.has(d.id)) {
+				collapsedDayKeys.add(d.id);
+				if (d.data?.day_id) collapsedDayKeys.add(String(d.data.day_id));
+			}
+		}
+		for (const n of standardNodes) {
+			if (n.parentId && collapsedDayKeys.has(n.parentId)) {
+				set.add(n.id);
+			}
+		}
+		return set;
+	});
+
+	const dayJumperItems = $derived.by(() => {
+		const list: Array<{ id: string; label: string; isStart?: boolean }> = [];
+		const startNode = graph.nodes.find((n) => n.type === 'start');
+		if (startNode) list.push({ id: startNode.id, label: 'Start', isStart: true });
+		const sortedDays = [...dayBlockNodes].sort((a, b) => {
+			const oa = Number(a.data?.day_order);
+			const ob = Number(b.data?.day_order);
+			if (Number.isFinite(oa) && Number.isFinite(ob) && oa !== ob) return oa - ob;
+			return a.position.x - b.position.x;
+		});
+		for (const d of sortedDays) {
+			list.push({
+				id: d.id,
+				label: String(d.data?.name || d.data?.label || d.data?.day_id || 'Day')
+			});
+		}
+		return list;
+	});
+
+	const selectedMoveStatus = $derived.by(() => {
+		if (!selectedNodeId) return { canMoveUp: false, canMoveDown: false, dayId: null };
+		return canMoveNodeWithinDay($state.snapshot(graph) as WorkflowGraph, selectedNodeId);
+	});
+
+	function reorderNodeInDay(nodeId: string, direction: 'up' | 'down') {
+		const snapshot = $state.snapshot(graph) as WorkflowGraph;
+		const { graph: nextGraph, moved } = moveNodeWithinDay(snapshot, nodeId, direction);
+		if (!moved) return;
+		recordHistory(`Move node ${direction}`);
+		graph = clonePlain(nextGraph);
+		selectedNodeIds = new Set([nodeId]);
+		requestAnimationFrame(() => refreshMeasuredHeights());
+		showToast(`Moved ${direction}`);
+	}
+
+	type ContextMenuState =
+		| { kind: 'node'; nodeId: string; x: number; y: number }
+		| { kind: 'canvas'; graphX: number; graphY: number; x: number; y: number };
+	let contextMenu = $state<ContextMenuState | null>(null);
+
+	function openNodeContextMenu(e: MouseEvent, nodeId: string) {
+		e.preventDefault();
+		e.stopPropagation();
+		if (!canvasElement) return;
+		const rect = canvasElement.getBoundingClientRect();
+		if (!selectedNodeIds.has(nodeId)) {
+			selectedNodeIds = new Set([nodeId]);
+		}
+		quickAddTarget = null;
+		contextMenu = {
+			kind: 'node',
+			nodeId,
+			x: e.clientX - rect.left,
+			y: e.clientY - rect.top
+		};
+	}
+
+	function openCanvasContextMenu(e: MouseEvent) {
+		e.preventDefault();
+		if (!canvasElement) return;
+		const rect = canvasElement.getBoundingClientRect();
+		quickAddTarget = null;
+		contextMenu = {
+			kind: 'canvas',
+			graphX: (e.clientX - rect.left - panX) / zoom,
+			graphY: (e.clientY - rect.top - panY) / zoom,
+			x: e.clientX - rect.left,
+			y: e.clientY - rect.top
+		};
+	}
+
+	// Graph Lint (real-time structural & training validation)
+	let showLintPopover = $state(false);
+	const lintIssues = $derived.by(() => lintWorkflowGraph($state.snapshot(graph) as WorkflowGraph));
+	const lintErrorCount = $derived(lintIssues.filter((i) => i.severity === 'error').length);
+	const lintWarningCount = $derived(lintIssues.filter((i) => i.severity === 'warning').length);
+	const lintIssuesByNodeId = $derived.by(() => {
+		const map = new Map<string, GraphLintIssue[]>();
+		for (const issue of lintIssues) {
+			if (!issue.nodeId) continue;
+			const list = map.get(issue.nodeId) ?? [];
+			list.push(issue);
+			map.set(issue.nodeId, list);
+		}
+		return map;
+	});
 
 	// Canvas Pan & Zoom
 	let panX = $state(60);
@@ -191,6 +356,7 @@
 	let dragStartMouseX = 0;
 	let dragStartMouseY = 0;
 	let dragStartNodePositions = new Map<string, { x: number; y: number }>();
+	let dragSnapshotBeforeMove: WorkflowGraph | null = null;
 
 	// Edge connection in progress
 	let connectingSourceNodeId = $state<string | null>(null);
@@ -588,6 +754,11 @@
 
 	const renderedEdges = $derived.by(() => {
 		const map = nodeById;
+		const dayKeyToDay = new Map<string, GraphNode>();
+		for (const d of dayBlockNodes) {
+			dayKeyToDay.set(d.id, d);
+			if (d.data?.day_id) dayKeyToDay.set(String(d.data.day_id), d);
+		}
 		const items: Array<{
 			id: string;
 			d: string;
@@ -601,9 +772,25 @@
 			labelY?: number;
 		}> = [];
 		for (const edge of graph.edges) {
-			const srcNode = map.get(edge.source);
-			const tgtNode = map.get(edge.target);
+			let srcNode = map.get(edge.source);
+			let tgtNode = map.get(edge.target);
 			if (!srcNode || !tgtNode) continue;
+
+			const srcCollapsed = collapsedChildIds.has(srcNode.id);
+			const tgtCollapsed = collapsedChildIds.has(tgtNode.id);
+			if (srcCollapsed && tgtCollapsed) continue;
+			if (srcNode.type === 'dayBlock' && collapsedDayIds.has(srcNode.id) && tgtCollapsed) continue;
+			if (srcCollapsed) {
+				const parentDay = srcNode.parentId ? dayKeyToDay.get(srcNode.parentId) : undefined;
+				if (!parentDay) continue;
+				srcNode = parentDay;
+			}
+			if (tgtCollapsed) {
+				const parentDay = tgtNode.parentId ? dayKeyToDay.get(tgtNode.parentId) : undefined;
+				if (!parentDay || parentDay.id === srcNode.id) continue;
+				tgtNode = parentDay;
+			}
+
 			const geom = computeEdgeGeometry(srcNode, tgtNode, edge);
 			const handle = (edge.sourceHandle || '').toLowerCase();
 			const isFailedBranch = handle === 'failed' || handle === 'false';
@@ -697,7 +884,25 @@
 		layoutFullGraph();
 	}
 
+	function focusNodeOnCanvas(nodeId: string) {
+		const node = nodeById.get(nodeId);
+		if (!node || !canvasElement) return;
+		const w = getNodeWidth(node);
+		const h = getNodeHeight(node);
+		const targetZoom = node.type === 'dayBlock' ? Math.max(0.55, Math.min(0.9, zoom)) : Math.max(0.75, zoom);
+		zoom = targetZoom;
+		panX = Math.round(canvasElement.clientWidth / 2 - (node.position.x + w / 2) * zoom);
+		panY = Math.round(
+			node.type === 'dayBlock'
+				? 32 - node.position.y * zoom
+				: canvasElement.clientHeight / 2 - (node.position.y + h / 2) * zoom
+		);
+		selectedNodeIds = new Set([node.id]);
+		showLintPopover = false;
+	}
+
 	function layoutFullGraph() {
+		recordHistory('Auto Layout');
 		const nodeHeights = measureCanvasHeightsMap();
 		const snapshot = $state.snapshot(graph) as WorkflowGraph;
 		const newGraph = autoLayoutGraph(snapshot, { nodeHeights });
@@ -714,6 +919,7 @@
 	}
 
 	function handleWheel(e: WheelEvent) {
+		contextMenu = null;
 		const rawTarget = e.target as Node | null;
 		const targetEl = rawTarget instanceof Element ? rawTarget : rawTarget?.parentElement ?? null;
 		if (targetEl?.closest('.quick-add-popover')) {
@@ -780,6 +986,7 @@
 		const { payload } = serializeSelectionToClipboard(snapshotGraph, selectedNodeIds);
 		const cutIds = new Set(payload.nodes.map((n) => n.id));
 		if (cutIds.size === 0) return;
+		recordHistory(`Cut ${cutIds.size} node${cutIds.size > 1 ? 's' : ''}`);
 		graph.nodes = graph.nodes.filter((n) => !cutIds.has(n.id));
 		graph.edges = graph.edges.filter((e) => !cutIds.has(e.source) && !cutIds.has(e.target));
 		selectedNodeIds = new Set();
@@ -792,6 +999,7 @@
 			offset
 		});
 		if (newNodes.length === 0) return;
+		recordHistory(`Paste ${newNodes.length} node${newNodes.length > 1 ? 's' : ''}`);
 		graph.nodes = [...graph.nodes, ...clonePlain(newNodes)];
 		graph.edges = [...graph.edges, ...clonePlain(newEdges)];
 		selectedNodeIds = newIds;
@@ -890,6 +1098,7 @@
 			jsonModalError = 'Cannot change start node type.';
 			return;
 		}
+		recordHistory('Update node from JSON');
 		selectedNode.type = incoming.type;
 		selectedNode.data = clonePlain(incoming.data ?? {});
 		requestAnimationFrame(() => refreshMeasuredHeights());
@@ -899,6 +1108,7 @@
 
 	function applyPresetToSelectedNode() {
 		if (!selectedNode) return;
+		recordHistory(`Apply ${presetKind.toUpperCase()} preset`);
 		const snapshot = $state.snapshot(graph) as WorkflowGraph;
 		const config: ProgressionPresetConfig = {
 			kind: presetKind,
@@ -984,6 +1194,7 @@
 		const target = quickAddTarget;
 		if (!target) return;
 
+		recordHistory(`Add ${meta.label}`);
 		const snapshot = $state.snapshot(graph) as WorkflowGraph;
 		const newId = `node_${meta.type}_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
 		const data = clonePlain(meta.defaultData);
@@ -1084,6 +1295,7 @@
 			}
 		}
 		if (toDelete.size === 0) return;
+		recordHistory(`Delete ${toDelete.size} node${toDelete.size > 1 ? 's' : ''}`);
 		graph.nodes = graph.nodes.filter((n) => !toDelete.has(n.id));
 		graph.edges = graph.edges.filter((e) => !toDelete.has(e.source) && !toDelete.has(e.target));
 		selectedNodeIds = new Set();
@@ -1135,6 +1347,20 @@
 		}
 
 		// Action shortcuts
+		if (isCmd && (e.key === 'z' || e.key === 'Z')) {
+			e.preventDefault();
+			if (e.shiftKey) {
+				performRedo();
+			} else {
+				performUndo();
+			}
+			return;
+		}
+		if (isCmd && (e.key === 'y' || e.key === 'Y')) {
+			e.preventDefault();
+			performRedo();
+			return;
+		}
 		if (isCmd && (e.key === 's' || e.key === 'S')) {
 			e.preventDefault();
 			saveGraph();
@@ -1191,6 +1417,10 @@
 		}
 		if (e.key === 'Escape') {
 			e.preventDefault();
+			if (contextMenu) {
+				contextMenu = null;
+				return;
+			}
 			if (quickAddTarget) {
 				quickAddTarget = null;
 				return;
@@ -1231,19 +1461,27 @@
 			refreshMeasuredHeights();
 			fitView();
 		});
+		const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+			if (!isDirty) return;
+			e.preventDefault();
+			e.returnValue = '';
+		};
 		window.addEventListener('keydown', handleKeyDown);
 		window.addEventListener('keyup', handleKeyUp);
 		window.addEventListener('paste', handleWindowPaste);
+		window.addEventListener('beforeunload', handleBeforeUnload);
 		return () => {
 			window.removeEventListener('keydown', handleKeyDown);
 			window.removeEventListener('keyup', handleKeyUp);
 			window.removeEventListener('paste', handleWindowPaste);
+			window.removeEventListener('beforeunload', handleBeforeUnload);
 		};
 	});
 
 	function handleCanvasMouseDown(e: MouseEvent) {
 		const target = e.target as HTMLElement;
-		if (target.closest('.quick-add-popover')) return;
+		if (target.closest('.quick-add-popover') || target.closest('.studio-context-menu')) return;
+		contextMenu = null;
 		if (quickAddTarget) {
 			quickAddTarget = null;
 		}
@@ -1379,6 +1617,21 @@
 		lastDragDy = NaN;
 		isPanning = false;
 		isBoxSelecting = false;
+		if (draggingNodeId && dragSnapshotBeforeMove) {
+			let moved = false;
+			for (const [nid, startPos] of dragStartNodePositions.entries()) {
+				const n = nodeById.get(nid);
+				if (n && (n.position.x !== startPos.x || n.position.y !== startPos.y)) {
+					moved = true;
+					break;
+				}
+			}
+			if (moved) {
+				historyStack = pushHistory(historyStack, dragSnapshotBeforeMove, 'Move node(s)');
+				editRevision += 1;
+			}
+			dragSnapshotBeforeMove = null;
+		}
 		draggingNodeId = null;
 
 		if (connectingSourceNodeId) {
@@ -1444,6 +1697,7 @@
 		draggingNodeId = nodeId;
 		dragStartMouseX = e.clientX;
 		dragStartMouseY = e.clientY;
+		dragSnapshotBeforeMove = $state.snapshot(graph) as WorkflowGraph;
 
 		dragStartNodePositions.clear();
 		for (const sid of selectedNodeIds) {
@@ -1491,6 +1745,7 @@
 		);
 
 		if (!exists) {
+			recordHistory('Connect nodes');
 			graph.edges = [
 				...graph.edges,
 				{
@@ -1509,10 +1764,12 @@
 
 	function deleteEdge(edgeId: string, e: MouseEvent) {
 		e.stopPropagation();
+		recordHistory('Delete connection');
 		graph.edges = graph.edges.filter((ed) => ed.id !== edgeId);
 	}
 
 	function addNodeFromPalette(meta: (typeof NODE_CATALOG)[0]) {
+		recordHistory(`Add ${meta.label}`);
 		const newId = `node_${meta.type}_${Date.now()}`;
 		const data = clonePlain(meta.defaultData);
 
@@ -1541,6 +1798,7 @@
 	function addNodeToDay(dayId: string) {
 		const day = graph.nodes.find((n) => n.id === dayId);
 		if (!day) return;
+		recordHistory('Add exercise to day');
 
 		const children = graph.nodes.filter((n) => n.parentId === dayId);
 		const lastChild = children[children.length - 1];
@@ -1599,6 +1857,7 @@
 				body: JSON.stringify(graph)
 			});
 			if (res.ok) {
+				savedRevision = editRevision;
 				saveMessage = 'Routine saved successfully!';
 				onSaveSuccess?.();
 				setTimeout(() => (saveMessage = null), 4000);
@@ -1638,6 +1897,16 @@
 				Graph Studio
 			</span>
 
+			{#if isDirty}
+				<span
+					class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-warning/15 text-warning border border-warning/30 flex items-center gap-1"
+					title="You have unsaved changes"
+				>
+					<span class="w-1.5 h-1.5 rounded-full bg-warning animate-pulse"></span>
+					<span>Unsaved</span>
+				</span>
+			{/if}
+
 			{#if saveMessage}
 				<span class="text-xs font-semibold px-3 py-1 rounded-xl bg-tertiary/15 text-tertiary border border-tertiary/30 animate-fade-in flex items-center gap-1.5">
 					<span class="material-symbols-outlined text-sm">check_circle</span>
@@ -1646,7 +1915,88 @@
 			{/if}
 		</div>
 
-		<div class="flex items-center space-x-3">
+		<div class="flex items-center space-x-2.5">
+			<!-- UNDO / REDO -->
+			<div class="inline-flex items-center rounded-xl border border-outline-variant/25 bg-surface-container p-0.5">
+				<button
+					type="button"
+					class="p-1.5 rounded-lg text-xs transition-colors flex items-center justify-center {canUndoGraph ? 'text-on-surface hover:bg-surface-container-high' : 'text-on-surface-variant/35 cursor-not-allowed'}"
+					disabled={!canUndoGraph}
+					onclick={performUndo}
+					title={canUndoGraph ? `Undo: ${historyStack.past[historyStack.past.length - 1]?.label} (Ctrl+Z)` : 'Nothing to undo (Ctrl+Z)'}
+				>
+					<span class="material-symbols-outlined text-base">undo</span>
+				</button>
+				<button
+					type="button"
+					class="p-1.5 rounded-lg text-xs transition-colors flex items-center justify-center {canRedoGraph ? 'text-on-surface hover:bg-surface-container-high' : 'text-on-surface-variant/35 cursor-not-allowed'}"
+					disabled={!canRedoGraph}
+					onclick={performRedo}
+					title={canRedoGraph ? `Redo: ${historyStack.future[0]?.label} (Ctrl+Shift+Z)` : 'Nothing to redo (Ctrl+Shift+Z)'}
+				>
+					<span class="material-symbols-outlined text-base">redo</span>
+				</button>
+			</div>
+
+			<!-- GRAPH LINT INDICATOR -->
+			<div class="relative">
+				<button
+					type="button"
+					class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold transition-colors {lintErrorCount > 0 ? 'bg-error/15 border-error/40 text-error hover:bg-error/25' : lintWarningCount > 0 ? 'bg-warning/15 border-warning/40 text-warning hover:bg-warning/25' : 'bg-success/10 border-success/30 text-success hover:bg-success/20'}"
+					onclick={() => (showLintPopover = !showLintPopover)}
+					title="Inspect real-time graph validation"
+				>
+					<span class="material-symbols-outlined text-sm">
+						{lintErrorCount > 0 ? 'error' : lintWarningCount > 0 ? 'warning' : 'verified'}
+					</span>
+					<span>
+						{lintIssues.length === 0
+							? '0 issues'
+							: lintErrorCount > 0
+								? `${lintErrorCount} err${lintWarningCount > 0 ? ` • ${lintWarningCount} warn` : ''}`
+								: `${lintWarningCount} warn`}
+					</span>
+				</button>
+
+				{#if showLintPopover}
+					<div class="absolute right-0 mt-2 w-80 bg-surface-container-low border border-outline-variant/30 rounded-2xl shadow-2xl z-50 overflow-hidden animate-fade-in">
+						<div class="px-3.5 py-2.5 border-b border-outline-variant/20 bg-surface-container flex items-center justify-between">
+							<span class="font-headline text-xs font-bold text-on-surface">Graph Validation</span>
+							<button
+								type="button"
+								class="text-xs text-on-surface-variant hover:text-on-surface"
+								onclick={() => (showLintPopover = false)}
+							>
+								✕
+							</button>
+						</div>
+						<div class="max-h-72 overflow-y-auto p-2 space-y-1.5">
+							{#if lintIssues.length === 0}
+								<div class="px-3 py-5 text-center text-xs text-success font-semibold flex flex-col items-center gap-1">
+									<span class="material-symbols-outlined text-xl">check_circle</span>
+									<span>Graph looks healthy and ready to sync.</span>
+								</div>
+							{:else}
+								{#each lintIssues as issue (issue.id)}
+									<button
+										type="button"
+										class="w-full text-left p-2 rounded-xl border transition-colors flex items-start gap-2 {issue.severity === 'error' ? 'bg-error/10 border-error/25 hover:bg-error/15 text-error' : 'bg-warning/10 border-warning/25 hover:bg-warning/15 text-warning'} {issue.nodeId ? 'cursor-pointer' : 'cursor-default'}"
+										onclick={() => {
+											if (issue.nodeId) focusNodeOnCanvas(issue.nodeId);
+										}}
+									>
+										<span class="material-symbols-outlined text-sm mt-0.5 shrink-0">
+											{issue.severity === 'error' ? 'error' : 'warning'}
+										</span>
+										<span class="text-[11px] leading-snug text-on-surface">{issue.message}</span>
+									</button>
+								{/each}
+							{/if}
+						</div>
+					</div>
+				{/if}
+			</div>
+
 			<!-- AUTO LAYOUT BUTTON -->
 			<button
 				class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-tertiary/30 bg-tertiary/10 text-xs font-bold text-tertiary hover:bg-tertiary/20 hover:border-tertiary/50 transition-all shadow-sm"
@@ -1698,13 +2048,46 @@
 
 	{#if activeTab === 'studio'}
 		<div class="flex flex-1 overflow-hidden relative">
-			<!-- Left Node Palette with RepEngine Material 3 styling -->
-			<aside class="w-72 bg-surface-container-low border-r border-outline-variant/20 flex flex-col z-10 overflow-y-auto">
-				<div class="p-4 border-b border-outline-variant/20">
-					<h3 class="font-headline text-xs font-bold text-on-surface-variant uppercase tracking-wider">Node Palette</h3>
-					<p class="text-[11px] text-on-surface-variant/70 mt-0.5">Click to add node to canvas</p>
+			<!-- Left Node Palette / Outline Drawer with RepEngine Material 3 styling -->
+			<aside class="w-72 bg-surface-container-low border-r border-outline-variant/20 flex flex-col z-10 overflow-hidden">
+				<div class="p-2.5 border-b border-outline-variant/20 space-y-2">
+					<div class="grid grid-cols-2 rounded-xl bg-surface-container p-1 border border-outline-variant/20 text-xs">
+						<button
+							type="button"
+							class="py-1.5 rounded-lg font-bold flex items-center justify-center gap-1.5 transition-colors {leftSidebarTab === 'palette' ? 'bg-surface-container-highest text-on-surface shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}"
+							onclick={() => (leftSidebarTab = 'palette')}
+						>
+							<span class="material-symbols-outlined text-sm">widgets</span>
+							<span>Palette</span>
+						</button>
+						<button
+							type="button"
+							class="py-1.5 rounded-lg font-bold flex items-center justify-center gap-1.5 transition-colors {leftSidebarTab === 'outline' ? 'bg-surface-container-highest text-on-surface shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}"
+							onclick={() => (leftSidebarTab = 'outline')}
+						>
+							<span class="material-symbols-outlined text-sm">view_list</span>
+							<span>Outline</span>
+						</button>
+					</div>
+					<p class="text-[11px] text-on-surface-variant/70 px-1">
+						{leftSidebarTab === 'palette'
+							? 'Click to add node to canvas'
+							: 'Quick edit sets, reps, load & order'}
+					</p>
 				</div>
 
+				<div class="flex-1 overflow-y-auto overscroll-contain">
+				{#if leftSidebarTab === 'outline'}
+					<DayOutlinePanel
+						{graph}
+						{selectedNodeId}
+						onSelectNode={(id) => (selectedNodeIds = new Set([id]))}
+						onFocusNode={(id) => focusNodeOnCanvas(id)}
+						onAddExerciseToDay={(dayId) => addNodeToDay(dayId)}
+						onMoveNode={(id, dir) => reorderNodeInDay(id, dir)}
+						onMutateGraph={() => (editRevision += 1)}
+					/>
+				{:else}
 				<div class="p-3 space-y-4">
 					<div>
 						<h4 class="text-[10px] font-bold text-secondary uppercase tracking-wider px-2 mb-2 flex items-center gap-1">
@@ -1778,6 +2161,8 @@
 						</div>
 					</div>
 				</div>
+				{/if}
+				</div>
 			</aside>
 
 			<!-- Canvas Workspace + Floating Overlays Wrapper -->
@@ -1792,6 +2177,7 @@
 					onmousemove={handleCanvasMouseMove}
 					onmouseup={handleCanvasMouseUp}
 					onwheel={handleWheel}
+					oncontextmenu={openCanvasContextMenu}
 				>
 					<!-- Subtle dotted grid matching Prototype -->
 					<svg class="absolute inset-0 w-full h-full pointer-events-none opacity-25">
@@ -1811,15 +2197,20 @@
 					<!-- 1. Day Containers Layer (Background Swimlanes) -->
 					{#each dayBlockNodes as day (day.id)}
 						{@const isSelected = selectedNodeIds.has(day.id)}
+						{@const isCollapsed = collapsedDayIds.has(day.id)}
 						{@const w = getNodeWidth(day)}
-						{@const h = getNodeHeight(day)}
+						{@const h = isCollapsed ? 168 : getNodeHeight(day)}
 						{@const rawDayOrder = day.data?.day_order || day.data?.day_id?.replace(/\D/g, '') || ''}
+						{@const dayChildren = standardNodes.filter((n) => n.parentId === day.id || (day.data?.day_id && n.parentId === day.data.day_id))}
+						{@const dayExerciseCount = dayChildren.filter((n) => ['exerciseBlock', 'exercise', 'exercise_timed', 'superset'].includes(n.type)).length}
+						{@const dayIssues = lintIssuesByNodeId.get(day.id) ?? []}
 						<!-- svelte-ignore a11y_click_events_have_key_events -->
 						<!-- svelte-ignore a11y_no_static_element_interactions -->
 						<div
 							class="day-container absolute rounded-3xl border-2 border-dashed transition-[border-color] cursor-move select-none {isSelected ? 'border-secondary bg-secondary/15 ring-2 ring-secondary/40' : 'border-outline-variant/30 bg-surface-container-lowest/40 hover:border-secondary/40'}"
 							style="left: {day.position.x}px; top: {day.position.y}px; width: {w}px; height: {h}px; z-index: 1;"
 							onmousedown={(e) => startNodeDrag(e, day.id)}
+							oncontextmenu={(e) => openNodeContextMenu(e, day.id)}
 							onmouseup={(e) => {
 								if (connectingSourceNodeId && connectingSourceNodeId !== day.id) {
 									completeConnection(e, day.id);
@@ -1874,16 +2265,38 @@
 									</div>
 								</div>
 
-								<button
-									class="w-7 h-7 rounded-xl bg-surface-container border border-outline-variant/30 text-on-surface-variant hover:text-secondary hover:border-secondary/40 transition-all flex items-center justify-center shrink-0"
-									title="Add exercise to this day"
-									onclick={(e) => {
-										e.stopPropagation();
-										addNodeToDay(day.id);
-									}}
-								>
-									<span class="material-symbols-outlined text-base">add</span>
-								</button>
+								<div class="flex items-center gap-1.5 shrink-0">
+									{#if dayIssues.length > 0}
+										<span
+											class="px-1.5 py-0.5 rounded-md bg-warning/15 text-warning border border-warning/30 text-[10px] font-bold"
+											title={dayIssues.map((i) => i.message).join('\n')}
+										>
+											{dayIssues.length}
+										</span>
+									{/if}
+									<button
+										type="button"
+										class="w-7 h-7 rounded-xl bg-surface-container border border-outline-variant/30 text-on-surface-variant hover:text-on-surface transition-all flex items-center justify-center"
+										title={isCollapsed ? 'Expand day' : 'Collapse day'}
+										onclick={(e) => {
+											e.stopPropagation();
+											toggleDayCollapse(day.id);
+										}}
+									>
+										<span class="material-symbols-outlined text-base">{isCollapsed ? 'unfold_more' : 'unfold_less'}</span>
+									</button>
+									<button
+										class="w-7 h-7 rounded-xl bg-surface-container border border-outline-variant/30 text-on-surface-variant hover:text-secondary hover:border-secondary/40 transition-all flex items-center justify-center"
+										title="Add exercise to this day"
+										onclick={(e) => {
+											e.stopPropagation();
+											if (isCollapsed) toggleDayCollapse(day.id);
+											addNodeToDay(day.id);
+										}}
+									>
+										<span class="material-symbols-outlined text-base">add</span>
+									</button>
+								</div>
 
 								<button
 									type="button"
@@ -1896,6 +2309,22 @@
 									<span class="hidden group-hover/port:inline text-[11px] font-black leading-none text-primary">+</span>
 								</button>
 							</div>
+
+							{#if isCollapsed}
+								<div class="px-4 py-3 flex items-center justify-between text-xs text-on-surface-variant">
+									<span>{dayExerciseCount} exercise{dayExerciseCount === 1 ? '' : 's'} • {dayChildren.length} nodes</span>
+									<button
+										type="button"
+										class="text-secondary font-bold hover:underline"
+										onclick={(e) => {
+											e.stopPropagation();
+											toggleDayCollapse(day.id);
+										}}
+									>
+										Expand
+									</button>
+								</div>
+							{/if}
 						</div>
 					{/each}
 
@@ -2001,9 +2430,11 @@
 
 					<!-- 3. Standard Nodes Layer (Foreground Cards) -->
 					{#each standardNodes as node (node.id)}
+						{#if !collapsedChildIds.has(node.id)}
 						{@const visual = getNodeVisual(node.type)}
 						{@const isSelected = selectedNodeIds.has(node.id)}
 						{@const w = getNodeWidth(node)}
+						{@const nodeIssues = lintIssuesByNodeId.get(node.id) ?? []}
 						<!-- svelte-ignore a11y_click_events_have_key_events -->
 						<!-- svelte-ignore a11y_no_static_element_interactions -->
 						<div
@@ -2011,6 +2442,7 @@
 							class="node-card absolute rounded-2xl bg-surface-container border {isSelected ? 'border-primary shadow-md ring-2 ring-primary/50 ring-offset-2 ring-offset-background' : 'border-outline-variant/30 shadow-sm hover:border-outline-variant/60'} cursor-move transition-[border-color] select-none {isPanning ? 'pointer-events-none' : ''}"
 							style="left: {node.position.x}px; top: {node.position.y}px; width: {w}px; z-index: 10;"
 							onmousedown={(e) => startNodeDrag(e, node.id)}
+							oncontextmenu={(e) => openNodeContextMenu(e, node.id)}
 							onmouseup={(e) => {
 								if (connectingSourceNodeId && connectingSourceNodeId !== node.id && node.type !== 'start') {
 									completeConnection(e, node.id);
@@ -2116,17 +2548,31 @@
 											</span>
 										{/if}
 									</div>
-									<button
-										class="text-on-surface-variant hover:text-error text-xs p-1"
-										title="Delete node"
-										onclick={(e) => {
-											e.stopPropagation();
-											selectedNodeIds = new Set([node.id]);
-											deleteSelectedNodes();
-										}}
-									>
-										✕
-									</button>
+									<div class="flex items-center gap-1">
+										{#if nodeIssues.length > 0}
+											{@const hasErr = nodeIssues.some((i) => i.severity === 'error')}
+											<span
+												class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-bold {hasErr ? 'bg-error/15 text-error border border-error/30' : 'bg-warning/15 text-warning border border-warning/30'}"
+												title={nodeIssues.map((i) => i.message).join('\n')}
+											>
+												<span class="material-symbols-outlined text-[12px]">{hasErr ? 'error' : 'warning'}</span>
+												<span>{nodeIssues.length}</span>
+											</span>
+										{/if}
+										{#if node.type !== 'start'}
+											<button
+												class="text-on-surface-variant hover:text-error text-xs p-1"
+												title="Delete node"
+												onclick={(e) => {
+													e.stopPropagation();
+													selectedNodeIds = new Set([node.id]);
+													deleteSelectedNodes();
+												}}
+											>
+												✕
+											</button>
+										{/if}
+									</div>
 								</div>
 
 								<!-- Title / Name -->
@@ -2212,6 +2658,7 @@
 								{/if}
 							</div>
 						</div>
+						{/if}
 					{/each}
 
 					<!-- 4. Edge Midpoint Quick-Add (+) & Delete (✕) Micro-Toolbar -->
@@ -2254,6 +2701,196 @@
 					{/each}
 				</div>
 				</main>
+
+				<!-- Day Jumper Bar (top-left outside <main>) -->
+				{#if dayJumperItems.length > 1}
+					<div class="absolute top-3 left-3 max-w-[calc(100%-24px)] overflow-x-auto bg-surface-container-low/90 backdrop-blur border border-outline-variant/20 rounded-xl p-1 flex items-center gap-1 text-[11px] shadow-lg z-20">
+						{#each dayJumperItems as item (item.id)}
+							{@const isDayActive = selectedNodeIds.has(item.id) || (selectedNode?.parentId && selectedNode.parentId === item.id)}
+							<button
+								type="button"
+								class="px-2.5 py-1 rounded-lg font-bold whitespace-nowrap transition-colors flex items-center gap-1 {isDayActive ? 'bg-secondary/20 text-secondary border border-secondary/40' : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container border border-transparent'}"
+								onclick={() => focusNodeOnCanvas(item.id)}
+								title={`Focus ${item.label}`}
+							>
+								{#if item.isStart}
+									<span class="material-symbols-outlined text-xs text-primary">play_circle</span>
+								{:else}
+									<span class="material-symbols-outlined text-xs">calendar_today</span>
+								{/if}
+								<span>{item.label}</span>
+							</button>
+						{/each}
+					</div>
+				{/if}
+
+				<!-- Context Menu Popover -->
+				{#if contextMenu}
+					{@const cmWidth = 220}
+					{@const cmHeight = contextMenu.kind === 'node' ? 280 : 190}
+					{@const cw = canvasElement ? canvasElement.clientWidth : 1000}
+					{@const ch = canvasElement ? canvasElement.clientHeight : 700}
+					{@const cmX = Math.max(12, Math.min(contextMenu.x, cw - cmWidth - 12))}
+					{@const cmY = Math.max(12, Math.min(contextMenu.y, ch - cmHeight - 12))}
+					<!-- svelte-ignore a11y_no_static_element_interactions -->
+					<div
+						class="studio-context-menu absolute w-56 bg-surface-container-low/95 backdrop-blur-md border border-outline-variant/35 rounded-2xl shadow-2xl z-40 p-1.5 space-y-0.5 text-xs animate-fade-in"
+						style="left: {cmX}px; top: {cmY}px;"
+						onmousedown={(e) => e.stopPropagation()}
+						onwheel={(e) => e.stopPropagation()}
+					>
+						{#if contextMenu.kind === 'node'}
+							{@const targetNode = nodeById.get(contextMenu.nodeId)}
+							{@const moveStatus = canMoveNodeWithinDay($state.snapshot(graph) as WorkflowGraph, contextMenu.nodeId)}
+							{#if targetNode && targetNode.type !== 'dayEnd'}
+								<button
+									type="button"
+									class="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-primary/15 text-primary font-semibold flex items-center gap-2"
+									onclick={() => {
+										const handle =
+											targetNode.type === 'ifCondition' ? 'true' : targetNode.type === 'ifFailed' ? 'success' : 'output';
+										const port = getSourcePortPosition(targetNode, handle);
+										contextMenu = null;
+										openQuickAdd({
+											mode: 'port',
+											sourceNodeId: targetNode.id,
+											sourceHandle: handle,
+											graphX: port.x,
+											graphY: port.y + 8
+										});
+									}}
+								>
+									<span class="material-symbols-outlined text-sm">add_circle</span>
+									<span>Quick-Add Next Node</span>
+								</button>
+							{/if}
+							{#if moveStatus.canMoveUp}
+								<button
+									type="button"
+									class="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-surface-container-high text-on-surface flex items-center gap-2"
+									onclick={() => {
+										const id = contextMenu!.kind === 'node' ? contextMenu!.nodeId : '';
+										contextMenu = null;
+										if (id) reorderNodeInDay(id, 'up');
+									}}
+								>
+									<span class="material-symbols-outlined text-sm">arrow_upward</span>
+									<span>Move Up in Day</span>
+								</button>
+							{/if}
+							{#if moveStatus.canMoveDown}
+								<button
+									type="button"
+									class="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-surface-container-high text-on-surface flex items-center gap-2"
+									onclick={() => {
+										const id = contextMenu!.kind === 'node' ? contextMenu!.nodeId : '';
+										contextMenu = null;
+										if (id) reorderNodeInDay(id, 'down');
+									}}
+								>
+									<span class="material-symbols-outlined text-sm">arrow_downward</span>
+									<span>Move Down in Day</span>
+								</button>
+							{/if}
+							{#if targetNode?.type !== 'start'}
+								<button
+									type="button"
+									class="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-surface-container-high text-on-surface flex items-center gap-2"
+									onclick={() => {
+										contextMenu = null;
+										copySelectedNodes();
+									}}
+								>
+									<span class="material-symbols-outlined text-sm">content_copy</span>
+									<span>Copy JSON</span>
+								</button>
+								<button
+									type="button"
+									class="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-surface-container-high text-on-surface flex items-center gap-2"
+									onclick={() => {
+										contextMenu = null;
+										duplicateSelectedNodes();
+									}}
+								>
+									<span class="material-symbols-outlined text-sm">library_add</span>
+									<span>Duplicate</span>
+								</button>
+							{/if}
+							<button
+								type="button"
+								class="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-surface-container-high text-on-surface flex items-center gap-2"
+								onclick={() => {
+									contextMenu = null;
+									openJsonModal('selection');
+								}}
+							>
+								<span class="material-symbols-outlined text-sm">data_object</span>
+								<span>View / Edit JSON</span>
+							</button>
+							{#if targetNode?.type !== 'start'}
+								<div class="h-px bg-outline-variant/20 my-1"></div>
+								<button
+									type="button"
+									class="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-error/15 text-error font-semibold flex items-center gap-2"
+									onclick={() => {
+										contextMenu = null;
+										deleteSelectedNodes();
+									}}
+								>
+									<span class="material-symbols-outlined text-sm">delete</span>
+									<span>Delete</span>
+								</button>
+							{/if}
+						{:else}
+							<button
+								type="button"
+								class="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-primary/15 text-primary font-semibold flex items-center gap-2"
+								onclick={() => {
+									const gx = contextMenu!.kind === 'canvas' ? contextMenu!.graphX : 200;
+									const gy = contextMenu!.kind === 'canvas' ? contextMenu!.graphY : 200;
+									contextMenu = null;
+									openQuickAdd({ mode: 'canvas', graphX: gx, graphY: gy });
+								}}
+							>
+								<span class="material-symbols-outlined text-sm">add_circle</span>
+								<span>Add Node Here</span>
+							</button>
+							<button
+								type="button"
+								class="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-surface-container-high text-on-surface flex items-center gap-2"
+								onclick={() => {
+									contextMenu = null;
+									pasteNodes();
+								}}
+							>
+								<span class="material-symbols-outlined text-sm">content_paste</span>
+								<span>Paste JSON</span>
+							</button>
+							<button
+								type="button"
+								class="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-surface-container-high text-on-surface flex items-center gap-2"
+								onclick={() => {
+									contextMenu = null;
+									fitView();
+								}}
+							>
+								<span class="material-symbols-outlined text-sm">fit_screen</span>
+								<span>Fit View</span>
+							</button>
+							<button
+								type="button"
+								class="w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-surface-container-high text-tertiary font-semibold flex items-center gap-2"
+								onclick={() => {
+									contextMenu = null;
+									handleAutoLayout();
+								}}
+							>
+								<span class="material-symbols-outlined text-sm">auto_fix_high</span>
+								<span>Auto Layout</span>
+							</button>
+						{/if}
+					</div>
+				{/if}
 
 				<!-- Multi-Select Floating Action Pill (outside <main> canvas events) -->
 				{#if selectedNodeIds.size > 1}
@@ -2546,13 +3183,60 @@
 
 			<!-- Right Node Properties Drawer with RepEngine Forms -->
 			{#if selectedNode}
-				<aside class="w-80 bg-surface-container-low border-l border-outline-variant/20 p-5 overflow-y-auto z-10 flex flex-col">
+				<!-- svelte-ignore a11y_no_static_element_interactions -->
+				<aside
+					class="w-80 bg-surface-container-low border-l border-outline-variant/20 p-5 overflow-y-auto z-10 flex flex-col"
+					onfocusin={() => {
+						if (!inspectorFocusSnapshot) {
+							inspectorFocusSnapshot = $state.snapshot(graph) as WorkflowGraph;
+							inspectorFocusSnapshotJson = JSON.stringify(inspectorFocusSnapshot);
+						}
+					}}
+					oninput={() => {
+						editRevision += 1;
+					}}
+					onchange={() => {
+						editRevision += 1;
+					}}
+					onfocusout={(e) => {
+						const nextTarget = e.relatedTarget as Node | null;
+						if (nextTarget && e.currentTarget.contains(nextTarget)) return;
+						if (inspectorFocusSnapshot && inspectorFocusSnapshotJson) {
+							const currentJson = JSON.stringify($state.snapshot(graph));
+							if (currentJson !== inspectorFocusSnapshotJson) {
+								historyStack = pushHistory(historyStack, inspectorFocusSnapshot, 'Edit properties');
+							}
+						}
+						inspectorFocusSnapshot = null;
+						inspectorFocusSnapshotJson = null;
+					}}
+				>
 					<div class="flex items-center justify-between pb-3 border-b border-outline-variant/20 mb-4">
 						<div class="flex items-center gap-2">
 							<span class="material-symbols-outlined text-primary text-lg">tune</span>
 							<h3 class="font-headline font-bold text-sm text-on-surface">Properties</h3>
 						</div>
 						<div class="flex items-center gap-1">
+							{#if selectedMoveStatus.canMoveUp || selectedMoveStatus.canMoveDown}
+								<button
+									type="button"
+									class="p-1 rounded-lg hover:bg-surface-container text-on-surface-variant hover:text-on-surface disabled:opacity-30 transition-colors"
+									disabled={!selectedMoveStatus.canMoveUp}
+									title="Move Up in Day"
+									onclick={() => selectedNode && reorderNodeInDay(selectedNode.id, 'up')}
+								>
+									<span class="material-symbols-outlined text-base">arrow_upward</span>
+								</button>
+								<button
+									type="button"
+									class="p-1 rounded-lg hover:bg-surface-container text-on-surface-variant hover:text-on-surface disabled:opacity-30 transition-colors"
+									disabled={!selectedMoveStatus.canMoveDown}
+									title="Move Down in Day"
+									onclick={() => selectedNode && reorderNodeInDay(selectedNode.id, 'down')}
+								>
+									<span class="material-symbols-outlined text-base">arrow_downward</span>
+								</button>
+							{/if}
 							{#if selectedNode.type !== 'start'}
 								<button
 									type="button"
@@ -2718,82 +3402,22 @@
 						</datalist>
 
 						{#snippet exerciseSelector(label: string, nameKey: string, slugKey: string, isTimed: boolean)}
-							{@const currentName = String(selectedNode?.data?.[nameKey] ?? '')}
-							{@const currentSlug = selectedNode?.data?.[slugKey] ? String(selectedNode.data[slugKey]) : undefined}
-							{@const selectVal = resolveExerciseSelectValue(currentName, currentSlug)}
-							{@const catalogEntry = selectVal && selectVal !== CUSTOM_EXERCISE_VALUE ? findCatalogExerciseBySlug(selectVal) : undefined}
-							<div class="space-y-1.5">
-								<span class="text-on-surface-variant block font-medium">{label}</span>
-								<select
-									value={selectVal}
-									onchange={(e) => {
-										if (!selectedNode) return;
-										const val = (e.currentTarget as HTMLSelectElement).value;
-										if (val === CUSTOM_EXERCISE_VALUE) {
-											selectedNode.data[slugKey] = 'custom';
-										} else if (val === '') {
-											selectedNode.data[nameKey] = '';
-											selectedNode.data[slugKey] = '';
-										} else {
-											const picked = findCatalogExerciseBySlug(val);
-											if (picked) {
-												selectedNode.data[nameKey] = picked.name;
-												selectedNode.data[slugKey] = picked.slug;
-												if (isTimed && picked.defaultDuration && !selectedNode.data.duration) {
-													selectedNode.data.duration = picked.defaultDuration;
-												}
-											}
-										}
-									}}
-									class="w-full bg-surface-container-high border border-outline-variant/30 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-semibold"
-								>
-									<option value="">-- Select exercise --</option>
-									{#each EXERCISE_CATEGORIES as category}
-										<optgroup label={category}>
-											{#each EXERCISE_CATALOG.filter((item) => item.category === category) as item (item.slug)}
-												<option value={item.slug}>{item.name}</option>
-											{/each}
-										</optgroup>
-									{/each}
-									<option value={CUSTOM_EXERCISE_VALUE}>Custom (type name)...</option>
-								</select>
-
-								{#if selectVal === CUSTOM_EXERCISE_VALUE}
-									<input
-										type="text"
-										bind:value={selectedNode!.data[nameKey]}
-										placeholder="Custom exercise name..."
-										class="w-full bg-surface-container-high border border-primary/40 rounded-xl px-3 py-2 text-on-surface focus:border-primary font-bold"
-									/>
-									{#if currentName.trim()}
-										<div class="flex justify-end px-1">
-											<button
-												type="button"
-												class="inline-flex items-center gap-1 rounded-lg border border-outline-variant/30 bg-surface-container-high px-2 py-0.5 text-[10px] font-semibold text-primary hover:border-primary/40 cursor-pointer"
-												onclick={() => openExerciseDemo(currentName, 'custom')}
-											>
-												<span class="material-symbols-outlined text-xs">accessibility_new</span>
-												<span>Preview / YouTube</span>
-											</button>
-										</div>
-									{/if}
-								{:else if catalogEntry}
-									<div class="flex items-center justify-between gap-2 text-[10px] text-on-surface-variant/80 px-1">
-										<div class="flex items-center gap-1.5 min-w-0 truncate">
-											<span class="uppercase tracking-wider">{catalogEntry.equipment}</span>
-											<span class="font-mono text-primary/80 truncate">• {catalogEntry.slug}</span>
-										</div>
-										<button
-											type="button"
-											class="inline-flex shrink-0 items-center gap-1 rounded-lg border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary hover:bg-primary/20 cursor-pointer"
-											onclick={() => openExerciseDemo(catalogEntry.name, catalogEntry.slug)}
-										>
-											<span class="material-symbols-outlined text-xs">accessibility_new</span>
-											<span>Demo</span>
-										</button>
-									</div>
-								{/if}
-							</div>
+							<ExerciseCombobox
+								{label}
+								exerciseName={String(selectedNode?.data?.[nameKey] ?? '')}
+								exerciseSlug={selectedNode?.data?.[slugKey] ? String(selectedNode.data[slugKey]) : undefined}
+								{isTimed}
+								onSelect={(picked) => {
+									if (!selectedNode) return;
+									recordHistory(`Change ${label.toLowerCase()}`);
+									selectedNode.data[nameKey] = picked.name;
+									selectedNode.data[slugKey] = picked.slug;
+									if (isTimed && picked.defaultDuration && !selectedNode.data.duration) {
+										selectedNode.data.duration = picked.defaultDuration;
+									}
+								}}
+								onOpenDemo={(name, slug) => openExerciseDemo(name, slug)}
+							/>
 						{/snippet}
 
 						<div>
@@ -3259,6 +3883,10 @@
 							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
 								<span>Copy / Cut / Paste</span>
 								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-on-surface">Ctrl+C / X / V</span>
+							</div>
+							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
+								<span>Undo / Redo</span>
+								<span class="font-mono bg-surface-container-highest px-1.5 py-0.5 rounded text-[11px] text-secondary">Ctrl+Z / Shift+Z</span>
 							</div>
 							<div class="flex items-center justify-between p-2 rounded-xl bg-surface-container">
 								<span>Delete</span>
