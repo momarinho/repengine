@@ -191,6 +191,8 @@ var catalogExerciseSlugs = map[string]string{
 	"prancha leve (inclinada ou no chão)":         "plank",
 	"prancha leve":                                "plank",
 	"mobilidade leve e aquecimento":               "dynamic_warmup_mobility",
+	"torção de tronco sentada":                    "russian_twist",
+	"isometria abdominal (hollow body leve)":      "hollow_body_hold",
 }
 
 // ResolveExerciseSlug returns the canonical catalog slug for an exercise name or alias.

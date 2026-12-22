@@ -1538,8 +1538,8 @@ func GentleKneeFriendlyPTBRGraph() *WorkflowGraph {
 	days := []gentleDaySpec{
 		{
 			DayID:    "day_a",
-			Name:     "Dia A - Leve (Superior, Core e Panturrilha)",
-			Subtitle: "Sem equipamento e sem impacto nos joelhos. Comece com 2-3 min de caminhada leve e rotação suave dos ombros.",
+			Name:     "Dia A - Leve (Superior, Core e Postura)",
+			Subtitle: "100% sem equipamento e sem máquinas. Comece com 2-3 min de caminhada leve e rotação suave dos ombros.",
 			X:        80,
 			Exercises: []gentleExerciseSpec{
 				{
@@ -1552,17 +1552,6 @@ func GentleKneeFriendlyPTBRGraph() *WorkflowGraph {
 					MaxReps:     10,
 					RestSeconds: 90,
 					Notes:       "Apoie as mãos na parede ou em uma bancada/mesa firme (evite apoiar os joelhos no chão). Desça devagar e empurre com controle.",
-				},
-				{
-					Key:         "seated_calf",
-					Name:        "Elevação de Panturrilha Sentada",
-					Slug:        "seated_calf_raise",
-					Sets:        3,
-					Reps:        "12-15",
-					MinReps:     12,
-					MaxReps:     15,
-					RestSeconds: 60,
-					Notes:       "Sentada em uma cadeira firme, eleve os calcanhares devagar e segure 1 segundo no alto. Zero carga nos joelhos.",
 				},
 				{
 					Key:         "dead_bug",
@@ -1586,12 +1575,23 @@ func GentleKneeFriendlyPTBRGraph() *WorkflowGraph {
 					RestSeconds: 60,
 					Notes:       "Deitada de bruços, eleve suavemente o peito e/ou as pernas sem forçar o pescoço. Excelente para postura, zero impacto no joelho.",
 				},
+				{
+					Key:         "russian_twist",
+					Name:        "Torção de Tronco Sentada",
+					Slug:        "russian_twist",
+					Sets:        2,
+					Reps:        "10-12",
+					MinReps:     10,
+					MaxReps:     12,
+					RestSeconds: 60,
+					Notes:       "Sentada no tapete com os pés apoiados no chão e sem peso, gire suavemente o tronco de um lado para o outro mantendo a coluna ereta.",
+				},
 			},
 		},
 		{
 			DayID:    "day_b",
-			Name:     "Dia B - Leve (Pernas sem Dor, Equilíbrio e Postura)",
-			Subtitle: "Movimentos lentos e controlados. Se sentir qualquer dor no joelho, reduza a amplitude ou pare o exercício.",
+			Name:     "Dia B - Leve (Pernas sem Dor e Estabilidade)",
+			Subtitle: "Movimentos lentos e 100% sem máquinas. Se sentir qualquer dor no joelho, reduza a amplitude ou pare o exercício.",
 			X:        920,
 			Exercises: []gentleExerciseSpec{
 				{
@@ -1606,17 +1606,6 @@ func GentleKneeFriendlyPTBRGraph() *WorkflowGraph {
 					Notes:       "Use uma cadeira firme atrás de você. Desça devagar apenas até encostar (ou menos, se houver desconforto) e levante empurrando o chão com os calcanhares.",
 				},
 				{
-					Key:         "standing_calf",
-					Name:        "Elevação de Panturrilha em Pé",
-					Slug:        "standing_calf_raise",
-					Sets:        3,
-					Reps:        "12-15",
-					MinReps:     12,
-					MaxReps:     15,
-					RestSeconds: 60,
-					Notes:       "Apoie as mãos de leve na parede ou no encosto da cadeira para equilíbrio. Suba nas pontas dos pés e desça lentamente.",
-				},
-				{
 					Key:         "leg_raise",
 					Name:        "Elevação de Pernas Deitada",
 					Slug:        "lying_leg_raise",
@@ -1626,6 +1615,15 @@ func GentleKneeFriendlyPTBRGraph() *WorkflowGraph {
 					MaxReps:     10,
 					RestSeconds: 60,
 					Notes:       "Deitada de costas, suba as pernas devagar (pode dobrar levemente os joelhos se achar mais leve). Pare antes da lombar desencostar do chão.",
+				},
+				{
+					Key:         "hollow_hold",
+					Name:        "Isometria Abdominal (Hollow Body Leve)",
+					Slug:        "hollow_body_hold",
+					Sets:        2,
+					Duration:    15,
+					RestSeconds: 60,
+					Notes:       "Deitada de costas, mantenha a lombar colada no tapete. Para facilitar, mantenha os joelhos dobrados e os braços ao lado do corpo por 15s.",
 				},
 				{
 					Key:         "plank",

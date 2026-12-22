@@ -1222,7 +1222,7 @@ func TestGentleKneeFriendlyPTBRGraph_ValidationAndResolution(t *testing.T) {
 	if dayA.Items[0].ExerciseSlug != "push_up" || dayA.Items[1].Type != "rest" || dayA.Items[1].RestSeconds != 90 {
 		t.Fatalf("day_a first pair unexpected: %+v / %+v", dayA.Items[0], dayA.Items[1])
 	}
-	if dayA.Items[2].ExerciseSlug != "seated_calf_raise" || dayA.Items[4].ExerciseSlug != "dead_bug" || dayA.Items[6].ExerciseSlug != "reverse_hyperextension" {
+	if dayA.Items[2].ExerciseSlug != "dead_bug" || dayA.Items[4].ExerciseSlug != "reverse_hyperextension" || dayA.Items[6].ExerciseSlug != "russian_twist" {
 		t.Fatalf("day_a exercise slugs unexpected: %+v", dayA.Items)
 	}
 
@@ -1236,8 +1236,8 @@ func TestGentleKneeFriendlyPTBRGraph_ValidationAndResolution(t *testing.T) {
 	if dayB.Items[0].ExerciseSlug != "bodyweight_squat" || dayB.Items[1].Type != "rest" || dayB.Items[1].RestSeconds != 90 {
 		t.Fatalf("day_b first pair unexpected: %+v / %+v", dayB.Items[0], dayB.Items[1])
 	}
-	if dayB.Items[2].ExerciseSlug != "standing_calf_raise" || dayB.Items[4].ExerciseSlug != "lying_leg_raise" {
-		t.Fatalf("day_b middle slugs unexpected: %+v", dayB.Items)
+	if dayB.Items[2].ExerciseSlug != "lying_leg_raise" || dayB.Items[4].Type != "exercise_timed" || dayB.Items[4].ExerciseSlug != "hollow_body_hold" || dayB.Items[4].Duration != 15 {
+		t.Fatalf("day_b middle items unexpected: %+v", dayB.Items)
 	}
 	if dayB.Items[6].Type != "exercise_timed" || dayB.Items[6].ExerciseSlug != "plank" || dayB.Items[6].Duration != 20 {
 		t.Fatalf("day_b timed plank unexpected: %+v", dayB.Items[6])
