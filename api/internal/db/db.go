@@ -991,6 +991,45 @@ func gzclpHomeGymBlocks() []templateBlockSeed {
 	}
 }
 
+func gentleKneeFriendlyPTBRBlocks() []templateBlockSeed {
+	withSlug := func(b templateBlockSeed, slug string) templateBlockSeed {
+		b.Data["exercise_slug"] = slug
+		return b
+	}
+	plank := timedExerciseBlock("Prancha Leve (Inclinada ou no Chão)", 20)
+	plank.Data["exercise_slug"] = "plank"
+
+	return []templateBlockSeed{
+		// Dia A
+		sectionBlock(
+			"Dia A - Leve (Superior, Core e Panturrilha)",
+			"Sem equipamento e sem impacto nos joelhos. Comece com 2-3 min de caminhada leve e rotação suave dos ombros.",
+			"day",
+		),
+		withSlug(calisthenicsDoubleProgressionBlock("Flexão de Braços (Inclinada / Parede)", "8-10", 2, 90, "Apoie as mãos na parede ou em uma bancada/mesa firme (evite apoiar os joelhos no chão). Desça devagar e empurre com controle."), "push_up"),
+		restBlock(90),
+		withSlug(calisthenicsDoubleProgressionBlock("Elevação de Panturrilha Sentada", "12-15", 3, 60, "Sentada em uma cadeira firme, eleve os calcanhares devagar e segure 1 segundo no alto. Zero carga nos joelhos."), "seated_calf_raise"),
+		restBlock(60),
+		withSlug(calisthenicsDoubleProgressionBlock("Inseto Morto (Dead Bug)", "8-10", 2, 60, "Deitada de costas em um colchonete/tapete, mantenha a lombar apoiada e estenda um braço e a perna oposta devagar, só até onde for confortável."), "dead_bug"),
+		restBlock(60),
+		withSlug(calisthenicsDoubleProgressionBlock("Superman (Extensão Lombar)", "10", 2, 60, "Deitada de bruços, eleve suavemente o peito e/ou as pernas sem forçar o pescoço. Excelente para postura, zero impacto no joelho."), "reverse_hyperextension"),
+
+		// Dia B
+		sectionBlock(
+			"Dia B - Leve (Pernas sem Dor, Equilíbrio e Postura)",
+			"Movimentos lentos e controlados. Se sentir qualquer dor no joelho, reduza a amplitude ou pare o exercício.",
+			"day",
+		),
+		withSlug(calisthenicsDoubleProgressionBlock("Agachamento até a Cadeira (Amplitude Curta)", "8-10", 2, 90, "Use uma cadeira firme atrás de você. Desça devagar apenas até encostar (ou menos, se houver desconforto) e levante empurrando o chão com os calcanhares."), "bodyweight_squat"),
+		restBlock(90),
+		withSlug(calisthenicsDoubleProgressionBlock("Elevação de Panturrilha em Pé", "12-15", 3, 60, "Apoie as mãos de leve na parede ou no encosto da cadeira para equilíbrio. Suba nas pontas dos pés e desça lentamente."), "standing_calf_raise"),
+		restBlock(60),
+		withSlug(calisthenicsDoubleProgressionBlock("Elevação de Pernas Deitada", "8-10", 2, 60, "Deitada de costas, suba as pernas devagar (pode dobrar levemente os joelhos se achar mais leve). Pare antes da lombar desencostar do chão."), "lying_leg_raise"),
+		restBlock(60),
+		plank,
+	}
+}
+
 func officialTemplateSeeds() []templateSeed {
 	return []templateSeed{
 		{
@@ -1215,6 +1254,20 @@ func officialTemplateSeeds() []templateSeed {
 			},
 			Blocks:    gzclpHomeGymBlocks(),
 			GraphData: graph_runtime.GzclpHomeGymGraph(),
+		},
+		{
+			Name:        "Rotina Leve Sem Equipamento (Joelho Sensível)",
+			Description: "Rotina leve em PT-BR, sem equipamentos e pensada para poupar os joelhos. Alterna Dia A e Dia B (3x/semana, ~25-30 min), com imagens de demonstração em todos os exercícios e pausas claras.",
+			Category:    "calisthenics",
+			IsOfficial:  true,
+			Metadata: map[string]any{
+				"duration":  "Contínua",
+				"frequency": "3 days/week",
+				"level":     "beginner",
+				"equipment": "Sem equipamento (opcional: cadeira firme e tapete)",
+			},
+			Blocks:    gentleKneeFriendlyPTBRBlocks(),
+			GraphData: graph_runtime.GentleKneeFriendlyPTBRGraph(),
 		},
 	}
 }

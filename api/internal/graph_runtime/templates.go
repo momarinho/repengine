@@ -1482,3 +1482,259 @@ func GzclpHomeGymGraph() *WorkflowGraph {
 
 	return g
 }
+
+type gentleExerciseSpec struct {
+	Key         string
+	Name        string
+	Slug        string
+	Sets        int
+	Reps        string
+	MinReps     int
+	MaxReps     int
+	Duration    int // > 0 for timed exercises
+	RestSeconds int
+	Notes       string
+}
+
+type gentleDaySpec struct {
+	DayID     string
+	Name      string
+	Subtitle  string
+	X         float64
+	Exercises []gentleExerciseSpec
+}
+
+// GentleKneeFriendlyPTBRGraph returns a 2-day alternating, zero-equipment,
+// knee-friendly light exercise routine in PT-BR with bundled RepDB demo slugs
+// and explicit inter-exercise NodeRest nodes.
+func GentleKneeFriendlyPTBRGraph() *WorkflowGraph {
+	g := &WorkflowGraph{
+		Version:     "2.0",
+		Name:        "Rotina Leve Sem Equipamento (Joelho Sensível)",
+		Description: "Rotina leve em PT-BR, sem equipamentos e pensada para poupar os joelhos. Alterna Dia A e Dia B (3x/semana, ~25-30 min), com imagens de demonstração em todos os exercícios e pausas claras.",
+		Nodes:       make([]Node, 0),
+		Edges:       make([]Edge, 0),
+	}
+
+	edgeCount := 1
+	addEdge := func(src, tgt, srcHandle string) {
+		g.Edges = append(g.Edges, Edge{
+			ID:           fmt.Sprintf("e_%d", edgeCount),
+			Source:       src,
+			Target:       tgt,
+			SourceHandle: srcHandle,
+			TargetHandle: "input",
+		})
+		edgeCount++
+	}
+
+	g.Nodes = append(g.Nodes, Node{
+		ID:       "start",
+		Type:     NodeStart,
+		Position: Position{X: 520, Y: 35},
+		Data:     map[string]any{},
+	})
+
+	days := []gentleDaySpec{
+		{
+			DayID:    "day_a",
+			Name:     "Dia A - Leve (Superior, Core e Panturrilha)",
+			Subtitle: "Sem equipamento e sem impacto nos joelhos. Comece com 2-3 min de caminhada leve e rotação suave dos ombros.",
+			X:        80,
+			Exercises: []gentleExerciseSpec{
+				{
+					Key:         "pushup",
+					Name:        "Flexão de Braços (Inclinada / Parede)",
+					Slug:        "push_up",
+					Sets:        2,
+					Reps:        "8-10",
+					MinReps:     8,
+					MaxReps:     10,
+					RestSeconds: 90,
+					Notes:       "Apoie as mãos na parede ou em uma bancada/mesa firme (evite apoiar os joelhos no chão). Desça devagar e empurre com controle.",
+				},
+				{
+					Key:         "seated_calf",
+					Name:        "Elevação de Panturrilha Sentada",
+					Slug:        "seated_calf_raise",
+					Sets:        3,
+					Reps:        "12-15",
+					MinReps:     12,
+					MaxReps:     15,
+					RestSeconds: 60,
+					Notes:       "Sentada em uma cadeira firme, eleve os calcanhares devagar e segure 1 segundo no alto. Zero carga nos joelhos.",
+				},
+				{
+					Key:         "dead_bug",
+					Name:        "Inseto Morto (Dead Bug)",
+					Slug:        "dead_bug",
+					Sets:        2,
+					Reps:        "8-10",
+					MinReps:     8,
+					MaxReps:     10,
+					RestSeconds: 60,
+					Notes:       "Deitada de costas em um colchonete/tapete, mantenha a lombar apoiada e estenda um braço e a perna oposta devagar, só até onde for confortável.",
+				},
+				{
+					Key:         "superman",
+					Name:        "Superman (Extensão Lombar)",
+					Slug:        "reverse_hyperextension",
+					Sets:        2,
+					Reps:        "10",
+					MinReps:     8,
+					MaxReps:     12,
+					RestSeconds: 60,
+					Notes:       "Deitada de bruços, eleve suavemente o peito e/ou as pernas sem forçar o pescoço. Excelente para postura, zero impacto no joelho.",
+				},
+			},
+		},
+		{
+			DayID:    "day_b",
+			Name:     "Dia B - Leve (Pernas sem Dor, Equilíbrio e Postura)",
+			Subtitle: "Movimentos lentos e controlados. Se sentir qualquer dor no joelho, reduza a amplitude ou pare o exercício.",
+			X:        920,
+			Exercises: []gentleExerciseSpec{
+				{
+					Key:         "chair_squat",
+					Name:        "Agachamento até a Cadeira (Amplitude Curta)",
+					Slug:        "bodyweight_squat",
+					Sets:        2,
+					Reps:        "8-10",
+					MinReps:     8,
+					MaxReps:     10,
+					RestSeconds: 90,
+					Notes:       "Use uma cadeira firme atrás de você. Desça devagar apenas até encostar (ou menos, se houver desconforto) e levante empurrando o chão com os calcanhares.",
+				},
+				{
+					Key:         "standing_calf",
+					Name:        "Elevação de Panturrilha em Pé",
+					Slug:        "standing_calf_raise",
+					Sets:        3,
+					Reps:        "12-15",
+					MinReps:     12,
+					MaxReps:     15,
+					RestSeconds: 60,
+					Notes:       "Apoie as mãos de leve na parede ou no encosto da cadeira para equilíbrio. Suba nas pontas dos pés e desça lentamente.",
+				},
+				{
+					Key:         "leg_raise",
+					Name:        "Elevação de Pernas Deitada",
+					Slug:        "lying_leg_raise",
+					Sets:        2,
+					Reps:        "8-10",
+					MinReps:     8,
+					MaxReps:     10,
+					RestSeconds: 60,
+					Notes:       "Deitada de costas, suba as pernas devagar (pode dobrar levemente os joelhos se achar mais leve). Pare antes da lombar desencostar do chão.",
+				},
+				{
+					Key:         "plank",
+					Name:        "Prancha Leve (Inclinada ou no Chão)",
+					Slug:        "plank",
+					Sets:        2,
+					Duration:    20,
+					RestSeconds: 60,
+					Notes:       "Para ficar mais leve e poupar joelhos/ombros, apoie os antebraços ou mãos em uma mesa/sofá firme mantendo o corpo reto. Segure por 20s respirando normalmente.",
+				},
+			},
+		},
+	}
+
+	for _, day := range days {
+		dayNodeID := "node_" + day.DayID
+		g.Nodes = append(g.Nodes, Node{
+			ID:       dayNodeID,
+			Type:     NodeDayBlock,
+			Position: Position{X: day.X, Y: 140},
+			Data: map[string]any{
+				"day_id":            day.DayID,
+				"name":              day.Name,
+				"subtitle":          day.Subtitle,
+				"width":             740.0,
+				"height":            1280.0,
+				"estimated_minutes": 25,
+			},
+		})
+		addEdge("start", dayNodeID, "output")
+
+		prevNodeID := dayNodeID
+		y := 240.0
+		for i, ex := range day.Exercises {
+			exID := day.DayID + "_" + ex.Key
+			var node Node
+			if ex.Duration > 0 {
+				node = Node{
+					ID:       exID,
+					Type:     NodeExerciseTimed,
+					ParentID: dayNodeID,
+					Position: Position{X: day.X + 30, Y: y},
+					Data: map[string]any{
+						"exercise_name": ex.Name,
+						"exercise_slug": ex.Slug,
+						"sets":          ex.Sets,
+						"duration":      ex.Duration,
+						"rest_seconds":  ex.RestSeconds,
+						"notes":         ex.Notes,
+					},
+				}
+			} else {
+				node = Node{
+					ID:       exID,
+					Type:     NodeExercise,
+					ParentID: dayNodeID,
+					Position: Position{X: day.X + 30, Y: y},
+					Data: map[string]any{
+						"exercise_name": ex.Name,
+						"exercise_slug": ex.Slug,
+						"sets":          ex.Sets,
+						"reps":          ex.Reps,
+						"min_reps":      ex.MinReps,
+						"max_reps":      ex.MaxReps,
+						"target_load":   0.0,
+						"load_unit":     "kg",
+						"rest_seconds":  ex.RestSeconds,
+						"notes":         ex.Notes,
+					},
+				}
+			}
+
+			g.Nodes = append(g.Nodes, node)
+			addEdge(prevNodeID, exID, "output")
+
+			if i < len(day.Exercises)-1 {
+				restID := exID + "_rest"
+				g.Nodes = append(g.Nodes, Node{
+					ID:       restID,
+					Type:     NodeRest,
+					ParentID: dayNodeID,
+					Position: Position{X: day.X + 30, Y: y + 145},
+					Data: map[string]any{
+						"duration":         ex.RestSeconds,
+						"duration_seconds": ex.RestSeconds,
+						"rest_seconds":     ex.RestSeconds,
+					},
+				})
+				addEdge(exID, restID, "output")
+				prevNodeID = restID
+				y += 260.0
+			} else {
+				prevNodeID = exID
+				y += 160.0
+			}
+		}
+
+		endID := day.DayID + "_end"
+		g.Nodes = append(g.Nodes, Node{
+			ID:       endID,
+			Type:     NodeDayEnd,
+			ParentID: dayNodeID,
+			Position: Position{X: day.X + 30, Y: y},
+			Data: map[string]any{
+				"name": day.Name + " - Concluído!",
+			},
+		})
+		addEdge(prevNodeID, endID, "output")
+	}
+
+	return g
+}

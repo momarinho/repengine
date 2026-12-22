@@ -176,6 +176,21 @@ var catalogExerciseSlugs = map[string]string{
 	"dynamic warmup":                     "dynamic_warmup_mobility",
 	"shoulder dislocates & wrist prep":   "shoulder_dislocates_prep",
 	"jump rope / light cardio warm-up":   "jump_rope_warmup",
+
+	// PT-BR aliases (gentle / knee-friendly / no-equipment)
+	"flexão de braços (inclinada / parede)":       "push_up",
+	"flexão de braços":                            "push_up",
+	"elevação de panturrilha sentada":             "seated_calf_raise",
+	"elevação de panturrilha em pé":               "standing_calf_raise",
+	"agachamento até a cadeira (amplitude curta)": "bodyweight_squat",
+	"agachamento livre":                           "bodyweight_squat",
+	"inseto morto (dead bug)":                     "dead_bug",
+	"inseto morto":                                "dead_bug",
+	"superman (extensão lombar)":                  "reverse_hyperextension",
+	"elevação de pernas deitada":                  "lying_leg_raise",
+	"prancha leve (inclinada ou no chão)":         "plank",
+	"prancha leve":                                "plank",
+	"mobilidade leve e aquecimento":               "dynamic_warmup_mobility",
 }
 
 // ResolveExerciseSlug returns the canonical catalog slug for an exercise name or alias.

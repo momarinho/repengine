@@ -70,6 +70,13 @@ func (s *Service) GetWorkflowGraph(ctx context.Context, userID, workflowID int) 
 		}
 		return graph, nil
 	}
+	if strings.Contains(name, "Rotina Leve Sem Equipamento") {
+		graph := GentleKneeFriendlyPTBRGraph()
+		if rawJSON, err := json.Marshal(graph); err == nil {
+			_, _ = s.pool.Exec(ctx, `UPDATE workflows SET graph_data = $1 WHERE id = $2`, rawJSON, workflowID)
+		}
+		return graph, nil
+	}
 
 	// If no graph_data, load legacy blocks and convert transparently
 	rows, err := s.pool.Query(ctx, `

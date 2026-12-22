@@ -17,7 +17,7 @@ func TestResolveExerciseSlugAndGraphParity(t *testing.T) {
 		}
 	}
 
-	for _, graph := range []*WorkflowGraph{RecommendedHomeGymGraph(), GzclpHomeGymGraph()} {
+	for _, graph := range []*WorkflowGraph{RecommendedHomeGymGraph(), GzclpHomeGymGraph(), GentleKneeFriendlyPTBRGraph()} {
 		for _, node := range graph.Nodes {
 			switch node.Type {
 			case NodeExerciseBlock, NodeExercise, NodeExerciseTimed:

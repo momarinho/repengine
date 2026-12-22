@@ -1206,6 +1206,44 @@ func TestGzclpHomeGymGraph_ValidationResolutionAndDayIsolation(t *testing.T) {
 	}
 }
 
+func TestGentleKneeFriendlyPTBRGraph_ValidationAndResolution(t *testing.T) {
+	graph := GentleKneeFriendlyPTBRGraph()
+	if err := ValidateGraph(graph); err != nil {
+		t.Fatalf("GentleKneeFriendlyPTBRGraph validation failed: %v", err)
+	}
+
+	dayA, err := ResolveDay(graph, nil, "day_a")
+	if err != nil {
+		t.Fatalf("ResolveDay(day_a) failed: %v", err)
+	}
+	if len(dayA.Items) != 7 {
+		t.Fatalf("day_a expected 7 items (4 exercises + 3 rests), got %d", len(dayA.Items))
+	}
+	if dayA.Items[0].ExerciseSlug != "push_up" || dayA.Items[1].Type != "rest" || dayA.Items[1].RestSeconds != 90 {
+		t.Fatalf("day_a first pair unexpected: %+v / %+v", dayA.Items[0], dayA.Items[1])
+	}
+	if dayA.Items[2].ExerciseSlug != "seated_calf_raise" || dayA.Items[4].ExerciseSlug != "dead_bug" || dayA.Items[6].ExerciseSlug != "reverse_hyperextension" {
+		t.Fatalf("day_a exercise slugs unexpected: %+v", dayA.Items)
+	}
+
+	dayB, err := ResolveDay(graph, nil, "day_b")
+	if err != nil {
+		t.Fatalf("ResolveDay(day_b) failed: %v", err)
+	}
+	if len(dayB.Items) != 7 {
+		t.Fatalf("day_b expected 7 items (4 exercises + 3 rests), got %d", len(dayB.Items))
+	}
+	if dayB.Items[0].ExerciseSlug != "bodyweight_squat" || dayB.Items[1].Type != "rest" || dayB.Items[1].RestSeconds != 90 {
+		t.Fatalf("day_b first pair unexpected: %+v / %+v", dayB.Items[0], dayB.Items[1])
+	}
+	if dayB.Items[2].ExerciseSlug != "standing_calf_raise" || dayB.Items[4].ExerciseSlug != "lying_leg_raise" {
+		t.Fatalf("day_b middle slugs unexpected: %+v", dayB.Items)
+	}
+	if dayB.Items[6].Type != "exercise_timed" || dayB.Items[6].ExerciseSlug != "plank" || dayB.Items[6].Duration != 20 {
+		t.Fatalf("day_b timed plank unexpected: %+v", dayB.Items[6])
+	}
+}
+
 func TestResolveAllDays_MultiDayGraph(t *testing.T) {
 	graph := GzclpHomeGymGraph()
 	days, err := ResolveAllDays(graph, nil, "")

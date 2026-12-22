@@ -22,19 +22,30 @@ func TestOfficialTemplateSeeds_AreValidAgainstNodeTypeSchemas(t *testing.T) {
 
 	var foundHomeGym bool
 	var foundGzclpHomeGym bool
+	var foundGentlePTBR bool
 	for _, tpl := range seeds {
 		if tpl.Name != "The Recommended Routine (Home Gym Barbell + Rings)" &&
-			tpl.Name != "GZCLP Home Gym (4-Day 3x5+ / 3x12+)" {
+			tpl.Name != "GZCLP Home Gym (4-Day 3x5+ / 3x12+)" &&
+			tpl.Name != "Rotina Leve Sem Equipamento (Joelho Sensível)" {
 			continue
 		}
 		if tpl.Name == "The Recommended Routine (Home Gym Barbell + Rings)" {
 			foundHomeGym = true
+			if tpl.Category != "hybrid" {
+				t.Fatalf("expected category 'hybrid', got %q", tpl.Category)
+			}
 		}
 		if tpl.Name == "GZCLP Home Gym (4-Day 3x5+ / 3x12+)" {
 			foundGzclpHomeGym = true
+			if tpl.Category != "hybrid" {
+				t.Fatalf("expected category 'hybrid', got %q", tpl.Category)
+			}
 		}
-		if tpl.Category != "hybrid" {
-			t.Fatalf("expected category 'hybrid', got %q", tpl.Category)
+		if tpl.Name == "Rotina Leve Sem Equipamento (Joelho Sensível)" {
+			foundGentlePTBR = true
+			if tpl.Category != "calisthenics" {
+				t.Fatalf("expected category 'calisthenics', got %q", tpl.Category)
+			}
 		}
 		if !tpl.IsOfficial {
 			t.Fatal("expected IsOfficial=true")
@@ -58,5 +69,8 @@ func TestOfficialTemplateSeeds_AreValidAgainstNodeTypeSchemas(t *testing.T) {
 	}
 	if !foundGzclpHomeGym {
 		t.Fatal("expected 'GZCLP Home Gym (4-Day 3x5+ / 3x12+)' in officialTemplateSeeds")
+	}
+	if !foundGentlePTBR {
+		t.Fatal("expected 'Rotina Leve Sem Equipamento (Joelho Sensível)' in officialTemplateSeeds")
 	}
 }
