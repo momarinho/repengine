@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import {
 		EXERCISE_CATALOG,
 		CUSTOM_EXERCISE_VALUE,
@@ -23,6 +24,7 @@
 	let equipmentFilter = $state<'all' | ExerciseCatalogItem['equipment']>('all');
 	let activeIndex = $state(0);
 	let containerEl = $state<HTMLDivElement | null>(null);
+	let triggerEl = $state<HTMLButtonElement | null>(null);
 	let inputEl = $state<HTMLInputElement | null>(null);
 	let listEl = $state<HTMLDivElement | null>(null);
 
@@ -51,11 +53,21 @@
 			EXERCISE_CATALOG.some((i) => i.name.toLowerCase() === trimmedSearch.toLowerCase())
 	);
 
-	function openDropdown() {
+	async function openDropdown() {
 		open = true;
 		search = exerciseName;
 		activeIndex = 0;
-		requestAnimationFrame(() => inputEl?.select());
+		await tick();
+		inputEl?.focus();
+		inputEl?.select();
+	}
+
+	async function closeDropdown(restoreFocus = false) {
+		open = false;
+		if (restoreFocus) {
+			await tick();
+			triggerEl?.focus();
+		}
 	}
 
 	function pickCatalogItem(item: ExerciseCatalogItem) {
@@ -64,14 +76,14 @@
 			slug: item.slug,
 			defaultDuration: isTimed ? item.defaultDuration : undefined
 		});
-		open = false;
+		void closeDropdown(true);
 	}
 
 	function pickCustomName(name: string) {
 		const clean = name.trim();
 		if (!clean) return;
 		onSelect({ name: clean, slug: 'custom' });
-		open = false;
+		void closeDropdown(true);
 	}
 
 	function clearSelection() {
@@ -86,9 +98,17 @@
 		});
 	}
 
+	function handleWindowPointerDown(e: PointerEvent) {
+		if (!open) return;
+		const target = e.target as Node | null;
+		if (target && containerEl?.contains(target)) return;
+		open = false;
+	}
+
 	function handleFocusOut(e: FocusEvent) {
+		if (!open) return;
 		const next = e.relatedTarget as Node | null;
-		if (next && containerEl?.contains(next)) return;
+		if (!next || containerEl?.contains(next)) return;
 		open = false;
 	}
 
@@ -102,12 +122,15 @@
 	];
 </script>
 
+<svelte:window onpointerdown={handleWindowPointerDown} />
+
 <div bind:this={containerEl} class="space-y-1.5 relative" onfocusout={handleFocusOut}>
 	<span class="text-on-surface-variant block font-medium">{label}</span>
 
 	{#if !open}
 		<div class="flex items-center gap-1.5">
 			<button
+				bind:this={triggerEl}
 				type="button"
 				class="flex-1 min-w-0 text-left bg-surface-container-high border border-outline-variant/30 hover:border-primary/50 rounded-xl px-3 py-2 text-xs font-semibold flex items-center justify-between gap-2 transition-colors"
 				onclick={openDropdown}
@@ -140,7 +163,7 @@
 						const total = filteredItems.length + (trimmedSearch && !hasExactCatalogMatch ? 1 : 0);
 						if (e.key === 'Escape') {
 							e.preventDefault();
-							open = false;
+							void closeDropdown(true);
 						} else if (e.key === 'ArrowDown') {
 							e.preventDefault();
 							if (total > 0) {
@@ -168,7 +191,7 @@
 				<button
 					type="button"
 					class="text-xs text-on-surface-variant hover:text-on-surface px-1"
-					onclick={() => (open = false)}
+					onclick={() => void closeDropdown(true)}
 				>
 					✕
 				</button>
