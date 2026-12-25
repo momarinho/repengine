@@ -1,5 +1,5 @@
-import type { AiGenerateInput, AiModelOption, AiParseInput } from './types';
-import { enrichAiRoutineWithCatalog, GRAPH_V2_AI_GUIDELINES } from './catalogPrompt';
+import type { AiGenerateInput, AiModelOption, AiParseInput } from './types.ts';
+import { enrichAiRoutineWithCatalog, GRAPH_V2_AI_GUIDELINES } from './catalogPrompt.ts';
 
 // Strict schema for Google Gemini Structured Output
 const ROUTINE_SCHEMA = {

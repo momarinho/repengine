@@ -1,7 +1,12 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import type { DraftBlock, Workflow } from '$lib/editor/types';
+	import AiProviderConfigPanel from '$lib/components/AiProviderConfigPanel.svelte';
+	import {
+		getProviderMeta,
+		type AiProvider,
+		type AiProviderSelection
+	} from '$lib/ai/providers';
 	import {
 		exportWorkflowToCanonicalJson,
 		parseAndValidateRoutineJson,
@@ -49,88 +54,25 @@
 	let errorMessage = $state('');
 	let applyAction = $state<'replace' | 'append'>('replace');
 
+	let aiProvider = $state<AiProviderSelection>('auto');
+	let resolvedProvider = $state<AiProvider>('gemini');
 	let customApiKey = $state('');
 	let showCustomKey = $state(false);
 	let selectedModel = $state('auto');
-	let availableModels = $state<Array<{ id: string; name: string; isVision?: boolean }>>([]);
-	let isLoadingModels = $state(false);
 
-	$effect(() => {
-		if (typeof window !== 'undefined') {
-			customApiKey =
-				localStorage.getItem('repengine_ai_api_key') ||
-				localStorage.getItem('repengine_gemini_api_key') ||
-				localStorage.getItem('repengine_openai_api_key') ||
-				'';
-			selectedModel = localStorage.getItem('repengine_ai_selected_model') || 'auto';
-		}
-	});
-
-	function saveCustomApiKey(key: string): void {
-		customApiKey = key;
-		if (typeof window !== 'undefined') {
-			if (key.trim()) {
-				localStorage.setItem('repengine_ai_api_key', key.trim());
-				localStorage.setItem('repengine_gemini_api_key', key.trim());
-			} else {
-				localStorage.removeItem('repengine_ai_api_key');
-				localStorage.removeItem('repengine_gemini_api_key');
-				localStorage.removeItem('repengine_openai_api_key');
-			}
-		}
-	}
-
-	function saveSelectedModel(model: string): void {
-		selectedModel = model;
-		if (typeof window !== 'undefined') {
-			if (model && model !== 'auto') {
-				localStorage.setItem('repengine_ai_selected_model', model);
-			} else {
-				localStorage.removeItem('repengine_ai_selected_model');
-			}
-		}
-	}
-
-	async function loadAvailableModels(key: string): Promise<void> {
-		if (typeof window === 'undefined') return;
-		isLoadingModels = true;
-		try {
-			const res = await fetch('/api/ai/models', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ apiKey: key.trim() })
-			});
-			if (res.ok) {
-				const data = await res.json();
-				if (Array.isArray(data?.models)) {
-					availableModels = data.models;
-				}
-			}
-		} catch (e) {
-			console.error('Failed to load AI models', e);
-		} finally {
-			isLoadingModels = false;
-		}
-	}
-
-	let modelsDebounceTimer: ReturnType<typeof setTimeout> | undefined;
-	$effect(() => {
-		const key = customApiKey.trim();
-		clearTimeout(modelsDebounceTimer);
-		if (open && activeTab === 'scan') {
-			modelsDebounceTimer = setTimeout(() => {
-				loadAvailableModels(key);
-			}, 300);
-		}
-	});
-
+	const activeProviderMeta = $derived(getProviderMeta(resolvedProvider));
 	const detectedProvider = $derived.by(() => {
-		const k = customApiKey.trim();
-		if (!k) return null;
-		if (k.startsWith('sk-') || k.startsWith('org-') || k.startsWith('proj_')) {
-			return { name: 'OpenAI (GPT-4o mini)', icon: 'bolt', color: 'text-success' };
-		}
-		return { name: 'Google (Gemini 2.5 / 2.0 Flash)', icon: 'auto_awesome', color: 'text-primary' };
+		if (aiProvider === 'auto' && !customApiKey.trim()) return null;
+		const icon =
+			resolvedProvider === 'openai'
+				? 'bolt'
+				: resolvedProvider === 'anthropic'
+					? 'psychology'
+					: resolvedProvider === 'ollama' || resolvedProvider === 'custom'
+						? 'dns'
+						: 'auto_awesome';
+		const color = resolvedProvider === 'openai' ? 'text-success' : 'text-primary';
+		return { name: activeProviderMeta.label, icon, color };
 	});
 
 	$effect(() => {
@@ -327,6 +269,10 @@
 			if (localKey) {
 				headers['x-ai-api-key'] = localKey;
 				headers['x-gemini-api-key'] = localKey;
+			}
+			if (aiProvider !== 'auto') {
+				headers['x-ai-provider'] = aiProvider;
+				formData.append('provider', aiProvider);
 			}
 			if (selectedModel && selectedModel !== 'auto') {
 				headers['x-ai-model'] = selectedModel;
@@ -740,57 +686,16 @@
 							</div>
 
 							{#if showCustomKey}
-								<div class="pt-1.5 space-y-3">
-									<div>
-										<label for="byok-api-key-input" class="text-[11px] font-semibold text-on-surface-variant block mb-1">
-											API Key:
-										</label>
-										<input
-											id="byok-api-key-input"
-											type="password"
-											class="w-full rounded-lg border border-outline-variant/30 bg-surface-container px-3 py-2 text-xs text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none font-mono"
-											placeholder="Enter your key: AIzaSy... (Gemini) or sk-... (OpenAI)"
-											value={customApiKey}
-											oninput={(e) => saveCustomApiKey((e.currentTarget as HTMLInputElement).value)}
-										/>
-										<p class="text-[11px] text-on-surface-variant mt-1">
-											Automatically detects free <strong>Google Gemini</strong> keys or <strong>OpenAI</strong> keys. Saved only locally in your browser.
-										</p>
-									</div>
-
-									<div class="pt-2 border-t border-outline-variant/15 space-y-1.5">
-										<div class="flex items-center justify-between">
-											<label for="byok-model-select" class="text-[11px] font-semibold text-on-surface-variant flex items-center gap-1.5">
-												<span class="material-symbols-outlined text-sm text-primary">tune</span>
-												AI Model:
-											</label>
-											{#if isLoadingModels}
-												<span class="text-[10px] text-primary flex items-center gap-1">
-													<span class="material-symbols-outlined text-xs animate-spin">sync</span>
-													Fetching models...
-												</span>
-											{/if}
-										</div>
-
-										<select
-											id="byok-model-select"
-											class="w-full rounded-lg border border-outline-variant/30 bg-surface-container px-3 py-2 text-xs text-on-surface focus:border-primary focus:outline-none"
-											value={selectedModel}
-											onchange={(e) => saveSelectedModel((e.currentTarget as HTMLSelectElement).value)}
-										>
-											<option value="auto">
-												Automatic (Recommended: smart selection of best model)
-											</option>
-											{#each availableModels as model}
-												<option value={model.id}>
-													{model.name}
-												</option>
-											{/each}
-										</select>
-										<p class="text-[10px] text-on-surface-variant/80">
-											Smart filter: only models with image/vision support. In <strong>Automatic</strong> mode, the system uses the fastest and most stable model with automatic fallback.
-										</p>
-									</div>
+								<div class="pt-1.5">
+									<AiProviderConfigPanel
+										open={open && activeTab === 'scan'}
+										bind:provider={aiProvider}
+										bind:apiKey={customApiKey}
+										bind:selectedModel={selectedModel}
+										visionOnly={false}
+										disabled={isScanning}
+										onResolvedProvider={(p) => (resolvedProvider = p)}
+									/>
 								</div>
 							{/if}
 						</div>

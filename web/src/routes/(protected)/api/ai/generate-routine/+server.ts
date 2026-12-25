@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { generateRoutineWithAi } from '$lib/server/ai';
+import { generateRoutineWithAi, type AiProviderSelection } from '$lib/server/ai';
 import { parseAndValidateRoutineJson } from '$lib/editor/routineJson';
 import { toWorkflowPayload } from '$lib/editor/types';
 
@@ -9,9 +9,12 @@ export const POST: RequestHandler = async ({ request }) => {
 		request.headers.get('x-ai-api-key') ||
 		request.headers.get('x-gemini-api-key') ||
 		request.headers.get('x-openai-api-key') ||
+		request.headers.get('x-anthropic-api-key') ||
 		undefined;
 
-	const clientProvider = (request.headers.get('x-ai-provider') || undefined) as 'gemini' | 'openai' | undefined;
+	const clientProvider = (request.headers.get('x-ai-provider') || undefined) as
+		| AiProviderSelection
+		| undefined;
 	const clientModel = request.headers.get('x-ai-model') || undefined;
 
 	let body: any = {};

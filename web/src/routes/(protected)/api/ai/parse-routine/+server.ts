@@ -1,14 +1,22 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { parseRoutineWithAi } from '$lib/server/ai';
+import {
+	detectProvider,
+	hasServerConfigForProvider,
+	parseRoutineWithAi,
+	type AiProviderSelection
+} from '$lib/server/ai';
 
 export const POST: RequestHandler = async ({ request }) => {
 	const clientApiKey =
 		request.headers.get('x-ai-api-key') ||
 		request.headers.get('x-gemini-api-key') ||
 		request.headers.get('x-openai-api-key') ||
+		request.headers.get('x-anthropic-api-key') ||
 		undefined;
-	const clientProvider = request.headers.get('x-ai-provider') as 'gemini' | 'openai' | undefined;
+	const clientProvider = (request.headers.get('x-ai-provider') || undefined) as
+		| AiProviderSelection
+		| undefined;
 	const clientModel = request.headers.get('x-ai-model') || undefined;
 	const contentType = request.headers.get('content-type') || '';
 
@@ -17,12 +25,18 @@ export const POST: RequestHandler = async ({ request }) => {
 		let imageBytesBase64: string | undefined;
 		let mimeType: string | undefined;
 		let requestedModel = clientModel;
+		let requestedProvider = clientProvider;
 
 		if (contentType.includes('multipart/form-data')) {
 			const formData = await request.formData();
 			text = (formData.get('text') as string) || undefined;
 			if (!requestedModel) {
 				requestedModel = (formData.get('model') as string) || undefined;
+			}
+			if (!requestedProvider) {
+				requestedProvider = ((formData.get('provider') as string) || undefined) as
+					| AiProviderSelection
+					| undefined;
 			}
 			const file = formData.get('file') as File | null;
 
@@ -62,6 +76,9 @@ export const POST: RequestHandler = async ({ request }) => {
 			if (!requestedModel) {
 				requestedModel = body.model;
 			}
+			if (!requestedProvider) {
+				requestedProvider = body.provider;
+			}
 		}
 
 		if (!text && !imageBytesBase64) {
@@ -73,14 +90,12 @@ export const POST: RequestHandler = async ({ request }) => {
 			);
 		}
 
-		const hasServerKey = Boolean(
-			process.env.GEMINI_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim()
-		);
-		if (!clientApiKey && !hasServerKey) {
+		const resolvedProvider = detectProvider(clientApiKey, requestedProvider);
+		if (!clientApiKey && !hasServerConfigForProvider(resolvedProvider)) {
 			return json(
 				{
 					message:
-						'No API key configured. Please enter your free Google Gemini key or OpenAI key in the "Personal API Key (BYOK)" field.'
+						'No API key or server configuration found for the selected provider. Enter your key in "Personal API Key (BYOK)" or configure it in the server .env.'
 				},
 				{ status: 400 }
 			);
@@ -91,7 +106,7 @@ export const POST: RequestHandler = async ({ request }) => {
 			imageBytesBase64,
 			mimeType,
 			apiKey: clientApiKey,
-			provider: clientProvider,
+			provider: resolvedProvider,
 			model: requestedModel
 		});
 

@@ -8,10 +8,11 @@ export const POST: RequestHandler = async ({ request }) => {
 		request.headers.get('x-ai-api-key') ||
 		request.headers.get('x-gemini-api-key') ||
 		request.headers.get('x-openai-api-key') ||
+		request.headers.get('x-anthropic-api-key') ||
 		body.apiKey ||
 		undefined;
 	const provider =
-		(request.headers.get('x-ai-provider') as any) ||
+		request.headers.get('x-ai-provider') ||
 		body.provider ||
 		undefined;
 

@@ -4,7 +4,7 @@ import {
 	findCatalogExerciseByNameOrAlias,
 	findCatalogExerciseBySlug,
 	type ExerciseCatalogItem
-} from '../../graph/exercises';
+} from '../../graph/exercises.ts';
 
 export function resolveCatalogExercise(
 	rawName?: unknown,

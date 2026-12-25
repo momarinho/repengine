@@ -1,6 +1,12 @@
 <script lang="ts">
 	import type { WorkflowBlockApi } from '$lib/editor/types';
 	import { goto } from '$app/navigation';
+	import AiProviderConfigPanel from '$lib/components/AiProviderConfigPanel.svelte';
+	import {
+		getProviderMeta,
+		type AiProvider,
+		type AiProviderSelection
+	} from '$lib/ai/providers';
 
 	type Props = {
 		open: boolean;
@@ -25,29 +31,13 @@
 	let showAdvanced = $state(false);
 	let applyAction = $state<'replace' | 'append'>('replace');
 
+	let aiProvider = $state<AiProviderSelection>('auto');
+	let resolvedProvider = $state<AiProvider>('gemini');
 	let apiKey = $state('');
+	let selectedModel = $state('auto');
 	let showApiKeyInput = $state(false);
-	let showKeySecret = $state(false);
 
-	$effect(() => {
-		if (typeof window !== 'undefined') {
-			const saved = localStorage.getItem('repengine_gemini_api_key');
-			if (saved) {
-				apiKey = saved;
-			}
-		}
-	});
-
-	function saveApiKey(newKey: string): void {
-		apiKey = newKey;
-		if (typeof window !== 'undefined') {
-			if (newKey.trim()) {
-				localStorage.setItem('repengine_gemini_api_key', newKey.trim());
-			} else {
-				localStorage.removeItem('repengine_gemini_api_key');
-			}
-		}
-	}
+	const activeProviderMeta = $derived(getProviderMeta(resolvedProvider));
 
 	let isGenerating = $state(false);
 	let isCreatingRoutine = $state(false);
@@ -131,7 +121,14 @@
 				'Content-Type': 'application/json'
 			};
 			if (apiKey.trim()) {
+				headers['x-ai-api-key'] = apiKey.trim();
 				headers['x-gemini-api-key'] = apiKey.trim();
+			}
+			if (aiProvider !== 'auto') {
+				headers['x-ai-provider'] = aiProvider;
+			}
+			if (selectedModel && selectedModel !== 'auto') {
+				headers['x-ai-model'] = selectedModel;
 			}
 
 			const res = await fetch('/api/ai/generate-routine', {
@@ -144,7 +141,9 @@
 					level,
 					equipment,
 					constraints: constraints.trim(),
-					api_key: apiKey.trim() || undefined
+					api_key: apiKey.trim() || undefined,
+					provider: aiProvider !== 'auto' ? aiProvider : undefined,
+					model: selectedModel && selectedModel !== 'auto' ? selectedModel : undefined
 				})
 			});
 
@@ -247,7 +246,7 @@
 								AI Workout Architect
 							</h2>
 							<span class="rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
-								Google Genkit
+								{activeProviderMeta.shortLabel}
 							</span>
 						</div>
 						<p class="text-xs text-on-surface-variant sm:text-sm">
@@ -265,10 +264,10 @@
 								: 'border-outline-variant/30 text-on-surface-variant hover:border-outline-variant hover:text-on-surface'
 						}`}
 						onclick={() => (showApiKeyInput = !showApiKeyInput)}
-						title="Configure personal Google Gemini API Key"
+						title="Configure AI provider, API key, and model"
 					>
 						<span class="material-symbols-outlined text-sm">key</span>
-						<span>{apiKey ? 'API Key Active' : 'Set API Key'}</span>
+						<span>{apiKey ? `${activeProviderMeta.shortLabel} Key` : activeProviderMeta.shortLabel}</span>
 					</button>
 
 					<button
@@ -292,46 +291,15 @@
 				{/if}
 
 				{#if showApiKeyInput}
-					<div class="rounded-xl border border-primary/30 bg-primary/5 p-4 space-y-2.5">
-						<div class="flex items-center justify-between">
-							<label for="ai-key-input" class="text-xs font-semibold text-on-surface flex items-center gap-1.5">
-								<span class="material-symbols-outlined text-sm text-primary">key</span>
-								Personal Google Gemini API Key (BYOK)
-							</label>
-							<a
-								href="https://aistudio.google.com/app/apikey"
-								target="_blank"
-								rel="noopener noreferrer"
-								class="text-[11px] font-medium text-primary hover:underline inline-flex items-center gap-1"
-							>
-								Get Free Key
-								<span class="material-symbols-outlined text-[13px]">open_in_new</span>
-							</a>
-						</div>
-						<div class="relative">
-							<input
-								id="ai-key-input"
-								type={showKeySecret ? 'text' : 'password'}
-								class="w-full rounded-lg border border-outline-variant/30 bg-surface-container px-3 py-2 text-xs text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none pr-9 font-mono"
-								placeholder="AIzaSy..."
-								value={apiKey}
-								oninput={(e) => saveApiKey((e.target as HTMLInputElement).value)}
-								disabled={isGenerating}
-							/>
-							<button
-								type="button"
-								class="absolute right-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant hover:text-on-surface"
-								onclick={() => (showKeySecret = !showKeySecret)}
-								title={showKeySecret ? 'Hide key' : 'Show key'}
-							>
-								<span class="material-symbols-outlined text-base">
-									{showKeySecret ? 'visibility_off' : 'visibility'}
-								</span>
-							</button>
-						</div>
-						<p class="text-[11px] text-on-surface-variant">
-							Saved locally in your browser. Enables AI generation with your own free Google quota.
-						</p>
+					<div class="rounded-xl border border-primary/30 bg-primary/5 p-4">
+						<AiProviderConfigPanel
+							open={open && showApiKeyInput}
+							bind:provider={aiProvider}
+							bind:apiKey={apiKey}
+							bind:selectedModel={selectedModel}
+							disabled={isGenerating}
+							onResolvedProvider={(p) => (resolvedProvider = p)}
+						/>
 					</div>
 				{/if}
 
@@ -575,7 +543,7 @@
 					>
 						{#if isGenerating}
 							<span class="inline-block h-4 w-4 animate-spin rounded-full border-2 border-on-primary-fixed border-t-transparent"></span>
-							<span>Designing with Genkit...</span>
+							<span>Designing with {activeProviderMeta.shortLabel}...</span>
 						{:else}
 							<span class="material-symbols-outlined text-base">auto_awesome</span>
 							<span>Generate Routine</span>

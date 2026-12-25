@@ -71,8 +71,26 @@ services:
     build: ./web
     image: ${REGISTRY:-ghcr.io/momarinho}/repengine-web:${VERSION:-latest}
     environment:
-      API_URL:        http://api:8080   # server-side fetch (container→container)
-      PUBLIC_API_URL: ${PUBLIC_API_URL} # browser-side fetch (public URL)
+      API_URL:            http://api:8080   # server-side fetch (container→container)
+      PUBLIC_API_URL:     ${PUBLIC_API_URL} # browser-side fetch (public URL)
+      GEMINI_API_KEY:     ${GEMINI_API_KEY:-}
+      GEMINI_MODEL:       ${GEMINI_MODEL:-}
+      OPENAI_API_KEY:     ${OPENAI_API_KEY:-}
+      OPENAI_MODEL:       ${OPENAI_MODEL:-}
+      ANTHROPIC_API_KEY:  ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL:    ${ANTHROPIC_MODEL:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL:   ${OPENROUTER_MODEL:-}
+      GROQ_API_KEY:       ${GROQ_API_KEY:-}
+      GROQ_MODEL:         ${GROQ_MODEL:-}
+      DEEPSEEK_API_KEY:   ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_MODEL:     ${DEEPSEEK_MODEL:-}
+      OLLAMA_BASE_URL:    ${OLLAMA_BASE_URL:-}
+      OLLAMA_MODEL:       ${OLLAMA_MODEL:-}
+      OLLAMA_API_KEY:     ${OLLAMA_API_KEY:-}
+      AI_CUSTOM_BASE_URL: ${AI_CUSTOM_BASE_URL:-}
+      AI_CUSTOM_MODEL:    ${AI_CUSTOM_MODEL:-}
+      AI_CUSTOM_API_KEY:  ${AI_CUSTOM_API_KEY:-}
     depends_on:
       - api
     restart: unless-stopped
