@@ -12,15 +12,15 @@ import (
 
 // Config holds all application configuration loaded from environment variables.
 type Config struct {
-	DatabaseURL string
-	JWTSecret   string
-	Port        string // default "8080"
-	AppEnv      string // default "development"
-	LogLevel    string // default "info"
-	CORSOrigins string // default development localhost origins
-	RateLimitMax int   // default 600 (dev) or 300 (prod)
-	Version     string // injected at build time via ldflags
-	BuildTime   string // injected at build time via ldflags
+	DatabaseURL  string
+	JWTSecret    string
+	Port         string // default "8080"
+	AppEnv       string // default "development"
+	LogLevel     string // default "info"
+	CORSOrigins  string // default development localhost origins
+	RateLimitMax int    // default 600 (dev) or 300 (prod)
+	Version      string // injected at build time via ldflags
+	BuildTime    string // injected at build time via ldflags
 }
 
 // Load reads environment variables (optionally from a .env file) and returns a

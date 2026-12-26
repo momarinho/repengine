@@ -53,17 +53,17 @@ type GraphState struct {
 
 // ExerciseState holds active stage, load, and progression counters for an exercise.
 type ExerciseState struct {
-	Stage                 string         `json:"stage,omitempty"`
-	Load                  float64        `json:"load"`
-	MaxLoad               float64        `json:"max_load,omitempty"`
-	Reps                  string         `json:"reps,omitempty"`
-	MinReps               int            `json:"min_reps,omitempty"`
-	MaxReps               int            `json:"max_reps,omitempty"`
-	Sets                  int            `json:"sets,omitempty"`
-	ConsecutiveSuccesses  int            `json:"consecutive_successes"`
-	ConsecutiveFailures   int            `json:"consecutive_failures"`
-	AtEquipmentCap        bool           `json:"at_equipment_cap"`
-	Custom                map[string]any `json:"custom,omitempty"`
+	Stage                string         `json:"stage,omitempty"`
+	Load                 float64        `json:"load"`
+	MaxLoad              float64        `json:"max_load,omitempty"`
+	Reps                 string         `json:"reps,omitempty"`
+	MinReps              int            `json:"min_reps,omitempty"`
+	MaxReps              int            `json:"max_reps,omitempty"`
+	Sets                 int            `json:"sets,omitempty"`
+	ConsecutiveSuccesses int            `json:"consecutive_successes"`
+	ConsecutiveFailures  int            `json:"consecutive_failures"`
+	AtEquipmentCap       bool           `json:"at_equipment_cap"`
+	Custom               map[string]any `json:"custom,omitempty"`
 }
 
 // WarmupSet represents an auto-generated warmup set.

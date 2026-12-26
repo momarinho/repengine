@@ -4,11 +4,11 @@ import "testing"
 
 func TestResolveExerciseSlugAndGraphParity(t *testing.T) {
 	cases := map[string]string{
-		"Pull-Up (Pronated Grip)":        "pull_up",
-		"Pull-Up Progression":            "pull_up",
-		"Bodyweight Squat":               "bodyweight_squat",
-		"Barbell Bench Press (BBB 5x10)": "barbell_bench_press",
-		"Kneeling Cable Crunch":          "cable_crunch",
+		"Pull-Up (Pronated Grip)":         "pull_up",
+		"Pull-Up Progression":             "pull_up",
+		"Bodyweight Squat":                "bodyweight_squat",
+		"Barbell Bench Press (BBB 5x10)":  "barbell_bench_press",
+		"Kneeling Cable Crunch":           "cable_crunch",
 		"Incline Treadmill Walk (Zone 2)": "treadmill_walk",
 	}
 	for name, want := range cases {

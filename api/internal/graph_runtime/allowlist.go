@@ -10,11 +10,11 @@ import (
 const (
 	// Structural
 	NodeStart         = "start"
-	NodeProgramSetup   = "programSetup"
+	NodeProgramSetup  = "programSetup"
 	NodeDayBlock      = "dayBlock"
-	NodeExerciseBlock  = "exerciseBlock"
-	NodeSuperset       = "superset"
-	NodeDayEnd         = "dayEnd"
+	NodeExerciseBlock = "exerciseBlock"
+	NodeSuperset      = "superset"
+	NodeDayEnd        = "dayEnd"
 
 	// Flow Control
 	NodeIfCondition = "ifCondition"
@@ -45,29 +45,29 @@ const (
 // KnownNodeTypes tracks all recognized node types.
 var KnownNodeTypes = map[string]bool{
 	NodeStart:         true,
-	NodeProgramSetup:   true,
+	NodeProgramSetup:  true,
 	NodeDayBlock:      true,
-	NodeExerciseBlock:  true,
-	NodeSuperset:       true,
-	NodeDayEnd:         true,
-	NodeIfCondition:    true,
-	NodeSwitchCase:     true,
-	NodeIfFailed:       true,
-	NodeLoopStart:      true,
-	NodeLoopEnd:        true,
-	NodeMerge:          true,
-	NodeMilestone:      true,
-	NodeWaveLoad:       true,
-	NodeAdjustWeight:   true,
-	NodeAdjustTM:       true,
-	NodeAdjustState:    true,
-	NodeChangeStage:    true,
-	NodeWarmupSets:     true,
-	NodeSetRPE:         true,
-	NodeTestMax:        true,
-	NodeDeload:         true,
-	NodeExercise:       true,
-	NodeExerciseTimed:  true,
+	NodeExerciseBlock: true,
+	NodeSuperset:      true,
+	NodeDayEnd:        true,
+	NodeIfCondition:   true,
+	NodeSwitchCase:    true,
+	NodeIfFailed:      true,
+	NodeLoopStart:     true,
+	NodeLoopEnd:       true,
+	NodeMerge:         true,
+	NodeMilestone:     true,
+	NodeWaveLoad:      true,
+	NodeAdjustWeight:  true,
+	NodeAdjustTM:      true,
+	NodeAdjustState:   true,
+	NodeChangeStage:   true,
+	NodeWarmupSets:    true,
+	NodeSetRPE:        true,
+	NodeTestMax:       true,
+	NodeDeload:        true,
+	NodeExercise:      true,
+	NodeExerciseTimed: true,
 	NodeRest:          true,
 }
 

@@ -4,12 +4,12 @@ import (
 	"context"
 
 	authnsvc "github.com/momarinho/rep_engine/internal/authn"
+	graphruntime "github.com/momarinho/rep_engine/internal/graph_runtime"
 	progressionstatesvc "github.com/momarinho/rep_engine/internal/progression_states"
 	templatesvc "github.com/momarinho/rep_engine/internal/templates"
 	trainingmaxesvc "github.com/momarinho/rep_engine/internal/training_maxes"
 	workflowsvc "github.com/momarinho/rep_engine/internal/workflows"
 	workoutsessionsvc "github.com/momarinho/rep_engine/internal/workout_sessions"
-	graphruntime "github.com/momarinho/rep_engine/internal/graph_runtime"
 )
 
 type authService interface {

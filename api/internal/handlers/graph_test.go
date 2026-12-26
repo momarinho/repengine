@@ -14,14 +14,14 @@ import (
 )
 
 type fakeGraphService struct {
-	getWorkflowGraphFunc func(ctx context.Context, userID, workflowID int) (*graphruntime.WorkflowGraph, error)
+	getWorkflowGraphFunc  func(ctx context.Context, userID, workflowID int) (*graphruntime.WorkflowGraph, error)
 	saveWorkflowGraphFunc func(ctx context.Context, userID, workflowID int, graph *graphruntime.WorkflowGraph) error
-	getGraphStateFunc    func(ctx context.Context, userID, workflowID int) (*graphruntime.GraphState, error)
-	saveGraphStateFunc   func(ctx context.Context, userID, workflowID int, state *graphruntime.GraphState) error
-	resolveDayFunc       func(ctx context.Context, userID, workflowID int, dayID string) (*graphruntime.ResolvedWorkoutDay, error)
-	evaluateSessionFunc  func(ctx context.Context, userID, workflowID int, logs []graphruntime.WorkoutSessionLog) (*graphruntime.EvaluationResult, error)
-	previewGraphFunc     func(ctx context.Context, userID, workflowID int, graph *graphruntime.WorkflowGraph, state *graphruntime.GraphState, dayID string) (*graphruntime.PreviewGraphResult, error)
-	simulateSessionFunc  func(ctx context.Context, userID, workflowID int, graph *graphruntime.WorkflowGraph, state *graphruntime.GraphState, dayID string, logs []graphruntime.WorkoutSessionLog) (*graphruntime.SimulateSessionResult, error)
+	getGraphStateFunc     func(ctx context.Context, userID, workflowID int) (*graphruntime.GraphState, error)
+	saveGraphStateFunc    func(ctx context.Context, userID, workflowID int, state *graphruntime.GraphState) error
+	resolveDayFunc        func(ctx context.Context, userID, workflowID int, dayID string) (*graphruntime.ResolvedWorkoutDay, error)
+	evaluateSessionFunc   func(ctx context.Context, userID, workflowID int, logs []graphruntime.WorkoutSessionLog) (*graphruntime.EvaluationResult, error)
+	previewGraphFunc      func(ctx context.Context, userID, workflowID int, graph *graphruntime.WorkflowGraph, state *graphruntime.GraphState, dayID string) (*graphruntime.PreviewGraphResult, error)
+	simulateSessionFunc   func(ctx context.Context, userID, workflowID int, graph *graphruntime.WorkflowGraph, state *graphruntime.GraphState, dayID string, logs []graphruntime.WorkoutSessionLog) (*graphruntime.SimulateSessionResult, error)
 }
 
 func (f *fakeGraphService) GetWorkflowGraph(ctx context.Context, userID, workflowID int) (*graphruntime.WorkflowGraph, error) {

@@ -514,7 +514,6 @@ func TestServiceCreateWorkflow_AcceptsProgressionMapInExercise(t *testing.T) {
 	}
 }
 
-
 func TestServiceDeleteWorkflow_NotFound(t *testing.T) {
 	ctx := context.Background()
 
@@ -613,7 +612,7 @@ func TestServiceUpdateWorkflow_AcceptsRepeatIntervalBlockAndNulls(t *testing.T) 
 				Data: map[string]any{
 					"exercise_name": "Bench Press",
 					"sets":          3,
-					"reps":          10, // number instead of string
+					"reps":          10,  // number instead of string
 					"notes":         nil, // null
 					"load_value":    80.0,
 					"load_unit":     "kg",
