@@ -22,6 +22,9 @@ import 'widgets/player_adjust_controls.dart';
 import 'widgets/routine_selector_view.dart';
 import 'widgets/workout_summary_dialog.dart';
 
+part 'workout_execution_home.dart';
+part 'workout_execution_player_stage.dart';
+
 class WorkoutExecutionScreen extends ConsumerWidget {
   const WorkoutExecutionScreen({super.key});
 
@@ -61,110 +64,6 @@ class WorkoutExecutionScreen extends ConsumerWidget {
 
         return _ActiveWorkoutPlayerShell(session: session);
       },
-    );
-  }
-}
-
-/// Clean 3-tab Home shell shown when no workout is actively running:
-/// Tab 0: Workout ("Today's Workout"), Tab 1: History, Tab 2: Settings.
-class _HomeShellView extends ConsumerWidget {
-  final Future<void> Function({
-    required int workflowId,
-    required String sectionId,
-    required String sectionTitle,
-  }) onStartWorkout;
-
-  const _HomeShellView({required this.onStartWorkout});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final tabIndex = ref.watch(homeTabIndexProvider);
-    final pendingSyncCount =
-        ref.watch(pendingSyncCountStreamProvider).value ?? 0;
-    final health = ref.watch(serverHealthProvider);
-    final syncState = ref.watch(syncEngineProvider);
-
-    final title = switch (tabIndex) {
-      1 => 'History',
-      2 => 'Settings',
-      _ => 'RepEngine',
-    };
-
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      endDrawer: const DebugSettingsDrawer(),
-      appBar: AppBar(
-        backgroundColor: AppColors.background,
-        elevation: 0,
-        titleSpacing: 20,
-        title: Text(
-          title,
-          style: AppTypography.displayLarge.copyWith(fontSize: 26),
-        ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: GestureDetector(
-              onTap: () => ref.read(homeTabIndexProvider.notifier).state = 2,
-              child: _SubtleSyncDotPill(
-                health: health,
-                pendingCount: pendingSyncCount,
-                isSyncing: syncState.status == SyncStatus.syncing,
-              ),
-            ),
-          ),
-        ],
-      ),
-      body: switch (tabIndex) {
-        1 => const WorkoutHistoryContent(),
-        2 => const DiagnosticsSettingsListView(),
-        _ => RoutineSelectorView(onStartWorkout: onStartWorkout),
-      },
-      bottomNavigationBar: Container(
-        decoration: const BoxDecoration(
-          color: AppColors.background,
-          border: Border(
-            top: BorderSide(color: AppColors.surfaceContainerHighest, width: 1),
-          ),
-        ),
-        child: NavigationBar(
-          height: 64,
-          backgroundColor: AppColors.background,
-          indicatorColor: Colors.transparent,
-          surfaceTintColor: Colors.transparent,
-          selectedIndex: tabIndex,
-          onDestinationSelected: (idx) {
-            ref.read(homeTabIndexProvider.notifier).state = idx;
-          },
-          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.fitness_center_rounded, color: AppColors.outline),
-              selectedIcon: Icon(
-                Icons.fitness_center_rounded,
-                color: AppColors.primary,
-              ),
-              label: 'Workout',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.history_rounded, color: AppColors.outline),
-              selectedIcon: Icon(
-                Icons.history_rounded,
-                color: AppColors.primary,
-              ),
-              label: 'History',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.tune_rounded, color: AppColors.outline),
-              selectedIcon: Icon(
-                Icons.tune_rounded,
-                color: AppColors.primary,
-              ),
-              label: 'Settings',
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -549,516 +448,97 @@ class _ActiveWorkoutPlayerShellState
       endDrawer: const DebugSettingsDrawer(),
       body: Column(
         children: [
-          // 1. ULTRA-CLEAN STICKY HEADER + 3PX PROGRESS BAR
-          SafeArea(
-            bottom: false,
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 6,
-                  ),
-                  child: Row(
-                    children: [
-                      IconButton(
-                        tooltip: 'Abandon Workout',
-                        icon: const Icon(
-                          Icons.arrow_back_rounded,
-                          color: AppColors.onSurface,
-                        ),
-                        onPressed: () {
-                          showDialog<void>(
-                            context: context,
-                            builder: (_) => AbandonWorkoutDialog(
-                              sessionTitle: session.sectionTitle,
-                              onConfirmAbandon: () async {
-                                await _handleSessionAbandonment(
-                                  ref: ref,
-                                  session: session,
-                                );
-                              },
-                            ),
-                          );
-                        },
-                      ),
-                      Flexible(
-                        child: InkWell(
-                          onTap: openQueueSheet,
-                          borderRadius: BorderRadius.circular(10),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 6,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.surfaceContainer,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: AppColors.surfaceContainerHighest,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    shortDayLabel,
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.onSurface,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                const SizedBox(width: 2),
-                                const Icon(
-                                  Icons.arrow_drop_down_rounded,
-                                  size: 18,
-                                  color: AppColors.outline,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      const Spacer(),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.surfaceContainer,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          _formatClock(_elapsedSeconds),
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.onSurface,
-                            fontFeatures: [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      TextButton(
-                        onPressed: openFinishDialog,
-                        style: TextButton.styleFrom(
-                          foregroundColor: AppColors.primary,
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                        ),
-                        child: const Text(
-                          'Finish',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+          _PlayerStickyHeader(
+            shortDayLabel: shortDayLabel,
+            sessionTitle: session.sectionTitle,
+            elapsedSeconds: _elapsedSeconds,
+            workoutProgress: workoutProgress,
+            formatClock: _formatClock,
+            onAbandon: () {
+              showDialog<void>(
+                context: context,
+                builder: (_) => AbandonWorkoutDialog(
+                  sessionTitle: session.sectionTitle,
+                  onConfirmAbandon: () async {
+                    await _handleSessionAbandonment(
+                      ref: ref,
+                      session: session,
+                    );
+                  },
                 ),
-                LinearProgressIndicator(
-                  value: workoutProgress,
-                  minHeight: 3,
-                  backgroundColor: AppColors.surfaceContainerLowest,
-                  color: AppColors.primary,
-                ),
-              ],
-            ),
+              );
+            },
+            onOpenQueue: openQueueSheet,
+            onOpenFinish: openFinishDialog,
           ),
-
-          // 2. MAIN SCROLLABLE PLAYER STAGE + FLOATING REST TIMER
           Expanded(
-            child: Stack(
-              children: [
-                SingleChildScrollView(
-                  padding: EdgeInsets.fromLTRB(
-                    18,
-                    16,
-                    18,
-                    restTimer.isActive ? 92 : 24,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Metadata row: SET X OF Y / SUPERSET pill | Demo + Rest + Swap
-                      Row(
-                        children: [
-                          if (currentExercise.isSuperset)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.secondary,
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(
-                                isExerciseDone
-                                    ? 'SUPERSET · DONE'
-                                    : 'SUPERSET · SET $currentSetNumber OF $totalSets',
-                                style: const TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.onSecondary,
-                                  letterSpacing: 0.6,
-                                ),
-                              ),
-                            )
-                          else
-                            Text(
-                              currentExercise.isTimed
-                                  ? (isExerciseDone
-                                      ? 'COMPLETED'
-                                      : 'TIMED EFFORT')
-                                  : (isExerciseDone
-                                      ? 'COMPLETED · $totalSets OF $totalSets'
-                                      : 'SET $currentSetNumber OF $totalSets'),
-                              style: AppTypography.labelSmall.copyWith(
-                                color: isExerciseDone
-                                    ? AppColors.success
-                                    : AppColors.tertiary,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 1.0,
-                              ),
-                            ),
-                          const Spacer(),
-                          InkWell(
-                            key: const Key('hud_demo_btn'),
-                            onTap: () => ExerciseDemoSheet.showForExercise(
-                              context,
-                              currentExercise,
-                            ),
-                            borderRadius: BorderRadius.circular(999),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.surfaceContainer,
-                                borderRadius: BorderRadius.circular(999),
-                                border: Border.all(
-                                  color: AppColors.surfaceContainerHighest,
-                                ),
-                              ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.menu_book_outlined,
-                                    size: 13,
-                                    color: AppColors.tertiary,
-                                  ),
-                                  SizedBox(width: 5),
-                                  Text(
-                                    'Demo',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.onSurface,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Text(
-                            '${currentExercise.restSeconds}s rest',
-                            style: AppTypography.labelSmall.copyWith(
-                              color: AppColors.outline,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-
-                      // Exercise Title + subtle Swap button
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              currentExercise.name,
-                              style: AppTypography.displayLarge.copyWith(
-                                fontSize: 24,
-                                height: 1.15,
-                              ),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          IconButton(
-                            icon: const Icon(
-                              Icons.swap_horiz_rounded,
-                              size: 20,
-                              color: AppColors.outline,
-                            ),
-                            tooltip: 'Swap Exercise',
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints(
-                              minWidth: 32,
-                              minHeight: 32,
-                            ),
-                            onPressed: () {
-                              InWorkoutEditSheet.showSwap(
-                                context: context,
-                                currentExercise: currentExercise,
-                                onSave: (updated) {
-                                  ref
-                                      .read(activeSessionExercisesProvider.notifier)
-                                      .swapExercise(activeExIndex, updated);
-                                },
-                                onRemove: exercises.length > 1
-                                    ? () {
-                                        ref
-                                            .read(activeSessionExercisesProvider
-                                                .notifier)
-                                            .removeExercise(activeExIndex);
-                                        if (activeExIndex >=
-                                            exercises.length - 1) {
-                                          ref
-                                              .read(activeExerciseIndexProvider
-                                                  .notifier)
-                                              .state = (exercises.length - 2)
-                                                  .clamp(0, 999);
-                                        }
-                                      }
-                                    : null,
-                              );
-                            },
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-
-                      if (!currentExercise.isSuperset &&
-                          !currentExercise.isTimed) ...[
-                        // Thin Context Strip
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 10,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.surfaceContainerLow,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: AppColors.surfaceContainerHighest,
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  previousLogs.isNotEmpty
-                                      ? 'Previous: ${previousLogs.first.actualReps} × ${previousLogs.first.actualLoad.replaceAll(' kg', '')} kg'
-                                      : 'Previous: 1st session',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: AppColors.onSurfaceVariant,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                'Target: ${suggestion.reps} × ${_fmtLoadNum(suggestion.load)} kg',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.onSurface,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-
-                        // Comparative Set Matrix
-                        ComparativeSetMatrix(
-                          totalSets: totalSets,
-                          completedLogs: exerciseLogs,
-                          previousLogs: previousLogs,
-                          targetReps: suggestion.reps.toString(),
-                          targetLoadLabel: _fmtLoadNum(suggestion.load),
-                        ),
-                      ] else if (currentExercise.isTimed &&
-                          exerciseLogs.isNotEmpty) ...[
-                        ComparativeSetMatrix(
-                          totalSets: totalSets,
-                          completedLogs: exerciseLogs,
-                          previousLogs: previousLogs,
-                          targetReps: '',
-                          targetLoadLabel: '',
-                          isTimed: true,
-                          formattedDuration:
-                              currentExercise.formattedTargetDuration,
-                        ),
-                      ],
-
-                      if (!isExerciseDone) ...[
-                        const SizedBox(height: 16),
-                        PlayerAdjustControls(
-                          isTimed: currentExercise.isTimed,
-                          isSuperset: currentExercise.isSuperset,
-                          exerciseAName:
-                              currentExercise.exerciseAName ?? 'Exercise A',
-                          exerciseBName:
-                              currentExercise.exerciseBName ?? 'Exercise B',
-                          targetRepsA: currentExercise.reps.split('/').first.trim(),
-                          targetRepsB: currentExercise.reps.contains('/')
-                              ? currentExercise.reps.split('/')[1].trim()
-                              : currentExercise.targetRepCountB.toString(),
-                          targetLoadA: currentExercise.targetLoad,
-                          targetLoadB: currentExercise.targetLoadB ?? 0.0,
-                          load: _load,
-                          loadB: _loadB,
-                          reps: _reps,
-                          repsB: _repsB,
-                          rpe: _rpe,
-                          timedSeconds: _timedDurationSec,
-                          onLoadChanged: (v) => setState(() => _load = v),
-                          onLoadBChanged: (v) => setState(() => _loadB = v),
-                          onRepsChanged: (v) => setState(() => _reps = v),
-                          onRepsBChanged: (v) => setState(() => _repsB = v),
-                          onRpeChanged: (v) => setState(() => _rpe = v),
-                          onTimedSecondsChanged: (v) =>
-                              setState(() => _timedDurationSec = v),
-                        ),
-                      ],
-
-                      if (currentExercise.isSuperset &&
-                          exerciseLogs.isNotEmpty) ...[
-                        const SizedBox(height: 12),
-                        Center(
-                          child: Text(
-                            'Set ${exerciseLogs.length} logged: ${exerciseLogs.last.actualLoad} · ${exerciseLogs.last.actualReps} reps ✓',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              color: AppColors.tertiary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-
-                if (restTimer.isActive)
-                  Positioned(
-                    left: 16,
-                    right: 16,
-                    bottom: 10,
-                    child: CompactRestTimerBar(
-                      key: ValueKey('rest_${restTimer.durationSeconds}_${logs.length}'),
-                      totalSeconds: restTimer.durationSeconds,
-                      subtitle: isExerciseDone
-                          ? 'Up next: Next exercise'
-                          : 'Up next: Set $currentSetNumber',
-                      onFinished: () =>
-                          ref.read(restTimerProvider.notifier).stop(),
-                      onDismissed: () =>
-                          ref.read(restTimerProvider.notifier).stop(),
-                    ),
-                  ),
-              ],
+            child: _PlayerExerciseStage(
+              currentExercise: currentExercise,
+              totalSets: totalSets,
+              currentSetNumber: currentSetNumber,
+              isExerciseDone: isExerciseDone,
+              exerciseLogs: exerciseLogs,
+              previousLogs: previousLogs,
+              suggestion: suggestion,
+              totalLogCount: logs.length,
+              restTimer: restTimer,
+              load: _load,
+              loadB: _loadB,
+              reps: _reps,
+              repsB: _repsB,
+              rpe: _rpe,
+              timedDurationSec: _timedDurationSec,
+              fmtLoadNum: _fmtLoadNum,
+              onLoadChanged: (v) => setState(() => _load = v),
+              onLoadBChanged: (v) => setState(() => _loadB = v),
+              onRepsChanged: (v) => setState(() => _reps = v),
+              onRepsBChanged: (v) => setState(() => _repsB = v),
+              onRpeChanged: (v) => setState(() => _rpe = v),
+              onTimedSecondsChanged: (v) =>
+                  setState(() => _timedDurationSec = v),
+              onSwapExercise: () {
+                InWorkoutEditSheet.showSwap(
+                  context: context,
+                  currentExercise: currentExercise,
+                  onSave: (updated) {
+                    ref
+                        .read(activeSessionExercisesProvider.notifier)
+                        .swapExercise(activeExIndex, updated);
+                  },
+                  onRemove: exercises.length > 1
+                      ? () {
+                          ref
+                              .read(activeSessionExercisesProvider.notifier)
+                              .removeExercise(activeExIndex);
+                          if (activeExIndex >= exercises.length - 1) {
+                            ref
+                                .read(activeExerciseIndexProvider.notifier)
+                                .state = (exercises.length - 2).clamp(0, 999);
+                          }
+                        }
+                      : null,
+                );
+              },
+              onStopRestTimer: () =>
+                  ref.read(restTimerProvider.notifier).stop(),
             ),
           ),
-
-          // 3. FIXED CLEAN BOTTOM BAR: [<] [Queue] [LOG SET] [>]
-          Container(
-            decoration: const BoxDecoration(
-              color: AppColors.background,
-              border: Border(
-                top: BorderSide(
-                  color: AppColors.surfaceContainerHighest,
-                  width: 1,
-                ),
-              ),
-            ),
-            child: SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-                child: Row(
-                  children: [
-                    _PlayerNavIconButton(
-                      icon: Icons.chevron_left_rounded,
-                      tooltip: 'Previous exercise',
-                      enabled: activeExIndex > 0,
-                      onPressed: () {
-                        ref.read(activeExerciseIndexProvider.notifier).state =
-                            activeExIndex - 1;
-                      },
-                    ),
-                    const SizedBox(width: 8),
-                    _PlayerNavIconButton(
-                      icon: Icons.format_list_bulleted_rounded,
-                      tooltip: 'Exercise queue',
-                      enabled: true,
-                      onPressed: openQueueSheet,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: SizedBox(
-                        height: 48,
-                        child: ElevatedButton.icon(
-                          key: const Key('player_primary_cta'),
-                          onPressed: primaryCtaAction,
-                          icon: Icon(
-                            isExerciseDone && !allWorkoutDone
-                                ? Icons.arrow_forward_rounded
-                                : Icons.check_rounded,
-                            size: 20,
-                          ),
-                          label: Text(
-                            primaryCtaLabel,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.4,
-                            ),
-                          ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primary,
-                            foregroundColor: AppColors.onPrimary,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    _PlayerNavIconButton(
-                      icon: Icons.chevron_right_rounded,
-                      tooltip: 'Next exercise',
-                      enabled: activeExIndex < exercises.length - 1,
-                      onPressed: () {
-                        ref.read(activeExerciseIndexProvider.notifier).state =
-                            activeExIndex + 1;
-                      },
-                    ),
-                  ],
-                ),
-              ),
-            ),
+          _PlayerBottomActionBar(
+            activeExIndex: activeExIndex,
+            exerciseCount: exercises.length,
+            isExerciseDone: isExerciseDone,
+            allWorkoutDone: allWorkoutDone,
+            primaryCtaLabel: primaryCtaLabel,
+            onPrevious: () {
+              ref.read(activeExerciseIndexProvider.notifier).state =
+                  activeExIndex - 1;
+            },
+            onNext: () {
+              ref.read(activeExerciseIndexProvider.notifier).state =
+                  activeExIndex + 1;
+            },
+            onOpenQueue: openQueueSheet,
+            onPrimaryAction: primaryCtaAction,
           ),
         ],
       ),
@@ -1083,115 +563,6 @@ class _ActiveWorkoutPlayerShellState
       if (done < total) return i;
     }
     return -1;
-  }
-}
-
-class _PlayerNavIconButton extends StatelessWidget {
-  final IconData icon;
-  final String tooltip;
-  final bool enabled;
-  final VoidCallback onPressed;
-
-  const _PlayerNavIconButton({
-    required this.icon,
-    required this.tooltip,
-    required this.enabled,
-    required this.onPressed,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: AppColors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          onTap: enabled ? onPressed : null,
-          borderRadius: BorderRadius.circular(12),
-          child: Container(
-            width: 46,
-            height: 46,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: AppColors.surfaceContainerHighest,
-              ),
-            ),
-            child: Icon(
-              icon,
-              size: 22,
-              color: enabled
-                  ? AppColors.onSurface
-                  : AppColors.outline.withValues(alpha: 0.35),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SubtleSyncDotPill extends StatelessWidget {
-  final ServerConnectionState health;
-  final int pendingCount;
-  final bool isSyncing;
-
-  const _SubtleSyncDotPill({
-    required this.health,
-    required this.pendingCount,
-    required this.isSyncing,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final (Color dotColor, String label) = () {
-      if (isSyncing) return (AppColors.secondary, 'Syncing...');
-      if (health.state == ConnectionStateEnum.checking) {
-        return (AppColors.secondary, 'Checking...');
-      }
-      if (health.state == ConnectionStateEnum.offline) {
-        if (pendingCount > 0) {
-          return (AppColors.warning, '$pendingCount pending');
-        }
-        return (AppColors.outline, 'Offline');
-      }
-      if (pendingCount > 0) {
-        return (AppColors.tertiary, '$pendingCount pending');
-      }
-      return (AppColors.success, 'Synced');
-    }();
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: AppColors.surfaceContainer,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: AppColors.surfaceContainerHighest),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              color: dotColor,
-              shape: BoxShape.circle,
-            ),
-          ),
-          const SizedBox(width: 7),
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: AppColors.onSurface,
-            ),
-          ),
-        ],
-      ),
-    );
   }
 }
 
