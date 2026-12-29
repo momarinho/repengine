@@ -433,16 +433,34 @@ func buildResolvedSuperset(node *Node, state *GraphState, dayID string, sharedEx
 		if exStateA.Load > 0 {
 			loadA = exStateA.Load
 		}
+		if exStateA.Sets > sets {
+			sets = exStateA.Sets
+		}
 		if exStateA.Reps != "" {
 			repsA = exStateA.Reps
+		}
+		if exStateA.MinReps > 0 {
+			minRepsA = exStateA.MinReps
+		}
+		if exStateA.MaxReps > 0 {
+			maxRepsA = exStateA.MaxReps
 		}
 	}
 	if exStateB, exists := GetDayExerciseState(state, dayID, exBName, sharedExercises); exists {
 		if exStateB.Load > 0 {
 			loadB = exStateB.Load
 		}
+		if exStateB.Sets > sets {
+			sets = exStateB.Sets
+		}
 		if exStateB.Reps != "" {
 			repsB = exStateB.Reps
+		}
+		if exStateB.MinReps > 0 {
+			minRepsB = exStateB.MinReps
+		}
+		if exStateB.MaxReps > 0 {
+			maxRepsB = exStateB.MaxReps
 		}
 	}
 

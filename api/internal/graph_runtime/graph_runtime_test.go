@@ -526,6 +526,110 @@ func TestEquipmentCap_PlateLimit72kg(t *testing.T) {
 	}
 }
 
+func TestEquipmentCap_ExpandsRepsThenSetsUpToCeiling(t *testing.T) {
+	graph := &WorkflowGraph{
+		Version: "2.0",
+		Name:    "Home Gym Cap Volume Progression",
+		Nodes: []Node{
+			{ID: "start", Type: NodeStart, Data: map[string]any{}},
+			{ID: "day_1", Type: NodeDayBlock, Data: map[string]any{"day_id": "day_1"}},
+			{
+				ID:   "ex_deadlift",
+				Type: NodeExerciseBlock,
+				Data: map[string]any{
+					"exercise_name": "Deadlift",
+					"sets":          3,
+					"reps":          "5-8",
+					"min_reps":      5,
+					"max_reps":      8,
+					"target_load":   70.0,
+					"equipment_cap": 72.0,
+				},
+			},
+			{
+				ID:   "add_deadlift_weight",
+				Type: NodeAdjustWeight,
+				Data: map[string]any{
+					"exercise_name": "Deadlift",
+					"delta":         2.5,
+					"equipment_cap": 72.0,
+				},
+			},
+			{ID: "day_end", Type: NodeDayEnd, Data: map[string]any{}},
+		},
+		Edges: []Edge{
+			{ID: "e1", Source: "start", Target: "day_1"},
+			{ID: "e2", Source: "day_1", Target: "ex_deadlift"},
+			{ID: "e3", Source: "ex_deadlift", Target: "add_deadlift_weight"},
+			{ID: "e4", Source: "add_deadlift_weight", Target: "day_end"},
+		},
+	}
+
+	step := func(st *GraphState) *EvaluationResult {
+		t.Helper()
+		res, err := EvaluateSession(graph, st, []WorkoutSessionLog{
+			{ExerciseName: "Deadlift", ActualLoad: st.ExerciseStates["Deadlift"].Load, SetsCompleted: 3, Failed: false},
+		})
+		if err != nil {
+			t.Fatalf("EvaluateSession failed: %v", err)
+		}
+		return res
+	}
+
+	expected := []struct {
+		sets int
+		reps string
+		mile bool
+	}{
+		{3, "5-10", false},
+		{3, "5-12", false},
+		{4, "5-8", false},
+		{4, "5-10", false},
+		{4, "5-12", false},
+		{5, "5-8", false},
+		{5, "5-10", false},
+		{5, "5-12", false},
+		{5, "5-12", true},
+	}
+
+	state := &GraphState{
+		CurrentDayID: "day_1",
+		ExerciseStates: map[string]ExerciseState{
+			"Deadlift": {Load: 70.0},
+		},
+	}
+
+	// Step 0: 70 -> 72kg clamps first without expanding reps/sets yet.
+	res := step(state)
+	dl := res.NextState.ExerciseStates["Deadlift"]
+	if dl.Load != 72.0 || !dl.AtEquipmentCap || dl.Sets != 0 || dl.Reps != "" {
+		t.Fatalf("initial cap step unexpected: %+v", dl)
+	}
+	state = res.NextState
+
+	for i, want := range expected {
+		res = step(state)
+		dl = res.NextState.ExerciseStates["Deadlift"]
+		if dl.Load != 72.0 || !dl.AtEquipmentCap || dl.Sets != want.sets || dl.Reps != want.reps {
+			t.Fatalf("step %d: got %d×%s (load %.1f), want %d×%s", i+1, dl.Sets, dl.Reps, dl.Load, want.sets, want.reps)
+		}
+		hasMile := len(res.Milestones) > 0
+		if hasMile != want.mile {
+			t.Fatalf("step %d: hasMilestone=%v, want %v (%v)", i+1, hasMile, want.mile, res.Milestones)
+		}
+		state = res.NextState
+	}
+
+	// Verify resolver exposes the escalated sets/reps and cap flag.
+	day, err := ResolveDay(graph, state, "day_1")
+	if err != nil {
+		t.Fatalf("ResolveDay failed: %v", err)
+	}
+	if len(day.Items) == 0 || day.Items[0].Sets != 5 || day.Items[0].TargetReps != "5-12" || !day.Items[0].AtEquipmentCap {
+		t.Fatalf("resolved item unexpected: %+v", day.Items)
+	}
+}
+
 // TestInfiniteLoopDetection tests that uncontrolled graph cycles are rejected.
 func TestInfiniteLoopDetection(t *testing.T) {
 	// Circular graph without loop bounds: A -> B -> A

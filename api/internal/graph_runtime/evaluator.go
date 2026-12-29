@@ -378,6 +378,7 @@ func EvaluateSession(graph *WorkflowGraph, state *GraphState, logs []WorkoutSess
 			}
 
 			exState, _ := GetDayExerciseState(nextState, resolvedDayID, exName, sharedExercises)
+			prevAtCap := exState.AtEquipmentCap || (capLoad > 0 && exState.Load >= capLoad-floatEpsilon)
 			newLoad := exState.Load + delta
 			atCap := false
 			if capLoad > 0 && newLoad >= capLoad {
@@ -386,9 +387,17 @@ func EvaluateSession(graph *WorkflowGraph, state *GraphState, logs []WorkoutSess
 			}
 			exState.Load = newLoad
 			exState.AtEquipmentCap = atCap
-			SetDayExerciseState(nextState, resolvedDayID, exName, exState, sharedExercises)
 
 			rationale := fmt.Sprintf("Adjusted weight for %s to %.1f kg (delta: %+.1f kg, at_cap: %t)", exName, newLoad, delta, atCap)
+			if atCap && prevAtCap && delta > 0 {
+				var capMilestone string
+				rationale, capMilestone = advanceAtEquipmentCap(&exState, graph, exName, capLoad)
+				if capMilestone != "" {
+					result.Milestones = append(result.Milestones, capMilestone)
+				}
+			}
+			SetDayExerciseState(nextState, resolvedDayID, exName, exState, sharedExercises)
+
 			result.Transitions = append(result.Transitions, TransitionRecord{
 				NodeID:    node.ID,
 				NodeType:  node.Type,
