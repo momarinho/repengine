@@ -187,6 +187,137 @@ class _PlayerExerciseStage extends StatelessWidget {
     required this.onStopRestTimer,
   });
 
+  String _formatPrevEntry(WorkoutSetLogData log) {
+    if (currentExercise.isTimed) {
+      return log.actualReps.isNotEmpty ? log.actualReps : '—';
+    }
+    final reps = log.actualReps.isNotEmpty ? log.actualReps : log.prescribedReps;
+    final rawLoad =
+        (log.actualLoad.isNotEmpty ? log.actualLoad : log.prescribedLoad)
+            .replaceAll(' kg', '')
+            .trim();
+    if (rawLoad.isEmpty || rawLoad == '0') {
+      return '$reps × BW';
+    }
+    return '$reps × $rawLoad kg';
+  }
+
+  String _formatPrevStripText() {
+    if (previousLogs.isEmpty) return 'Previous: 1st session';
+    final currentIdx = exerciseLogs.length;
+    final matched = currentIdx < previousLogs.length
+        ? previousLogs[currentIdx]
+        : previousLogs.last;
+    final setLabel =
+        currentIdx < previousLogs.length ? ' (S${currentIdx + 1})' : '';
+    return 'Prev$setLabel: ${_formatPrevEntry(matched)}';
+  }
+
+  String _formatTargetStripText() {
+    if (currentExercise.isTimed) {
+      return 'Target: ${currentExercise.formattedTargetDuration}';
+    }
+    if (currentExercise.isSuperset) {
+      final loadLabel =
+          currentExercise.formattedTargetLoad.replaceAll(' kg', '').trim();
+      return 'Target: ${currentExercise.reps}${loadLabel.isNotEmpty ? ' × $loadLabel kg' : ''}';
+    }
+    return 'Target: ${suggestion.reps} × ${fmtLoadNum(suggestion.load)} kg';
+  }
+
+  Widget _buildContextStrip() {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: 14,
+        vertical: 10,
+      ),
+      decoration: BoxDecoration(
+        color: AppColors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: currentExercise.atEquipmentCap
+              ? AppColors.warning.withValues(alpha: 0.45)
+              : AppColors.surfaceContainerHighest,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Flexible(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.history_rounded,
+                      size: 14,
+                      color: previousLogs.isNotEmpty
+                          ? AppColors.tertiary
+                          : AppColors.outline,
+                    ),
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        _formatPrevStripText(),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  _formatTargetStripText(),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.onSurface,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          if (currentExercise.atEquipmentCap) ...[
+            const SizedBox(height: 6),
+            const Row(
+              children: [
+                Icon(
+                  Icons.fitness_center_rounded,
+                  size: 12,
+                  color: AppColors.warning,
+                ),
+                SizedBox(width: 5),
+                Expanded(
+                  child: Text(
+                    'Max load reached — beat previous reps or add sets/tempo',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.warning,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Stack(
@@ -330,51 +461,11 @@ class _PlayerExerciseStage extends StatelessWidget {
               ),
               const SizedBox(height: 12),
 
+              _buildContextStrip(),
+              const SizedBox(height: 14),
+
               if (!currentExercise.isSuperset &&
                   !currentExercise.isTimed) ...[
-                // Thin Context Strip
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: AppColors.surfaceContainerHighest,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          previousLogs.isNotEmpty
-                              ? 'Previous: ${previousLogs.first.actualReps} × ${previousLogs.first.actualLoad.replaceAll(' kg', '')} kg'
-                              : 'Previous: 1st session',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.onSurfaceVariant,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        'Target: ${suggestion.reps} × ${fmtLoadNum(suggestion.load)} kg',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.onSurface,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
-
                 // Comparative Set Matrix
                 ComparativeSetMatrix(
                   totalSets: totalSets,
@@ -383,8 +474,16 @@ class _PlayerExerciseStage extends StatelessWidget {
                   targetReps: suggestion.reps.toString(),
                   targetLoadLabel: fmtLoadNum(suggestion.load),
                 ),
+              ] else if (currentExercise.isSuperset) ...[
+                ComparativeSetMatrix(
+                  totalSets: totalSets,
+                  completedLogs: exerciseLogs,
+                  previousLogs: previousLogs,
+                  targetReps: currentExercise.reps,
+                  targetLoadLabel: currentExercise.formattedTargetLoad,
+                ),
               ] else if (currentExercise.isTimed &&
-                  exerciseLogs.isNotEmpty) ...[
+                  (exerciseLogs.isNotEmpty || previousLogs.isNotEmpty)) ...[
                 ComparativeSetMatrix(
                   totalSets: totalSets,
                   completedLogs: exerciseLogs,

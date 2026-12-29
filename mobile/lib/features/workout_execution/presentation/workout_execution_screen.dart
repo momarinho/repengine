@@ -256,6 +256,7 @@ class _ActiveWorkoutPlayerShellState
     final previousLogs = ref.watch(
           previousBlockLogsProvider((
             blockClientId: currentExercise.blockClientId,
+            workflowId: session.workflowId,
             sectionId: session.sectionId,
             sectionTitle: session.sectionTitle,
             excludeSessionClientId: session.clientId,

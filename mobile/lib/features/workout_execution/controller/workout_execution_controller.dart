@@ -141,6 +141,7 @@ final previousBlockLogsProvider = FutureProvider.family<
     List<WorkoutSetLogData>,
     ({
       String blockClientId,
+      int workflowId,
       String? sectionId,
       String? sectionTitle,
       String excludeSessionClientId,
@@ -149,6 +150,7 @@ final previousBlockLogsProvider = FutureProvider.family<
     final repo = ref.watch(workoutRepositoryProvider);
     return repo.getPreviousSessionLogsForBlock(
       params.blockClientId,
+      workflowId: params.workflowId,
       sectionId: params.sectionId,
       sectionTitle: params.sectionTitle,
       excludeSessionClientId: params.excludeSessionClientId,

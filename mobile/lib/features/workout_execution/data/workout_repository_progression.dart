@@ -2,18 +2,23 @@ part of 'workout_repository.dart';
 
 extension WorkoutRepositoryProgression on WorkoutRepository {
   /// Returns completed set logs from the most recent prior session matching [blockClientId]
-  /// (scoped to [sectionId]/[sectionTitle] when available).
+  /// (scoped to [workflowId] and [sectionId]/[sectionTitle] when available).
   Future<List<WorkoutSetLogData>> getPreviousSessionLogsForBlock(
     String blockClientId, {
+    int? workflowId,
     String? sectionId,
     String? sectionTitle,
     String? excludeSessionClientId,
   }) async {
     if ((sectionId != null && sectionId.isNotEmpty) ||
-        (sectionTitle != null && sectionTitle.isNotEmpty)) {
+        (sectionTitle != null && sectionTitle.isNotEmpty) ||
+        (workflowId != null && workflowId > 0)) {
       final pastSessionsQuery = _db.select(_db.workoutSessionsTable)
         ..where((s) {
           var expr = s.status.isNotValue('active');
+          if (workflowId != null && workflowId > 0) {
+            expr = expr & s.workflowId.equals(workflowId);
+          }
           if (excludeSessionClientId != null && excludeSessionClientId.isNotEmpty) {
             expr = expr & s.clientId.isNotValue(excludeSessionClientId);
           }
